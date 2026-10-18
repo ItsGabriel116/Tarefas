@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            echo "Versão inválida: use v7.0 ou v7.0.1."
+            echo "Versão inválida: use 0.7, 0.7.1, v0.7 ou v0.7.1."
             exit 1
           fi
 
