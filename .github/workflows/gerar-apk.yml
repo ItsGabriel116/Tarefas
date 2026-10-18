@@ -3,11 +3,6 @@ name: Gerar APK e publicar Release
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: "Versão da Release (ex.: v7.0 ou v7.0.1)"
-        required: true
-        default: "v7.0"
-        type: string
       prerelease:
         description: "Marcar esta versão como pré-lançamento"
         required: true
@@ -25,6 +20,52 @@ jobs:
     steps:
       - name: Baixar o código do repositório
         uses: actions/checkout@v4
+
+      - name: Calcular a próxima versão
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          latest_tag="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -r '[.[] | select(.draft == false) | select(.tag_name | test("^v[0-9]+\\.[0-9]+(\\.[0-9]+)?$"))] | sort_by(.created_at) | last | .tag_name // empty')"
+
+          if [[ -z "$latest_tag" || ! "$latest_tag" =~ ^v([0-9]+)\.([0-9]+)(\.([0-9]+))?$ ]]; then
+            echo "Não foi possível identificar a versão da última Release: '$latest_tag'."
+            exit 1
+          fi
+
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          patch="${BASH_REMATCH[4]:-0}"
+
+          # Regra solicitada: 0.7.9 -> 0.8.0; 0.9.9 -> 1.0.0.
+          if (( patch < 9 )); then
+            patch=$((patch + 1))
+          elif (( minor < 9 )); then
+            patch=0
+            minor=$((minor + 1))
+          else
+            patch=0
+            minor=0
+            major=$((major + 1))
+          fi
+
+          VERSION="v${major}.${minor}.${patch}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Próxima versão: $VERSION (baseada em $latest_tag)"
+
+      - name: Atualizar versão interna do aplicativo
+        run: |
+          set -euo pipefail
+          APP_VERSION="${VERSION#v}"
+          sed -i -E "s/^version = \"[^\"]+\"$/version = \"$APP_VERSION\"/" pyproject.toml
+          grep '^version = ' pyproject.toml
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -47,12 +88,10 @@ jobs:
         run: flet build apk --yes --no-rich-output -v
 
       - name: Preparar APK para a Release
-        env:
-          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            echo "Versão inválida: use 0.7, 0.7.1, v0.7 ou v0.7.1."
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Versão calculada inválida: $VERSION"
             exit 1
           fi
 
@@ -65,13 +104,13 @@ jobs:
             exit 1
           fi
 
-          cp "${apks[0]}" "release/lista-de-tarefas-${VERSION}.apk"
+          cp "${apks[0]}" "release/lista-de-tarefas-$VERSION.apk"
           ls -lh release/
 
       - name: Guardar APK como artefato do Actions
         uses: actions/upload-artifact@v4
         with:
-          name: lista-de-tarefas-${{ inputs.version }}
+          name: lista-de-tarefas-${{ steps.version.outputs.version }}
           path: release/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -79,8 +118,8 @@ jobs:
       - name: Publicar APK na aba Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.version }}
-          name: Lista de Tarefas ${{ inputs.version }}
+          tag_name: ${{ steps.version.outputs.version }}
+          name: Lista de Tarefas ${{ steps.version.outputs.version }}
           generate_release_notes: true
           prerelease: ${{ inputs.prerelease }}
           files: release/*.apk
