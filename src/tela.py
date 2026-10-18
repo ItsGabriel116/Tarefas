@@ -89,8 +89,13 @@ class Tela:
             pass
 
     async def _wifi_loop(self):
+        # A primeira tentativa acontece assim que a tela inicial foi criada; as seguintes
+        # continuam periódicas. Assim, abrir o celular com o PC disponível sincroniza logo.
+        primeira_tentativa = True
         while True:
-            await asyncio.sleep(30)
+            if not primeira_tentativa:
+                await asyncio.sleep(30)
+            primeira_tentativa = False
             cfg = wifi_cliente.carregar_config(self.wifi_config_path)
             if not cfg.get("ativa", True) or not cfg.get("ip") or not cfg.get("token"):
                 continue
