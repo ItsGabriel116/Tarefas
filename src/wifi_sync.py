@@ -6,12 +6,19 @@ PORTA = 8765
 
 
 def configuracao(caminho):
+    cfg = {}
     if os.path.exists(caminho):
         try:
-            with open(caminho, 'r', encoding='utf-8') as f: return json.load(f)
-        except (OSError, ValueError): pass
-    cfg = {"token": f"{secrets.randbelow(1_000_000):06d}"}
-    with open(caminho, 'w', encoding='utf-8') as f: json.dump(cfg, f)
+            with open(caminho, 'r', encoding='utf-8') as f:
+                cfg = json.load(f)
+        except (OSError, ValueError):
+            cfg = {}
+
+    token = str(cfg.get("token", ""))
+    if len(token) != 6 or not token.isdigit():
+        cfg["token"] = f"{secrets.randbelow(1_000_000):06d}"
+        with open(caminho, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f)
     return cfg
 
 
