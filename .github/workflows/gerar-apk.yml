@@ -1,18 +1,38 @@
+name: Gerar APK e publicar Release
+
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão da Release (ex.: v7.0 ou v7.0.1)"
+        required: true
+        default: "v7.0"
+        type: string
+      prerelease:
+        description: "Marcar esta versão como pré-lançamento"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
 
 jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+    steps:
+      - name: Baixar o código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - uses: actions/setup-java@v4
+      - name: Configurar Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
@@ -26,8 +46,42 @@ jobs:
       - name: Gerar o APK
         run: flet build apk --yes --no-rich-output -v
 
-      - name: Guardar o APK
+      - name: Preparar APK para a Release
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "Versão inválida: use v7.0 ou v7.0.1."
+            exit 1
+          fi
+
+          mkdir -p release
+          shopt -s nullglob
+          apks=(build/apk/*.apk)
+          if (( ${#apks[@]} != 1 )); then
+            echo "Esperava exatamente um APK em build/apk/, encontrei ${#apks[@]}."
+            printf '%s\n' "${apks[@]}"
+            exit 1
+          fi
+
+          cp "${apks[0]}" "release/lista-de-tarefas-${VERSION}.apk"
+          ls -lh release/
+
+      - name: Guardar APK como artefato do Actions
         uses: actions/upload-artifact@v4
         with:
-          name: lista-de-tarefas-apk
-          path: build/apk/*.apk
+          name: lista-de-tarefas-${{ inputs.version }}
+          path: release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publicar APK na aba Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version }}
+          name: Lista de Tarefas ${{ inputs.version }}
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease }}
+          files: release/*.apk
+          fail_on_unmatched_files: true
