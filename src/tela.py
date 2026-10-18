@@ -16,7 +16,7 @@ from dados import (
     chave_nome, custo_por_preco, fmt_num, fmt_reais, parse_reais, resumo_dias,
 )
 
-VERSAO_APP = "7"
+VERSAO_APP = "10"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -95,8 +95,10 @@ class Tela:
             if not cfg.get("ativa", True) or not cfg.get("ip") or not cfg.get("token"):
                 continue
             try:
-                await wifi_cliente.tentar_sincronizar(self, cfg["ip"], cfg["token"])
+                mudou = await wifi_cliente.tentar_sincronizar(self, cfg["ip"], cfg["token"])
                 self.wifi_config["ultimo_status"] = "Sincronizado"
+                if mudou and not self.sub:  # chegou algo novo (dados ou fotos): redesenha a tela atual
+                    self.render()
             except Exception as erro:
                 self.wifi_config["ultimo_status"] = f"Aguardando PC ({type(erro).__name__})"
 
@@ -420,8 +422,8 @@ class Tela:
 
     def linha_rec(self, r, meta_id, personalizada, i, total):
         pct, pode = self.progresso(r)
-        foto = self.imagem_arquivo(r.get("imagem"), 64, 64) or ft.Container(
-            width=64, height=64, border_radius=8, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, alignment=ft.Alignment.CENTER,
+        foto = self.imagem_arquivo(r.get("imagem"), 48, 64) or ft.Container(
+            width=48, height=64, border_radius=8, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, alignment=ft.Alignment.CENTER,
             content=ft.Icon(ft.Icons.IMAGE_OUTLINED, color=ft.Colors.ON_SURFACE_VARIANT))
         det = self.detalhes(r)
         meio = ft.Column(

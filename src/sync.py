@@ -19,7 +19,7 @@ from dados import ABAS, CONFIG_SINC, PADRAO, VERSAO_DADOS, reconstruir
 
 CAMPOS = {
     "tarefas": ("nome", "tipo", "dificuldade", "dias", "criada_em"),
-    "recompensas": ("nome", "custo", "imagem", "preco_reais", "repetivel", "posicao", "criada_em"),
+    "recompensas": ("nome", "custo", "imagem", "imagem_original", "recorte", "preco_reais", "repetivel", "posicao", "criada_em"),
 }
 CONFIG_LOCAL = ("tema", "ordem_abas", "abas_ocultas", "ordenacao_recompensas", "visao_recompensas")
 
@@ -55,9 +55,13 @@ def mesclar(local, remoto):
                 r[lista].append(x)
                 por_id[x["id"]] = x
             elif _carimbo(x) > _carimbo(meu):
+                imagem_antes = meu.get("imagem")
                 for campo in CAMPOS[lista]:
                     if campo in x:
                         meu[campo] = x[campo]
+                if lista == "recompensas" and meu.get("imagem") != imagem_antes:
+                    # a foto mudou no outro aparelho: o original e o recorte antigos não valem mais
+                    meu["imagem_original"], meu["recorte"] = x.get("imagem_original"), x.get("recorte")
                 meu["modificado_em"], meu["modificado_por"] = x["modificado_em"], x["modificado_por"]
 
         tombas = r["removidos"][lista]
