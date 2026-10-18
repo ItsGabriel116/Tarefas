@@ -10,7 +10,7 @@ def configuracao(caminho):
         try:
             with open(caminho, 'r', encoding='utf-8') as f: return json.load(f)
         except (OSError, ValueError): pass
-    cfg = {"token": secrets.token_urlsafe(24)}
+    cfg = {"token": f"{secrets.randbelow(1_000_000):06d}"}
     with open(caminho, 'w', encoding='utf-8') as f: json.dump(cfg, f)
     return cfg
 
