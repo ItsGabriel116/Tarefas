@@ -47,6 +47,25 @@ ORDENACOES = {
 }
 
 PASTA_IMAGENS = "imagens"
+FOTO_PROPORCAO = 3 / 4  # largura / altura da foto de uma recompensa (formato de pôster)
+FOTO_MAX = (600, 800)  # tamanho máximo da foto já recortada
+LADO_ORIGINAL = 1280  # a foto original (para reajustar o recorte depois) é guardada com até este tamanho
+
+
+def caixa_maxima(larg, alt):
+    """Maior caixa 3:4 centralizada dentro de uma imagem larg x alt, em frações (esq, topo, dir, base)."""
+    w = min(larg, alt * FOTO_PROPORCAO)
+    h = w / FOTO_PROPORCAO
+    esq, topo = (larg - w) / 2, (alt - h) / 2
+    return (esq / larg, topo / alt, (esq + w) / larg, (topo + h) / alt)
+
+
+def caixa_valida(caixa):
+    try:
+        e, t, d, b = (float(x) for x in caixa)
+    except (TypeError, ValueError):
+        return False
+    return 0 <= e < d <= 1.0001 and 0 <= t < b <= 1.0001 and (d - e) > 0.02 and (b - t) > 0.02
 TAXA_PADRAO = 0.10  # R$ por ponto
 VERSAO_DADOS = 2
 MUITO_ANTIGO = "2000-01-01T00:00:00.000"  # marca de itens criados antes do modelo de sincronização
@@ -375,6 +394,8 @@ class Dados:
             r.setdefault("repetivel", True)  # como era antes: podia resgatar várias vezes
             r.setdefault("preco_reais", None)
             r.setdefault("imagem", None)
+            r.setdefault("imagem_original", None)
+            r.setdefault("recorte", None)
             r.setdefault("resgates", 0)
             r.setdefault("ultimo_resgate", None)
             r.setdefault("finalizada", False)
@@ -563,6 +584,82 @@ class Dados:
             else:
                 im.save(self.caminho_imagem(rel), quality=90)
         return rel
+
+    def _abrir_origem(self, origem, max_lado):
+        im = Image.open(origem)
+        im = ImageOps.exif_transpose(im)
+        tem_alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+        im = im.convert("RGBA" if tem_alpha else "RGB")
+        im.thumbnail((max_lado, max_lado))
+        return im
+
+    def _salvar_imagem(self, im):
+        """Salva a imagem na pasta 'imagens' (PNG se tiver transparência, senão JPG). Retorna o caminho relativo."""
+        os.makedirs(os.path.join(self.pasta, PASTA_IMAGENS), exist_ok=True)
+        tem_alpha = im.mode == "RGBA"
+        rel = f"{PASTA_IMAGENS}/{uuid.uuid4().hex[:10]}{'.png' if tem_alpha else '.jpg'}"
+        if tem_alpha:
+            im.save(self.caminho_imagem(rel))
+        else:
+            im.save(self.caminho_imagem(rel), quality=90)
+        return rel
+
+    @staticmethod
+    def _recortar(im, caixa):
+        """Recorta a imagem pela caixa (frações) e reduz ao tamanho de foto, sem ampliar."""
+        larg, alt = im.size
+        e, t, d, b = caixa
+        # garante a proporção 3:4 (mantém o centro e a largura da caixa) e que ela cabe dentro da imagem
+        w = (d - e) * larg
+        h = w / FOTO_PROPORCAO
+        if h > alt:
+            h = alt
+            w = h * FOTO_PROPORCAO
+        x0 = min(max((e + d) / 2 * larg - w / 2, 0), larg - w)
+        y0 = min(max((t + b) / 2 * alt - h / 2, 0), alt - h)
+        foto = im.crop((round(x0), round(y0), round(x0 + w), round(y0 + h)))
+        if foto.width > FOTO_MAX[0] or foto.height > FOTO_MAX[1]:
+            foto.thumbnail(FOTO_MAX, Image.Resampling.LANCZOS)
+        return foto
+
+    def importar_foto(self, origem, caixa=None):
+        """Foto de recompensa: guarda o original (para poder reajustar depois) e a versão recortada em 3:4.
+        'caixa' = (esq, topo, dir, base) em frações do original; sem ela, recorta o centro.
+        Retorna (foto, original, caixa). Levanta exceção se o arquivo não for uma imagem válida."""
+        if Image is None:
+            rel = self.importar_imagem(origem)
+            return rel, None, None
+        with self._abrir_origem(origem, LADO_ORIGINAL) as im:
+            if not caixa_valida(caixa):
+                caixa = caixa_maxima(*im.size)
+            foto = self._salvar_imagem(self._recortar(im, caixa))
+            original = self._salvar_imagem(im)
+        return foto, original, tuple(round(float(x), 5) for x in caixa)
+
+    def fonte_do_recorte(self, rel_imagem, rel_original, recorte):
+        """O que abrir para (re)ajustar: (caminho_relativo, caixa_inicial). Usa o original guardado, se existir;
+        senão a própria foto (de versões antigas, ainda sem recorte, ou vinda de outro aparelho)."""
+        if rel_original and os.path.exists(self.caminho_imagem(rel_original)):
+            return rel_original, (recorte if caixa_valida(recorte) else None)
+        return rel_imagem, None
+
+    def reajustar_foto(self, id_, caixa):
+        """Refaz o recorte da recompensa a partir do original (ou da foto atual, se não houver original)."""
+        r = self._achar("recompensas", id_)
+        if not r or not r.get("imagem") or Image is None:
+            return False
+        fonte, _ = self.fonte_do_recorte(r["imagem"], r.get("imagem_original"), r.get("recorte"))
+        with self._abrir_origem(self.caminho_imagem(fonte), LADO_ORIGINAL) as im:
+            if not caixa_valida(caixa):
+                caixa = caixa_maxima(*im.size)
+            nova = self._salvar_imagem(self._recortar(im, caixa))
+        if r["imagem"] != fonte:
+            self._apagar_imagem(r["imagem"])  # a foto recortada antiga; o original continua guardado
+        r["imagem"], r["imagem_original"] = nova, fonte
+        r["recorte"] = [round(float(x), 5) for x in caixa]
+        self._tocar(r)
+        self.salvar()
+        return True
 
     def _apagar_imagem(self, rel):
         if rel:
@@ -761,7 +858,8 @@ class Dados:
         return True, aviso
 
     # ---------- recompensas ----------
-    def adicionar_recompensa(self, nome, custo, imagem=None, preco_reais=None, repetivel=False):
+    def adicionar_recompensa(self, nome, custo, imagem=None, preco_reais=None, repetivel=False,
+                             imagem_original=None, recorte=None):
         """Se preco_reais vier preenchido, o custo em pontos é calculado pela taxa (e acompanha a taxa)."""
         if preco_reais:
             custo = custo_por_preco(preco_reais, self.taxa)
@@ -771,6 +869,8 @@ class Dados:
             "nome": nome,
             "custo": custo,
             "imagem": imagem,
+            "imagem_original": imagem_original,
+            "recorte": list(recorte) if recorte else None,
             "criada_em": agora(),
             "repetivel": bool(repetivel),
             "preco_reais": preco_reais or None,
@@ -806,11 +906,14 @@ class Dados:
             self._tocar(r)
             self.salvar()
 
-    def definir_imagem_recompensa(self, id_, imagem):
+    def definir_imagem_recompensa(self, id_, imagem, original=None, recorte=None):
         r = self._achar("recompensas", id_)
         if r:
             self._apagar_imagem(r.get("imagem"))
+            self._apagar_imagem(r.get("imagem_original"))
             r["imagem"] = imagem
+            r["imagem_original"] = original
+            r["recorte"] = list(recorte) if recorte else None
             self._tocar(r)
             self.salvar()
 
@@ -818,6 +921,7 @@ class Dados:
         r = self._achar("recompensas", id_)
         if r:
             self._apagar_imagem(r.get("imagem"))
+            self._apagar_imagem(r.get("imagem_original"))
         self._remover("recompensas", id_)
         if self.d["config"]["meta_recompensa"] == id_:
             self.d["config"]["meta_recompensa"] = None
