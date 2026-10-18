@@ -5,16 +5,18 @@ arquivos do programa do PC. Aqui fica só a interface.
 """
 import json
 import os
+import asyncio
 
 import flet as ft
 
 import pacote
+import wifi_cliente
 from dados import (
     CORES, DIAS_CURTOS, DIAS_SEMANA, DIFICULDADES, MODOS, ORDENACOES, TIPOS, Dados,
     chave_nome, custo_por_preco, fmt_num, fmt_reais, parse_reais, resumo_dias,
 )
 
-VERSAO_APP = "6"
+VERSAO_APP = "7"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -52,6 +54,10 @@ def etiqueta(*itens, tam=12):
 class Tela:
     def __init__(self, page: ft.Page, caminho: str):
         self.page = page
+        self.caminho = caminho
+        self.wifi_config_path = os.path.join(os.path.dirname(caminho), "wifi_config.json")
+        self.wifi_config = wifi_cliente.carregar_config(self.wifi_config_path)
+        self._wifi_em_execucao = False
         self.dados = Dados(caminho)
         self.dados.verificar_resets()
         self.aba = 0
@@ -77,6 +83,22 @@ class Tela:
         page.navigation_bar = self.nav
         page.add(ft.SafeArea(expand=True, content=ft.Column([self.cabecalho_box, self.corpo], expand=True, spacing=0)))
         self.render()
+        try:
+            self.page.run_task(self._wifi_loop)
+        except Exception:
+            pass
+
+    async def _wifi_loop(self):
+        while True:
+            await asyncio.sleep(30)
+            cfg = wifi_cliente.carregar_config(self.wifi_config_path)
+            if not cfg.get("ativa", True) or not cfg.get("ip") or not cfg.get("token"):
+                continue
+            try:
+                await wifi_cliente.tentar_sincronizar(self, cfg["ip"], cfg["token"])
+                self.wifi_config["ultimo_status"] = "Sincronizado"
+            except Exception as erro:
+                self.wifi_config["ultimo_status"] = f"Aguardando PC ({type(erro).__name__})"
 
     # ------------------------------------------------------------------ geral
     @property
@@ -747,10 +769,44 @@ class Tela:
                 saida.color = ft.Colors.ERROR
             self.render()
 
+        ip_field = ft.TextField(label="IP do PC (ex.: 192.168.1.20)", value=self.wifi_config.get("ip", ""))
+        token_field = ft.TextField(label="Código de pareamento", value=self.wifi_config.get("token", ""), password=True, can_reveal_password=True)
+        status_wifi = ft.Text("Sincronização automática: tenta conectar a cada 30 segundos enquanto o app está aberto.", size=12, color=cinza)
+
+        def salvar_wifi(e):
+            cfg = {"ip": ip_field.value.strip(), "token": token_field.value.strip(), "ativa": True}
+            wifi_cliente.salvar_config(self.wifi_config_path, cfg)
+            self.wifi_config = cfg
+            status_wifi.value = "Configuração salva. A primeira tentativa automática ocorrerá em até 30 segundos."
+            status_wifi.color = ft.Colors.GREEN_400
+            self.page.update()
+
+        async def sincronizar_agora(e):
+            cfg = {"ip": ip_field.value.strip(), "token": token_field.value.strip(), "ativa": True}
+            wifi_cliente.salvar_config(self.wifi_config_path, cfg)
+            self.wifi_config = cfg
+            status_wifi.value = "Conectando ao PC…"
+            status_wifi.color = None
+            self.page.update()
+            try:
+                await wifi_cliente.tentar_sincronizar(self, cfg["ip"], cfg["token"])
+                status_wifi.value = "Sincronização concluída."
+                status_wifi.color = ft.Colors.GREEN_400
+            except Exception as erro:
+                status_wifi.value = f"Não foi possível sincronizar: {erro}. Verifique IP, código, Wi-Fi e Firewall."
+                status_wifi.color = ft.Colors.ERROR
+            self.render()
+
         return ft.Column([self.barra_sub("Dados e sincronização"), ft.ListView(expand=True, padding=16, spacing=12, controls=[
             txt(resumo, 13),
-            txt("Enquanto a sincronização pelo Wi-Fi não existe, você pode levar os dados de um aparelho para o outro por arquivo. "
-                "Juntar nunca perde pontos: os registros dos dois lados se somam.", 12, cor=cinza),
+            txt("Sincronização por Wi-Fi local. No PC, abra Configurações e copie o endereço IP e o código de pareamento exibidos. "
+                "Mantenha o programa do PC aberto. O celular continua funcionando offline; sincroniza quando o PC estiver acessível.", 12, cor=cinza),
+            ip_field, token_field,
+            ft.Row([ft.FilledButton("Salvar configuração", icon=ft.Icons.SAVE, on_click=salvar_wifi), ft.OutlinedButton("Sincronizar agora", icon=ft.Icons.SYNC, on_click=sincronizar_agora)], wrap=True),
+            status_wifi,
+            ft.Divider(),
+            txt("Alternativa por arquivo", 13, negrito=True),
+            txt("Se necessário, também é possível exportar ou juntar uma cópia dos dados. Os registros dos dois lados se somam.", 12, cor=cinza),
             ft.FilledButton("Exportar cópia dos dados", icon=ft.Icons.UPLOAD_FILE, on_click=exportar, key="exportar"),
             ft.OutlinedButton("Importar e juntar dados de outro aparelho", icon=ft.Icons.DOWNLOAD, on_click=importar, key="importar"),
             saida])], expand=True, spacing=0)
