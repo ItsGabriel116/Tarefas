@@ -401,8 +401,8 @@ class Tela:
 
     def detalhes(self, r):
         partes = []
-        if r.get("preco_reais"):
-            partes.append(fmt_reais(r["preco_reais"]))
+        if r.get("preco_reais") or r.get("custo"):
+            partes.append(fmt_reais(r.get("preco_reais") or r["custo"] * self.dados.taxa))
         if r.get("repetivel"):
             partes.append("repetível" + (f" · {r['resgates']}×" if r.get("resgates") else ""))
         return " · ".join(partes)
