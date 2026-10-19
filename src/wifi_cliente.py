@@ -9,6 +9,8 @@ INTERVALO = 30
 PORTA = 8765
 PORTA_DESCOBERTA = 8766
 PERGUNTA = b"LISTA-DE-TAREFAS?"
+PORTA_ACORDAR = 8768
+ACORDAR = b"LISTA-DE-TAREFAS-ACORDAR"
 LOTE_IMAGENS = 4_000_000  # tamanho aproximado (em base64) de cada envio de fotos
 
 
@@ -78,6 +80,29 @@ def descobrir(tempo=2.5, porta_descoberta=PORTA_DESCOBERTA, alvos=None):
     finally:
         s.close()
     return None
+
+
+def iniciar_escuta_acordar(ao_acordar, porta=PORTA_ACORDAR):
+    """Enquanto o app está aberto, escuta o aviso do PC ('acabei de abrir'): ao recebê-lo, chama ao_acordar().
+    Retorna o socket (feche para parar) ou None se a porta não puder ser usada."""
+    import threading
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("", porta))
+    except OSError:
+        return None
+    def laco():
+        while True:
+            try:
+                dados, _ = s.recvfrom(256)
+            except OSError:
+                return
+            if dados.strip() == ACORDAR:
+                try: ao_acordar()
+                except Exception: pass
+    threading.Thread(target=laco, daemon=True).start()
+    return s
 
 
 def descrever_erro(erro):

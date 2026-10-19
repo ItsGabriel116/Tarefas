@@ -18,7 +18,7 @@ from dados import (
     parse_reais, resumo_dias, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.7.7"
+VERSAO_APP = "0.7.8"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -93,6 +93,8 @@ class Tela:
             self.page.on_app_lifecycle_state_change = self._ao_mudar_ciclo
         except Exception:
             pass
+        # o PC avisa por Wi-Fi quando é aberto: com o app aberto, sincroniza na hora (sem esperar os 30 s)
+        self._escuta_acordar = wifi_cliente.iniciar_escuta_acordar(lambda: setattr(self, "_pedir_sync", True))
         try:
             self.page.run_task(self._wifi_loop)
         except Exception:
