@@ -6,7 +6,7 @@ Protocolo (o celular sempre inicia):
                 (um celular de versão antiga manda só os dados e recebe só os dados)
   POST /imagens {"imagens": {foto: base64}}  -> o celular envia as fotos que o PC pediu em "preciso"
 """
-import json, os, secrets, socket, threading
+import json, os, secrets, socket, threading, time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -16,6 +16,8 @@ PORTA = 8765
 PORTA_DESCOBERTA = 8766  # o celular pergunta "quem é o PC?" por broadcast UDP nesta porta
 PORTA_CONTROLE = 8767  # só local: uma segunda cópia do programa pede para a primeira abrir a janela
 PERGUNTA = b"LISTA-DE-TAREFAS?"
+PORTA_ACORDAR = 8768  # o PC avisa por broadcast UDP, nesta porta, que acabou de abrir: o celular aberto sincroniza na hora
+ACORDAR = b"LISTA-DE-TAREFAS-ACORDAR"
 LIMITE_SYNC = 8_000_000
 LIMITE_IMAGENS = 40_000_000
 
@@ -140,6 +142,29 @@ class ServidorSinc:
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+    def acordar_celulares(self, alvos=None, porta_acordar=PORTA_ACORDAR, pausas=(0.0, 1.0, 2.0)):
+        """Avisa os celulares da rede (que estejam com o app aberto) para sincronizar agora. Repete algumas vezes,
+        porque pacotes de broadcast podem se perder. Roda em segundo plano; falhas de rede são ignoradas."""
+        if alvos is None:
+            alvos = ['255.255.255.255']
+            meu = ip_local()
+            if meu.count('.') == 3:
+                alvos.append(meu.rsplit('.', 1)[0] + '.255')
+        def enviar():
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                atraso_anterior = 0.0
+                for pausa in pausas:
+                    time.sleep(max(0.0, pausa - atraso_anterior))
+                    atraso_anterior = pausa
+                    for alvo in alvos:
+                        try: s.sendto(ACORDAR, (alvo, porta_acordar))
+                        except OSError: pass
+            finally:
+                s.close()
+        threading.Thread(target=enviar, daemon=True).start()
+
     def _iniciar_descoberta(self, porta):
         """Responde ao broadcast do celular com a porta do servidor, para ele achar o PC sem digitar o IP."""
         try:
