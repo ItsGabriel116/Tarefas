@@ -7,11 +7,15 @@ Protocolo (o celular sempre inicia):
   POST /imagens {"imagens": {foto: base64}}  -> o celular envia as fotos que o PC pediu em "preciso"
 """
 import json, os, secrets, socket, threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pacote
 
 PORTA = 8765
+PORTA_DESCOBERTA = 8766  # o celular pergunta "quem é o PC?" por broadcast UDP nesta porta
+PORTA_CONTROLE = 8767  # só local: uma segunda cópia do programa pede para a primeira abrir a janela
+PERGUNTA = b"LISTA-DE-TAREFAS?"
 LIMITE_SYNC = 8_000_000
 LIMITE_IMAGENS = 40_000_000
 
@@ -32,6 +36,14 @@ def configuracao(caminho):
         with open(caminho, 'w', encoding='utf-8') as f:
             json.dump(cfg, f)
     return cfg
+
+
+def salvar_configuracao(caminho, cfg):
+    try:
+        with open(caminho, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f)
+    except OSError:
+        pass
 
 
 def ip_local():
@@ -101,6 +113,9 @@ class ServidorSinc:
                             app_ref.dados.d = sync.mesclar(app_ref.dados.d, remoto)
                             app_ref.dados.salvar()
                             app_ref.atualizar()
+                            contato = getattr(app_ref, '_var_contato', None)
+                            if contato is not None:
+                                contato.set('último contato do celular às ' + datetime.now().strftime('%H:%M'))
                             resultado['dados'] = app_ref.dados.d
                         except Exception as exc: resultado['erro'] = str(exc)
                         finally: evento.set()
@@ -119,10 +134,76 @@ class ServidorSinc:
                     })
                 except Exception:
                     self.send_error(400, 'Dados inválidos')
+        self._udp = None
+        self._iniciar_descoberta(porta)
         self.server = ThreadingHTTPServer(('0.0.0.0', porta), Handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+    def _iniciar_descoberta(self, porta):
+        """Responde ao broadcast do celular com a porta do servidor, para ele achar o PC sem digitar o IP."""
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(('0.0.0.0', PORTA_DESCOBERTA))
+        except OSError:
+            return
+        self._udp = s
+        resposta = json.dumps({'app': 'lista-de-tarefas', 'porta': porta}).encode('utf-8')
+        def laco():
+            while True:
+                try:
+                    dados, quem = s.recvfrom(256)
+                except OSError:
+                    return
+                if dados.strip() == PERGUNTA:
+                    try: s.sendto(resposta, quem)
+                    except OSError: pass
+        threading.Thread(target=laco, daemon=True).start()
+
     def fechar(self):
         try: self.server.shutdown(); self.server.server_close()
         except Exception: pass
+        try:
+            if self._udp: self._udp.close()
+        except Exception: pass
+
+
+class ControleLocal:
+    """Evita duas cópias do programa abertas: a segunda pede (por aqui) para a primeira mostrar a janela e sai."""
+    def __init__(self, ao_abrir):
+        self.sock = None
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.bind(('127.0.0.1', PORTA_CONTROLE)); s.listen(2)
+        except OSError:
+            return
+        self.sock = s
+        def laco():
+            while True:
+                try:
+                    conexao, _ = s.accept()
+                except OSError:
+                    return
+                with conexao:
+                    try:
+                        conexao.settimeout(1)
+                        if conexao.recv(16) == b'ABRIR':
+                            conexao.sendall(b'OK'); ao_abrir()
+                    except OSError:
+                        pass
+        threading.Thread(target=laco, daemon=True).start()
+    def fechar(self):
+        try:
+            if self.sock: self.sock.close()
+        except Exception: pass
+
+
+def pedir_abrir():
+    """True se já existe outra cópia do programa aberta (ela foi avisada para mostrar a janela)."""
+    try:
+        with socket.create_connection(('127.0.0.1', PORTA_CONTROLE), timeout=1) as c:
+            c.settimeout(1); c.sendall(b'ABRIR')
+            return c.recv(2) == b'OK'
+    except OSError:
+        return False
