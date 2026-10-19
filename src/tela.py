@@ -18,7 +18,7 @@ from dados import (
     resumo_dias, resumo_recorrencia, texto_proxima,
 )
 
-VERSAO_APP = "11"
+VERSAO_APP = "0.7.6"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -351,8 +351,13 @@ class Tela:
         chips = []
 
         def alternar_dia(e, i):
-            e.control.selected = not e.control.selected
-            (dias_sel.add if e.control.selected else dias_sel.discard)(i)
+            # o Flet já inverte o "selected" do chip ao tocar; por isso o estado verdadeiro fica em dias_sel
+            # (antes, inverter de novo aqui desfazia a marcação e nenhum dia ficava selecionado no Android)
+            if i in dias_sel:
+                dias_sel.discard(i)
+            else:
+                dias_sel.add(i)
+            e.control.selected = i in dias_sel
             self.page.update()
 
         for i, rotulo in enumerate(DIAS_CURTOS):
