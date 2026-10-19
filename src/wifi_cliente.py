@@ -1,11 +1,20 @@
-"""Cliente de sincronização Wi-Fi local para o app Flet (dados + fotos das recompensas)."""
-import asyncio, copy, json, os, urllib.request, urllib.error
+"""Cliente de sincronização Wi-Fi local para o app Flet (dados + fotos das recompensas).
+
+Acha o PC sozinho (broadcast UDP) quando o IP não está preenchido ou deixou de funcionar."""
+import asyncio, copy, json, os, socket, time, urllib.request, urllib.error
 
 import pacote
 
 INTERVALO = 30
 PORTA = 8765
+PORTA_DESCOBERTA = 8766
+PERGUNTA = b"LISTA-DE-TAREFAS?"
 LOTE_IMAGENS = 4_000_000  # tamanho aproximado (em base64) de cada envio de fotos
+
+
+class PcNaoEncontrado(Exception):
+    pass
+
 
 def carregar_config(caminho):
     try:
@@ -18,7 +27,7 @@ def salvar_config(caminho, cfg):
     with open(tmp, 'w', encoding='utf-8') as f: json.dump(cfg, f, ensure_ascii=False)
     os.replace(tmp, caminho)
 
-def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=30):
+def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8):
     url = f"http://{ip.strip()}:{porta}{caminho}"
     corpo = json.dumps(conteudo, ensure_ascii=False).encode('utf-8')
     req = urllib.request.Request(url, data=corpo, headers={"Content-Type": "application/json", "X-Lista-Token": token.strip()}, method='POST')
@@ -29,6 +38,58 @@ def enviar(ip, token, dados, porta=PORTA):
     """Compatibilidade: manda só os dados (formato antigo)."""
     return _post(ip, token, '/sync', dados, porta)
 
+
+# ---------- achar o PC na rede ----------
+def _meu_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 80)); return s.getsockname()[0]
+    except OSError:
+        return ""
+    finally:
+        s.close()
+
+def descobrir(tempo=2.5, porta_descoberta=PORTA_DESCOBERTA, alvos=None):
+    """Pergunta por broadcast quem é o PC com a Lista de tarefas. Retorna (ip, porta) ou None."""
+    if alvos is None:
+        alvos = ["255.255.255.255"]
+        meu = _meu_ip()
+        if meu.count(".") == 3:
+            alvos.append(meu.rsplit(".", 1)[0] + ".255")  # broadcast da sub-rede (mais confiável em alguns aparelhos)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        s.settimeout(0.4)
+        fim = time.monotonic() + tempo
+        proximo_envio = 0.0
+        while time.monotonic() < fim:
+            if time.monotonic() >= proximo_envio:
+                for alvo in alvos:
+                    try: s.sendto(PERGUNTA, (alvo, porta_descoberta))
+                    except OSError: pass
+                proximo_envio = time.monotonic() + 0.8
+            try:
+                dados, quem = s.recvfrom(512)
+                resposta = json.loads(dados.decode('utf-8'))
+                if resposta.get("app") == "lista-de-tarefas":
+                    return quem[0], int(resposta.get("porta", PORTA))
+            except (socket.timeout, ValueError, OSError):
+                continue
+    finally:
+        s.close()
+    return None
+
+
+def descrever_erro(erro):
+    """Texto curto e claro para mostrar ao usuário."""
+    if isinstance(erro, urllib.error.HTTPError):
+        return "código de pareamento incorreto" if erro.code == 403 else f"o PC recusou ({erro.code})"
+    if isinstance(erro, PcNaoEncontrado):
+        return "PC não encontrado (ligado, com o programa aberto e na mesma rede Wi-Fi?)"
+    return "PC inacessível"
+
+
+# ---------- sincronização ----------
 def _lotes(imagens):
     lote, tamanho = {}, 0
     for rel, b64 in imagens.items():
@@ -40,9 +101,7 @@ def _lotes(imagens):
     if lote:
         yield lote
 
-async def tentar_sincronizar(tela, ip, token, porta=PORTA):
-    """Junta os dados com o PC e troca as fotos das recompensas nos dois sentidos.
-    Retorna True se algo mudou neste aparelho (dados ou fotos)."""
+async def _sincronizar(tela, ip, token, porta):
     import sync
     antes = copy.deepcopy(tela.dados.d)
     tenho = pacote.imagens_presentes(tela.dados, pacote.imagens_usadas(antes))
@@ -60,3 +119,36 @@ async def tentar_sincronizar(tela, ip, token, porta=PORTA):
     if recebidas:
         tela.cache_imagens.clear()  # fotos que faltavam ficaram guardadas como "sem foto": esquece
     return recebidas > 0 or tela.dados.d != antes
+
+def _guardar_ip(tela, ip):
+    caminho = getattr(tela, "wifi_config_path", None)
+    if not caminho:
+        return
+    cfg = carregar_config(caminho)
+    cfg["ip"] = ip
+    salvar_config(caminho, cfg)
+    if isinstance(getattr(tela, "wifi_config", None), dict):
+        tela.wifi_config["ip"] = ip
+
+async def tentar_sincronizar(tela, ip, token, porta=PORTA, porta_descoberta=PORTA_DESCOBERTA):
+    """Junta os dados com o PC e troca as fotos das recompensas nos dois sentidos.
+    Se o IP estiver vazio ou não responder, procura o PC na rede e guarda o novo IP.
+    Retorna True se algo mudou neste aparelho (dados ou fotos)."""
+    if not hasattr(tela, "_sync_lock"):
+        tela._sync_lock = asyncio.Lock()  # nunca duas sincronizações ao mesmo tempo
+    async with tela._sync_lock:
+        ip = (ip or "").strip()
+        if ip:
+            try:
+                return await _sincronizar(tela, ip, token, porta)
+            except urllib.error.HTTPError:
+                raise  # o PC respondeu (ex.: código errado): procurar outro não adianta
+            except OSError:
+                pass  # IP sem resposta: pode ter mudado
+        achado = await asyncio.to_thread(descobrir, 2.5, porta_descoberta)
+        if not achado:
+            raise PcNaoEncontrado()
+        novo_ip, nova_porta = achado
+        mudou = await _sincronizar(tela, novo_ip, token, nova_porta)
+        _guardar_ip(tela, novo_ip)  # lembra onde o PC está agora
+        return mudou

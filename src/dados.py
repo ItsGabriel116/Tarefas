@@ -7,6 +7,7 @@ Modelo pronto para sincronizar entre aparelhos:
   * tarefas e recompensas guardam a hora da última alteração (vence a mais recente) e as remoções ficam
     registradas em 'removidos' para não ressuscitarem na sincronização.
 """
+import calendar
 import copy
 import json
 import os
@@ -160,6 +161,104 @@ def resumo_dias(dias):
     return ", ".join(DIAS_CURTOS[i] for i in dias)
 
 
+UNIDADES = ("dias", "semanas", "meses")
+_UNIDADE_SING = {"dias": "dia", "semanas": "semana", "meses": "mês"}
+
+
+def parse_data_br(texto):
+    """Lê 'dd/mm/aaaa' (ou 'dd/mm', no ano atual). Retorna date ou None."""
+    texto = (texto or "").strip().replace("-", "/").replace(".", "/")
+    for formato in ("%d/%m/%Y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(texto, formato).date()
+        except ValueError:
+            pass
+    try:
+        parcial = datetime.strptime(texto, "%d/%m")
+        return date(date.today().year, parcial.month, parcial.day)
+    except ValueError:
+        return None
+
+
+def fmt_data_br(dia):
+    return dia.strftime("%d/%m/%Y")
+
+
+def adicionar_meses(dia, n):
+    """Soma n meses mantendo o dia do mês (ou o último dia, se o mês for mais curto: 31/01 + 1 mês = 28/02)."""
+    indice = dia.year * 12 + (dia.month - 1) + n
+    ano, mes = divmod(indice, 12)
+    ultimo = calendar.monthrange(ano, mes + 1)[1]
+    return date(ano, mes + 1, min(dia.day, ultimo))
+
+
+def intervalo_valido(iv, hoje=None):
+    """Normaliza um intervalo {"cada": N, "unidade": dias|semanas|meses, "inicio": 'AAAA-MM-DD'} ou devolve None."""
+    if not isinstance(iv, dict):
+        return None
+    try:
+        cada = int(iv.get("cada"))
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= cada <= 999 or iv.get("unidade") not in UNIDADES:
+        return None
+    try:
+        inicio = date.fromisoformat(str(iv.get("inicio")))
+    except ValueError:
+        inicio = hoje or date.today()
+    return {"cada": cada, "unidade": iv["unidade"], "inicio": inicio.isoformat()}
+
+
+def somar_intervalo(dia, iv):
+    if iv["unidade"] == "meses":
+        return adicionar_meses(dia, iv["cada"])
+    return dia + timedelta(days=iv["cada"] * (7 if iv["unidade"] == "semanas" else 1))
+
+
+def resumo_intervalo(iv):
+    n, unidade = iv["cada"], iv["unidade"]
+    if n == 1:
+        return "A cada " + _UNIDADE_SING[unidade]
+    return f"A cada {n} {unidade}"
+
+
+def resumo_recorrencia(t):
+    """Texto da repetição de uma recorrente: 'A cada 3 meses' ou os dias da semana."""
+    iv = intervalo_valido(t.get("intervalo")) if t.get("tipo") == "diaria" else None
+    return resumo_intervalo(iv) if iv else resumo_dias(t.get("dias"))
+
+
+def data_proxima(t):
+    """Para tarefas por intervalo: a data em que ela vence (ou venceu). É a 'primeira vez' escolhida, e depois
+    a última conclusão + o intervalo (se atrasar, conta a partir de quando foi feita de fato). None se não for por intervalo."""
+    iv = intervalo_valido(t.get("intervalo")) if t.get("tipo") == "diaria" else None
+    if not iv:
+        return None
+    ultima = t.get("ultima_conclusao")
+    if ultima:
+        try:
+            return somar_intervalo(date.fromisoformat(ultima), iv)
+        except ValueError:
+            pass
+    return date.fromisoformat(iv["inicio"])
+
+
+def texto_proxima(t, hoje=None):
+    """('Vence hoje' | 'Atrasada há 2 dias' | 'Próxima: 21/10 (em 3 dias)', atrasada?). None se não for por intervalo."""
+    prox = data_proxima(t)
+    if prox is None:
+        return None
+    hoje = hoje or date.today()
+    falta = (prox - hoje).days
+    if t.get("concluida") and falta > 0:
+        return f"Próxima: {prox:%d/%m/%Y}", False
+    if falta == 0:
+        return "Vence hoje", False
+    if falta < 0:
+        return f"Atrasada há {-falta} dia{'s' if falta != -1 else ''}", True
+    return f"Próxima: {prox:%d/%m/%Y} (em {falta} dia{'s' if falta != 1 else ''})", False
+
+
 def pasta_app():
     """Pasta do .exe (quando empacotado) ou do script. Os dados ficam aqui = portable."""
     if getattr(sys, "frozen", False):
@@ -231,9 +330,14 @@ def reconstruir(d):
     d["pontos"] = sum(e["pontos"] for e in efetivos)
 
     por_tarefa = {(e["tarefa"], e["periodo"]): e for e in efetivos if e["tipo"] == "concluir"}
+    ultima_conclusao = {}  # dia da última conclusão de cada tarefa (base das tarefas por intervalo)
+    for e in efetivos:
+        if e["tipo"] == "concluir":
+            ultima_conclusao[e["tarefa"]] = max(ultima_conclusao.get(e["tarefa"], ""), e["ts"][:10])
     for t in d["tarefas"]:
         ev = por_tarefa.get((t["id"], periodo_da_tarefa(d, t, hoje)))
         t["concluida"] = ev is not None
+        t["ultima_conclusao"] = ultima_conclusao.get(t["id"])
         t["evento_conclusao"] = ev["id"] if ev else None
         t["concluida_em"] = ev["ts"][:10] if ev else None
         t["pontos_ganhos"] = ev["pontos"] if ev else 0
@@ -303,6 +407,7 @@ def reconstruir(d):
 
 class Dados:
     def __init__(self, caminho=None):
+        self.alteracoes = 0  # sobe a cada salvamento (o celular usa para sincronizar logo depois de uma ação)
         self.caminho = caminho or os.path.join(pasta_app(), "dados.json")
         self.pasta = os.path.dirname(self.caminho)
         self.d, migrou = self._carregar()
@@ -377,6 +482,8 @@ class Dados:
         dispositivo = d["dispositivo_id"]
         for t in d.get("tarefas", []):
             t.setdefault("dias", [])
+            t.setdefault("intervalo", None)
+            t.setdefault("ultima_conclusao", None)
             t.setdefault("concluida", False)
             t.setdefault("concluida_em", None)
             t.setdefault("arquivada", False)
@@ -496,6 +603,7 @@ class Dados:
         d["eventos"] = eventos
 
     def salvar(self):
+        self.alteracoes += 1
         tmp = self.caminho + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self.d, f, ensure_ascii=False, indent=2)
@@ -703,15 +811,20 @@ class Dados:
         return not dias or dia_semana in dias
 
     def tarefa_visivel_hoje(self, tarefa):
+        prox = data_proxima(tarefa)
+        if prox is not None:  # por intervalo: aparece quando vence (e fica, atrasada, até ser feita) ou se foi feita hoje
+            return bool(tarefa.get("concluida")) or date.today() >= prox
         return self._visivel_em(tarefa, date.today().weekday())
 
-    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None):
+    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None):
+        intervalo = intervalo_valido(intervalo) if tipo == "diaria" else None
         t = {
             "id": uuid.uuid4().hex[:8],
             "nome": nome,
             "tipo": tipo,
             "dificuldade": dificuldade,
-            "dias": sorted(set(dias)) if (tipo == "diaria" and dias) else [],
+            "dias": sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo) else [],
+            "intervalo": intervalo,
             "criada_em": agora(),
             "concluida": False,
             "concluida_em": None,
@@ -723,7 +836,7 @@ class Dados:
         reconstruir(self.d)
         self.salvar()
 
-    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None):
+    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None):
         t = self._achar("tarefas", id_)
         nome = nome.strip()
         if not t or not nome:
@@ -731,7 +844,9 @@ class Dados:
         t["nome"] = nome
         t["tipo"] = tipo
         t["dificuldade"] = dificuldade
-        t["dias"] = sorted(set(dias)) if (tipo == "diaria" and dias) else []
+        intervalo = intervalo_valido(intervalo) if tipo == "diaria" else None
+        t["intervalo"] = intervalo
+        t["dias"] = sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo) else []
         self._tocar(t)
         reconstruir(self.d)  # mudou de tipo: o período muda e ela volta como tarefa em aberto
         self.salvar()
@@ -769,7 +884,7 @@ class Dados:
     def _diarias_do_dia(self, dia):
         return [
             t for t in self.d["tarefas"]
-            if t["tipo"] == "diaria" and self._visivel_em(t, dia.weekday())
+            if t["tipo"] == "diaria" and not t.get("intervalo") and self._visivel_em(t, dia.weekday())
         ]
 
     def _continua(self, hoje):
@@ -799,7 +914,7 @@ class Dados:
             "dias": dias,
             "hoje_ok": self.d["sequencia"]["ultimo_dia"] == date.today().isoformat(),
             "tem_diarias": bool(hoje_lista),
-            "ha_diarias": any(t["tipo"] == "diaria" for t in self.d["tarefas"]),
+            "ha_diarias": any(t["tipo"] == "diaria" and not t.get("intervalo") for t in self.d["tarefas"]),
             "faltam": sum(1 for t in hoje_lista if not t["concluida"]),
             "proximo_bonus": cfg["bonus_por_dia"] * min(dias + 1, cfg["teto_dias"]),
         }
@@ -836,7 +951,7 @@ class Dados:
             self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
                          periodo=periodo_da_tarefa(self.d, t))
             reconstruir(self.d)
-            if t["tipo"] == "diaria":
+            if t["tipo"] == "diaria" and not t.get("intervalo"):  # tarefas por intervalo não entram na sequência
                 res = self._verificar_sequencia()
                 if res:
                     dias, bonus = res
@@ -846,7 +961,7 @@ class Dados:
         else:
             pts = t["pontos_ganhos"]
             bh = self.d["sequencia"]["bonus_hoje"]
-            reverter = bool(t["tipo"] == "diaria" and bh)
+            reverter = bool(t["tipo"] == "diaria" and not t.get("intervalo") and bh)
             if self.d["pontos"] - pts - (bh["pontos"] if reverter else 0) < 0:
                 return False, "Não dá para desfazer: os pontos já foram gastos em recompensas."
             self._evento("desfazer", f"Desfez: {t['nome']}", -pts, ref=t["evento_conclusao"])

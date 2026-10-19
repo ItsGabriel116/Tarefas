@@ -6,6 +6,7 @@ arquivos do programa do PC. Aqui fica só a interface.
 import json
 import os
 import asyncio
+from datetime import date, datetime
 
 import flet as ft
 
@@ -13,10 +14,11 @@ import pacote
 import wifi_cliente
 from dados import (
     CORES, DIAS_CURTOS, DIAS_SEMANA, DIFICULDADES, MODOS, ORDENACOES, TIPOS, Dados,
-    chave_nome, custo_por_preco, fmt_num, fmt_reais, parse_reais, resumo_dias,
+    UNIDADES, chave_nome, custo_por_preco, fmt_data_br, fmt_num, fmt_reais, intervalo_valido, parse_data_br, parse_reais,
+    resumo_dias, resumo_recorrencia, texto_proxima,
 )
 
-VERSAO_APP = "10"
+VERSAO_APP = "11"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -58,6 +60,10 @@ class Tela:
         self.wifi_config_path = os.path.join(os.path.dirname(caminho), "wifi_config.json")
         self.wifi_config = wifi_cliente.carregar_config(self.wifi_config_path)
         self._wifi_em_execucao = False
+        self.ultima_sinc = None  # quando a última sincronização deu certo
+        self.status_sinc = ""  # motivo da última tentativa que falhou (vazio = tudo certo)
+        self._pedir_sync = False
+        self._alt_sinc = -1  # valor de dados.alteracoes na última tentativa
         self.dados = Dados(caminho)
         self.dados.verificar_resets()
         self.aba = 0
@@ -84,28 +90,57 @@ class Tela:
         page.add(ft.SafeArea(expand=True, content=ft.Column([self.cabecalho_box, self.corpo], expand=True, spacing=0)))
         self.render()
         try:
+            self.page.on_app_lifecycle_state_change = self._ao_mudar_ciclo
+        except Exception:
+            pass
+        try:
             self.page.run_task(self._wifi_loop)
         except Exception:
             pass
 
+    def _ao_mudar_ciclo(self, e):
+        """Voltou do segundo plano: sincroniza logo (se a versão do Flet avisar)."""
+        if "resume" in str(getattr(e, "state", getattr(e, "data", ""))).lower():
+            self._pedir_sync = True
+
     async def _wifi_loop(self):
-        # A primeira tentativa acontece assim que a tela inicial foi criada; as seguintes
-        # continuam periódicas. Assim, abrir o celular com o PC disponível sincroniza logo.
-        primeira_tentativa = True
+        """Sincroniza ao abrir o app, logo depois de uma alteração, ao voltar do segundo plano e a cada 30 s."""
+        laco = asyncio.get_running_loop()
+        ultimo = -wifi_cliente.INTERVALO
         while True:
-            if not primeira_tentativa:
-                await asyncio.sleep(30)
-            primeira_tentativa = False
-            cfg = wifi_cliente.carregar_config(self.wifi_config_path)
-            if not cfg.get("ativa", True) or not cfg.get("ip") or not cfg.get("token"):
-                continue
-            try:
-                mudou = await wifi_cliente.tentar_sincronizar(self, cfg["ip"], cfg["token"])
-                self.wifi_config["ultimo_status"] = "Sincronizado"
-                if mudou and not self.sub:  # chegou algo novo (dados ou fotos): redesenha a tela atual
-                    self.render()
-            except Exception as erro:
-                self.wifi_config["ultimo_status"] = f"Aguardando PC ({type(erro).__name__})"
+            alterou = self.dados.alteracoes != self._alt_sinc
+            if self._pedir_sync or alterou or laco.time() - ultimo >= wifi_cliente.INTERVALO:
+                self._pedir_sync = False
+                cfg = wifi_cliente.carregar_config(self.wifi_config_path)
+                if cfg.get("ativa", True) and cfg.get("token"):
+                    await self.sincronizar_uma_vez(cfg.get("ip", ""), cfg["token"])
+                self._alt_sinc = self.dados.alteracoes
+                ultimo = laco.time()
+            await asyncio.sleep(3)
+
+    async def sincronizar_uma_vez(self, ip, token):
+        """Uma tentativa de sincronização; guarda o resultado para mostrar na tela. Retorna (deu_certo, mensagem)."""
+        try:
+            mudou = await wifi_cliente.tentar_sincronizar(self, ip, token)
+        except Exception as erro:
+            self.status_sinc = wifi_cliente.descrever_erro(erro)
+            return False, self.status_sinc
+        self.ultima_sinc = datetime.now()
+        self.status_sinc = ""
+        if mudou and not self.sub:  # chegou algo novo (dados ou fotos): redesenha a tela atual
+            self.render()
+        return True, ""
+
+    def resumo_sinc(self):
+        if not self.wifi_config.get("token"):
+            return "Toque para ligar a sincronização com o PC"
+        if self.ultima_sinc:
+            quando = self.ultima_sinc
+            dia = "hoje" if quando.date() == datetime.now().date() else quando.strftime("%d/%m")
+            texto = f"Última sincronização: {dia} {quando:%H:%M}"
+        else:
+            texto = "Ainda não sincronizou"
+        return f"{texto} · {self.status_sinc}" if self.status_sinc else texto
 
     # ------------------------------------------------------------------ geral
     @property
@@ -269,7 +304,10 @@ class Tela:
         cinza = ft.Colors.ON_SURFACE_VARIANT
         marcas = [etiqueta(txt(DIFICULDADES[t["dificuldade"]], 11, cor=cinza))]
         if t["tipo"] == "diaria":
-            marcas.append(etiqueta(txt(resumo_dias(t.get("dias")), 11, cor=cinza)))
+            marcas.append(etiqueta(txt(resumo_recorrencia(t), 11, cor=cinza)))
+            situacao = texto_proxima(t)  # tarefas por intervalo: vence hoje / atrasada / próxima data
+            if situacao:
+                marcas.append(etiqueta(txt(situacao[0], 11, cor=ft.Colors.ORANGE_400 if situacao[1] else cinza)))
         menu_itens = []
         if not feita:
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT, on_click=lambda e, i=t["id"]: self.dialogo_tarefa(i)))
@@ -319,8 +357,30 @@ class Tela:
 
         for i, rotulo in enumerate(DIAS_CURTOS):
             chips.append(ft.Chip(label=ft.Text(rotulo), selected=i in dias_sel, on_select=lambda e, i=i: alternar_dia(e, i), key=f"dia_{i}"))
-        bloco_dias = ft.Column([txt("Dias da semana (nenhum marcado = todos os dias)", 12, cor=ft.Colors.ON_SURFACE_VARIANT),
-                                ft.Row(chips, wrap=True, spacing=6, run_spacing=0)], visible=tipo.value == "diaria")
+        iv0 = intervalo_valido(t.get("intervalo")) if t else None
+        modo = ft.Dropdown(label="Repetição", value="intervalo" if iv0 else "semana", key="campo_modo",
+                           options=[ft.DropdownOption(key="semana", text="Dias da semana"),
+                                    ft.DropdownOption(key="intervalo", text="A cada N dias/semanas/meses")])
+        cada = ft.TextField(label="A cada", value=str(iv0["cada"]) if iv0 else "3", keyboard_type=ft.KeyboardType.NUMBER,
+                            dense=True, width=100, key="campo_cada")
+        unidade = ft.Dropdown(label="Unidade", value=iv0["unidade"] if iv0 else "dias", dense=True, expand=True, key="campo_unidade",
+                              options=[ft.DropdownOption(key=u, text=u) for u in UNIDADES])
+        inicio = ft.TextField(label="Primeira vez em (dd/mm/aaaa)", key="campo_inicio",
+                              value=fmt_data_br(date.fromisoformat(iv0["inicio"]) if iv0 else date.today()))
+        bloco_semana = ft.Column([txt("Dias da semana (nenhum marcado = todos os dias)", 12, cor=ft.Colors.ON_SURFACE_VARIANT),
+                                  ft.Row(chips, wrap=True, spacing=6, run_spacing=0)], visible=not iv0)
+        bloco_intervalo = ft.Column([ft.Row([cada, unidade], spacing=8), inicio,
+                                     txt("Aparece a partir dessa data e, depois de feita, só volta passado o intervalo "
+                                         "(se atrasar, conta a partir de quando foi feita). Não entra na sequência diária.",
+                                         11, cor=ft.Colors.ON_SURFACE_VARIANT)], visible=bool(iv0), spacing=8)
+        bloco_dias = ft.Column([modo, bloco_semana, bloco_intervalo], visible=tipo.value == "diaria", spacing=12)
+
+        def modo_mudou(e):
+            bloco_semana.visible = modo.value != "intervalo"
+            bloco_intervalo.visible = modo.value == "intervalo"
+            self.page.update()
+
+        modo.on_select = modo_mudou
 
         def tipo_mudou(e):
             bloco_dias.visible = tipo.value == "diaria"
@@ -328,7 +388,7 @@ class Tela:
 
         tipo.on_select = tipo_mudou
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
-        self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips}
+        self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio}
 
         def salvar():
             if not (nome.value or "").strip():
@@ -336,10 +396,27 @@ class Tela:
                 self.page.update()
                 return False
             dias = sorted(dias_sel) if tipo.value == "diaria" else []
+            intervalo = None
+            if tipo.value == "diaria" and modo.value == "intervalo":
+                try:
+                    n = int((cada.value or "").strip())
+                    if not 1 <= n <= 999:
+                        raise ValueError
+                except ValueError:
+                    erro.value = "Em “A cada”, use um número inteiro de 1 a 999."
+                    self.page.update()
+                    return False
+                primeira = parse_data_br(inicio.value)
+                if primeira is None:
+                    erro.value = "Informe a data da primeira vez como dd/mm/aaaa."
+                    self.page.update()
+                    return False
+                intervalo = {"cada": n, "unidade": unidade.value or "dias", "inicio": primeira.isoformat()}
+                dias = []
             if t:
-                self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias)
+                self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias, intervalo)
             else:
-                self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias)
+                self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias, intervalo)
                 self.tipo = tipo.value
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
@@ -401,8 +478,8 @@ class Tela:
 
     def detalhes(self, r):
         partes = []
-        if r.get("preco_reais") or r.get("custo"):
-            partes.append(fmt_reais(r.get("preco_reais") or r["custo"] * self.dados.taxa))
+        if r.get("preco_reais"):
+            partes.append(fmt_reais(r["preco_reais"]))
         if r.get("repetivel"):
             partes.append("repetível" + (f" · {r['resgates']}×" if r.get("resgates") else ""))
         return " · ".join(partes)
@@ -644,7 +721,7 @@ class Tela:
         return ft.ListView(controls=[
             item(ft.Icons.HISTORY, "Histórico", "Tudo o que você concluiu e resgatou", "historico", "ir_historico"),
             item(ft.Icons.SETTINGS, "Configurações", "Pontos, bônus, valor do ponto e aparência", "config", "ir_config"),
-            item(ft.Icons.SYNC, "Dados e sincronização", "Exportar e juntar com os dados do PC", "dados", "ir_dados"),
+            item(ft.Icons.SYNC, "Dados e sincronização", self.resumo_sinc(), "dados", "ir_dados"),
             ft.Container(txt(f"Lista de tarefas · celular · versão {VERSAO_APP}", 11, cor=ft.Colors.ON_SURFACE_VARIANT), padding=16),
         ], expand=True)
 
@@ -776,15 +853,16 @@ class Tela:
                 saida.color = ft.Colors.ERROR
             self.render()
 
-        ip_field = ft.TextField(label="IP do PC (ex.: 192.168.1.20)", value=self.wifi_config.get("ip", ""))
+        ip_field = ft.TextField(label="IP do PC (opcional: em branco, o app procura sozinho)", value=self.wifi_config.get("ip", ""))
         token_field = ft.TextField(label="Código de pareamento", value=self.wifi_config.get("token", ""), password=True, can_reveal_password=True)
-        status_wifi = ft.Text("Sincronização automática: tenta conectar a cada 30 segundos enquanto o app está aberto.", size=12, color=cinza)
+        status_wifi = ft.Text(self.resumo_sinc(), size=12, color=cinza)
 
         def salvar_wifi(e):
             cfg = {"ip": ip_field.value.strip(), "token": token_field.value.strip(), "ativa": True}
             wifi_cliente.salvar_config(self.wifi_config_path, cfg)
             self.wifi_config = cfg
-            status_wifi.value = "Configuração salva. A primeira tentativa automática ocorrerá em até 30 segundos."
+            self._pedir_sync = True
+            status_wifi.value = "Configuração salva. Sincronizando em instantes…"
             status_wifi.color = ft.Colors.GREEN_400
             self.page.update()
 
@@ -795,19 +873,20 @@ class Tela:
             status_wifi.value = "Conectando ao PC…"
             status_wifi.color = None
             self.page.update()
-            try:
-                await wifi_cliente.tentar_sincronizar(self, cfg["ip"], cfg["token"])
+            ok, msg = await self.sincronizar_uma_vez(cfg["ip"], cfg["token"])
+            if ok:
                 status_wifi.value = "Sincronização concluída."
                 status_wifi.color = ft.Colors.GREEN_400
-            except Exception as erro:
-                status_wifi.value = f"Não foi possível sincronizar: {erro}. Verifique IP, código, Wi-Fi e Firewall."
+            else:
+                status_wifi.value = f"Não foi possível sincronizar: {msg}."
                 status_wifi.color = ft.Colors.ERROR
-            self.render()
+            self.page.update()
 
         return ft.Column([self.barra_sub("Dados e sincronização"), ft.ListView(expand=True, padding=16, spacing=12, controls=[
             txt(resumo, 13),
-            txt("Sincronização por Wi-Fi local. No PC, abra Configurações e copie o endereço IP e o código de pareamento exibidos. "
-                "Mantenha o programa do PC aberto. O celular continua funcionando offline; sincroniza quando o PC estiver acessível.", 12, cor=cinza),
+            txt("Sincronização por Wi-Fi local. No PC, abra Configurações e copie o código de pareamento; o app acha o PC sozinho na rede "
+                "(preencha o IP só se isso não funcionar). O programa do PC precisa estar rodando. O celular continua funcionando offline "
+                "e sincroniza ao abrir, depois de cada alteração e a cada 30 segundos quando o PC estiver acessível.", 12, cor=cinza),
             ip_field, token_field,
             ft.Row([ft.FilledButton("Salvar configuração", icon=ft.Icons.SAVE, on_click=salvar_wifi), ft.OutlinedButton("Sincronizar agora", icon=ft.Icons.SYNC, on_click=sincronizar_agora)], wrap=True),
             status_wifi,
