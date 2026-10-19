@@ -209,6 +209,48 @@ def intervalo_valido(iv, hoje=None):
     return {"cada": cada, "unidade": iv["unidade"], "inicio": inicio.isoformat()}
 
 
+_POR = {"dia": "por dia", "semana": "por semana", "mes": "por mês"}
+_NO_PERIODO = {"dia": "no dia", "semana": "na semana", "mes": "no mês"}
+PERIODOS_LIMITE = tuple(_POR)
+
+
+def limite_valido(lim):
+    """Normaliza um limite {"vezes": N, "por": dia|semana|mes} (tarefa que pode ser feita até N vezes por período,
+    em qualquer dia, inclusive mais de uma vez no mesmo dia) ou devolve None."""
+    if not isinstance(lim, dict):
+        return None
+    try:
+        vezes = int(lim.get("vezes"))
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= vezes <= 99 or lim.get("por") not in PERIODOS_LIMITE:
+        return None
+    return {"vezes": vezes, "por": lim["por"]}
+
+
+def resumo_limite(lim):
+    return f"Até {lim['vezes']}x {_POR[lim['por']]}"
+
+
+def conta_na_sequencia(t):
+    """Só as recorrentes de dias da semana (ou todos os dias) entram na sequência diária."""
+    return t["tipo"] == "diaria" and not t.get("intervalo") and not limite_valido(t.get("limite"))
+
+
+def texto_progresso(t, hoje=None):
+    """'2 de 5 na semana · 1 hoje' para tarefas com limite; None para as demais."""
+    lim = limite_valido(t.get("limite")) if t.get("tipo") == "diaria" else None
+    if not lim:
+        return None
+    n, h = t.get("contagem", 0), t.get("feitas_hoje", 0)
+    texto = f"{n} de {lim['vezes']} {_NO_PERIODO[lim['por']]}"
+    if h and lim["por"] != "dia":
+        texto += f" · {h} hoje"
+    if n >= lim["vezes"]:
+        texto = "Limite atingido: " + texto
+    return texto
+
+
 def somar_intervalo(dia, iv):
     if iv["unidade"] == "meses":
         return adicionar_meses(dia, iv["cada"])
@@ -224,6 +266,9 @@ def resumo_intervalo(iv):
 
 def resumo_recorrencia(t):
     """Texto da repetição de uma recorrente: 'A cada 3 meses' ou os dias da semana."""
+    lim = limite_valido(t.get("limite")) if t.get("tipo") == "diaria" else None
+    if lim:
+        return resumo_limite(lim)
     iv = intervalo_valido(t.get("intervalo")) if t.get("tipo") == "diaria" else None
     return resumo_intervalo(iv) if iv else resumo_dias(t.get("dias"))
 
@@ -285,6 +330,13 @@ def periodo_da_tarefa(d, t, hoje=None):
     O prefixo evita confundir os tipos (a segunda-feira de uma recorrente != a semana de uma semanal)."""
     hoje = hoje or date.today()
     if t["tipo"] == "diaria":
+        lim = limite_valido(t.get("limite"))
+        if lim:  # tarefa com limite: o período é o dia, a semana ou o mês, conforme escolhido
+            if lim["por"] == "dia":
+                return "l:d:" + hoje.isoformat()
+            if lim["por"] == "semana":
+                return "l:s:" + inicio_da_semana(d, hoje).isoformat()
+            return f"l:m:{hoje:%Y-%m}"
         return "d:" + hoje.isoformat()
     if t["tipo"] == "semanal":
         return "s:" + inicio_da_semana(d, hoje).isoformat()
@@ -298,11 +350,25 @@ def _analisar(d):
     eventos = sorted(d["eventos"], key=lambda e: (e["ts"], e["id"]))
     cancelados = {e["ref"] for e in eventos if e["tipo"] == "desfazer"}
     vistos, efetivos, duplicados = set(), [], set()
+    limites = {}
+    for t in d["tarefas"]:
+        lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
+        if lim:
+            limites[t["id"]] = lim["vezes"]
+    feitas = {}  # (tarefa, período) -> quantas conclusões com limite já valeram
     for e in eventos:
         if e["tipo"] == "desfazer" or e["id"] in cancelados:
             continue
         chave = None
-        if e["tipo"] == "concluir":
+        if e["tipo"] == "concluir" and e.get("multi"):
+            # tarefa com limite: cada conclusão vale, até o limite do período (as que passarem não contam)
+            limite = limites.get(e["tarefa"], e.get("limite"))
+            k = (e["tarefa"], e["periodo"])
+            if limite and feitas.get(k, 0) >= limite:
+                duplicados.add(e["id"])
+                continue
+            feitas[k] = feitas.get(k, 0) + 1
+        elif e["tipo"] == "concluir":
             chave = ("c", e["tarefa"], e["periodo"])
         elif e["tipo"] == "bonus":
             chave = ("b", e["dia"])
@@ -329,19 +395,33 @@ def reconstruir(d):
 
     d["pontos"] = sum(e["pontos"] for e in efetivos)
 
-    por_tarefa = {(e["tarefa"], e["periodo"]): e for e in efetivos if e["tipo"] == "concluir"}
+    por_tarefa = {(e["tarefa"], e["periodo"]): e for e in efetivos if e["tipo"] == "concluir" and not e.get("multi")}
+    multi = {}
+    for e in efetivos:
+        if e["tipo"] == "concluir" and e.get("multi"):
+            multi.setdefault((e["tarefa"], e["periodo"]), []).append(e)
     ultima_conclusao = {}  # dia da última conclusão de cada tarefa (base das tarefas por intervalo)
     for e in efetivos:
         if e["tipo"] == "concluir":
             ultima_conclusao[e["tarefa"]] = max(ultima_conclusao.get(e["tarefa"], ""), e["ts"][:10])
     for t in d["tarefas"]:
-        ev = por_tarefa.get((t["id"], periodo_da_tarefa(d, t, hoje)))
-        t["concluida"] = ev is not None
+        periodo = periodo_da_tarefa(d, t, hoje)
+        lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
+        if lim:  # várias conclusões no período: 'concluída' = limite atingido; o evento é o último (o que o ↶ desfaz)
+            evs = multi.get((t["id"], periodo), [])
+            ev = evs[-1] if evs else None
+            t["contagem"] = len(evs)
+            t["feitas_hoje"] = sum(1 for x in evs if x["ts"][:10] == hoje.isoformat())
+            t["concluida"] = len(evs) >= lim["vezes"]
+        else:
+            ev = por_tarefa.get((t["id"], periodo))
+            t["contagem"], t["feitas_hoje"] = 0, 0
+            t["concluida"] = ev is not None
         t["ultima_conclusao"] = ultima_conclusao.get(t["id"])
         t["evento_conclusao"] = ev["id"] if ev else None
         t["concluida_em"] = ev["ts"][:10] if ev else None
         t["pontos_ganhos"] = ev["pontos"] if ev else 0
-        if ev is None:
+        if not t["concluida"]:
             t["arquivada"] = False
 
     resgates = {}
@@ -483,6 +563,7 @@ class Dados:
         for t in d.get("tarefas", []):
             t.setdefault("dias", [])
             t.setdefault("intervalo", None)
+            t.setdefault("limite", None)
             t.setdefault("ultima_conclusao", None)
             t.setdefault("concluida", False)
             t.setdefault("concluida_em", None)
@@ -811,20 +892,24 @@ class Dados:
         return not dias or dia_semana in dias
 
     def tarefa_visivel_hoje(self, tarefa):
+        if tarefa["tipo"] == "diaria" and limite_valido(tarefa.get("limite")):
+            return True  # com limite: pode ser feita em qualquer dia
         prox = data_proxima(tarefa)
         if prox is not None:  # por intervalo: aparece quando vence (e fica, atrasada, até ser feita) ou se foi feita hoje
             return bool(tarefa.get("concluida")) or date.today() >= prox
         return self._visivel_em(tarefa, date.today().weekday())
 
-    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None):
-        intervalo = intervalo_valido(intervalo) if tipo == "diaria" else None
+    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None):
+        limite = limite_valido(limite) if tipo == "diaria" else None
+        intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
         t = {
             "id": uuid.uuid4().hex[:8],
             "nome": nome,
             "tipo": tipo,
             "dificuldade": dificuldade,
-            "dias": sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo) else [],
+            "dias": sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo and not limite) else [],
             "intervalo": intervalo,
+            "limite": limite,
             "criada_em": agora(),
             "concluida": False,
             "concluida_em": None,
@@ -836,7 +921,7 @@ class Dados:
         reconstruir(self.d)
         self.salvar()
 
-    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None):
+    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None):
         t = self._achar("tarefas", id_)
         nome = nome.strip()
         if not t or not nome:
@@ -844,9 +929,11 @@ class Dados:
         t["nome"] = nome
         t["tipo"] = tipo
         t["dificuldade"] = dificuldade
-        intervalo = intervalo_valido(intervalo) if tipo == "diaria" else None
+        limite = limite_valido(limite) if tipo == "diaria" else None
+        intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
+        t["limite"] = limite
         t["intervalo"] = intervalo
-        t["dias"] = sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo) else []
+        t["dias"] = sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo and not limite) else []
         self._tocar(t)
         reconstruir(self.d)  # mudou de tipo: o período muda e ela volta como tarefa em aberto
         self.salvar()
@@ -884,7 +971,7 @@ class Dados:
     def _diarias_do_dia(self, dia):
         return [
             t for t in self.d["tarefas"]
-            if t["tipo"] == "diaria" and not t.get("intervalo") and self._visivel_em(t, dia.weekday())
+            if conta_na_sequencia(t) and self._visivel_em(t, dia.weekday())
         ]
 
     def _continua(self, hoje):
@@ -914,7 +1001,7 @@ class Dados:
             "dias": dias,
             "hoje_ok": self.d["sequencia"]["ultimo_dia"] == date.today().isoformat(),
             "tem_diarias": bool(hoje_lista),
-            "ha_diarias": any(t["tipo"] == "diaria" and not t.get("intervalo") for t in self.d["tarefas"]),
+            "ha_diarias": any(conta_na_sequencia(t) for t in self.d["tarefas"]),
             "faltam": sum(1 for t in hoje_lista if not t["concluida"]),
             "proximo_bonus": cfg["bonus_por_dia"] * min(dias + 1, cfg["teto_dias"]),
         }
@@ -945,13 +1032,15 @@ class Dados:
         t = self._achar("tarefas", id_)
         if not t:
             return False, "Tarefa não encontrada."
+        if t["tipo"] == "diaria" and limite_valido(t.get("limite")):
+            return self.desfazer_ultima(id_) if t["concluida"] else self.registrar_tarefa(id_)
         aviso = ""
         if not t["concluida"]:
             pts = self.pontos_da_tarefa(t)
             self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
                          periodo=periodo_da_tarefa(self.d, t))
             reconstruir(self.d)
-            if t["tipo"] == "diaria" and not t.get("intervalo"):  # tarefas por intervalo não entram na sequência
+            if conta_na_sequencia(t):  # tarefas por intervalo ou com limite não entram na sequência
                 res = self._verificar_sequencia()
                 if res:
                     dias, bonus = res
@@ -961,7 +1050,7 @@ class Dados:
         else:
             pts = t["pontos_ganhos"]
             bh = self.d["sequencia"]["bonus_hoje"]
-            reverter = bool(t["tipo"] == "diaria" and not t.get("intervalo") and bh)
+            reverter = bool(conta_na_sequencia(t) and bh)
             if self.d["pontos"] - pts - (bh["pontos"] if reverter else 0) < 0:
                 return False, "Não dá para desfazer: os pontos já foram gastos em recompensas."
             self._evento("desfazer", f"Desfez: {t['nome']}", -pts, ref=t["evento_conclusao"])
@@ -971,6 +1060,40 @@ class Dados:
             reconstruir(self.d)
         self.salvar()
         return True, aviso
+
+    def registrar_tarefa(self, id_):
+        """Tarefa com limite: registra mais uma vez (vale os pontos da tarefa) até o limite do período."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
+        if not lim:
+            return self.alternar_tarefa(id_)
+        if t["contagem"] >= lim["vezes"]:
+            return False, f"Limite de {lim['vezes']}x {_POR[lim['por']]} já atingido."
+        n = t["contagem"] + 1
+        self._evento(
+            "concluir", f"Concluiu: {t['nome']} ({n}/{lim['vezes']} {_NO_PERIODO[lim['por']]})",
+            self.pontos_da_tarefa(t), tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t), multi=True, limite=lim["vezes"],
+        )
+        reconstruir(self.d)
+        self.salvar()
+        return True, ""
+
+    def desfazer_ultima(self, id_):
+        """Tarefa com limite: desfaz a última vez registrada no período atual."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if t.get("contagem", 0) <= 0 or not t.get("evento_conclusao"):
+            return False, "Nada para desfazer neste período."
+        pts = t["pontos_ganhos"]
+        if self.d["pontos"] - pts < 0:
+            return False, "Não dá para desfazer: os pontos já foram gastos em recompensas."
+        self._evento("desfazer", f"Desfez: {t['nome']}", -pts, ref=t["evento_conclusao"])
+        reconstruir(self.d)
+        self.salvar()
+        return True, ""
 
     # ---------- recompensas ----------
     def adicionar_recompensa(self, nome, custo, imagem=None, preco_reais=None, repetivel=False,

@@ -18,7 +18,7 @@ import uuid
 from dados import ABAS, CONFIG_SINC, PADRAO, VERSAO_DADOS, reconstruir
 
 CAMPOS = {
-    "tarefas": ("nome", "tipo", "dificuldade", "dias", "intervalo", "criada_em"),
+    "tarefas": ("nome", "tipo", "dificuldade", "dias", "intervalo", "limite", "criada_em"),
     "recompensas": ("nome", "custo", "imagem", "imagem_original", "recorte", "preco_reais", "repetivel", "posicao", "criada_em"),
 }
 CONFIG_LOCAL = ("tema", "ordem_abas", "abas_ocultas", "ordenacao_recompensas", "visao_recompensas")
