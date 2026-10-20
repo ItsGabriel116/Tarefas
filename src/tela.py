@@ -18,7 +18,7 @@ from dados import (
     parse_reais, resumo_dias, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.8.1"
+VERSAO_APP = "0.8.2"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -71,6 +71,9 @@ class Tela:
         self._deslocamento_horizontal = 0.0  # distância acumulada do gesto horizontal
         self._animacao_gesto_ativa = False
         self._geracao_animacao_gesto = 0
+        self._camadas_gesto = None
+        self._aba_gesto_inicio = None
+        self._largura_gesto = 1.0
         self.tipo = "diaria"  # filtro da aba Tarefas
         self.modo_grafico = "Semanas"
         self.cache_imagens = {}
@@ -194,31 +197,94 @@ class Tela:
         self.sub = None
         self.render()
 
+    def _pagina_por_indice(self, indice):
+        """Cria o conteúdo de uma aba vizinha sem alterar a aba selecionada."""
+        criadores = [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais]
+        return criadores[indice]()
+
     def _iniciar_deslize(self, e):
-        """Reinicia a distância para não misturar gestos consecutivos."""
-        if self._animacao_gesto_ativa:
+        """Prepara as duas páginas para que o conteúdo acompanhe o dedo em tempo real."""
+        if self.sub or self._animacao_gesto_ativa or self._camadas_gesto:
             return
         self._deslocamento_horizontal = 0.0
+        self._aba_gesto_inicio = self.aba
+        largura = getattr(self.page, "width", None) or 360
+        try:
+            self._largura_gesto = max(float(largura), 1.0)
+        except (TypeError, ValueError):
+            self._largura_gesto = 360.0
+        proxima = self.aba + 1 if self.aba < 3 else None
+        anterior = self.aba - 1 if self.aba > 0 else None
+        atual = self._conteudo_aba_sem_gesto(self.aba)
+        self._camada_atual_gesto = ft.Container(content=atual, offset=ft.Offset(0, 0))
+        self._camada_vizinha_gesto = None
+        self._indice_vizinho_gesto = None
+        # A página vizinha é criada quando a direção do gesto for conhecida.
+        detector = self.corpo.content
+        if isinstance(detector, ft.GestureDetector):
+            detector.content = self._camada_atual_gesto
+            self.page.update()
+
+    def _conteudo_aba_sem_gesto(self, indice):
+        return [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais][indice]()
+
+    def _preparar_vizinha_gesto(self, direcao):
+        if self._camada_vizinha_gesto is not None:
+            return
+        indice = self._aba_gesto_inicio + (1 if direcao < 0 else -1)
+        if not 0 <= indice <= 3:
+            return
+        self._indice_vizinho_gesto = indice
+        pagina = self._conteudo_aba_sem_gesto(indice)
+        # Ao arrastar para a esquerda, a próxima tela entra pela direita; e vice-versa.
+        inicio = 1 if direcao < 0 else -1
+        self._camada_vizinha_gesto = ft.Container(content=pagina, offset=ft.Offset(inicio, 0))
+        self._camadas_gesto = ft.Stack(
+            controls=[self._camada_atual_gesto, self._camada_vizinha_gesto],
+            expand=True,
+            clip_behavior=ft.ClipBehavior.HARD_EDGE,
+        )
+        detector = self.corpo.content
+        if isinstance(detector, ft.GestureDetector):
+            detector.content = self._camadas_gesto
+            self.page.update()
 
     def _atualizar_deslize(self, e):
-        """Acumula o deslocamento horizontal em cada atualização do gesto."""
-        if self._animacao_gesto_ativa:
+        """Move a tela atual e revela a próxima proporcionalmente ao movimento do dedo."""
+        if self._animacao_gesto_ativa or self._aba_gesto_inicio is None:
             return
         delta = getattr(e, "primary_delta", None)
         if delta is None:
             delta = getattr(e, "delta_x", 0.0)
         try:
-            self._deslocamento_horizontal += float(delta or 0.0)
+            delta = float(delta or 0.0)
         except (TypeError, ValueError):
-            pass
+            delta = 0.0
+        self._deslocamento_horizontal += delta
+        total = self._deslocamento_horizontal
+        if abs(total) < 2:
+            return
+        direcao = -1 if total < 0 else 1
+        self._preparar_vizinha_gesto(direcao)
+        if self._camada_vizinha_gesto is None:
+            # Nas extremidades, não há aba vizinha para revelar.
+            self._camada_atual_gesto.offset = ft.Offset(max(-0.08, min(0.08, total / self._largura_gesto * 0.15)), 0)
+        else:
+            fracao = max(-1.0, min(1.0, total / self._largura_gesto))
+            inicio_vizinha = 1 if direcao < 0 else -1
+            self._camada_atual_gesto.offset = ft.Offset(fracao, 0)
+            self._camada_vizinha_gesto.offset = ft.Offset(inicio_vizinha + fracao, 0)
+        self.page.update()
 
     def _finalizar_deslize(self, e):
-        """Aceita deslizes curtos ou rápidos; não circula nas extremidades."""
-        deslocamento = self._deslocamento_horizontal
+        """Completa a transição ou retorna suavemente à aba original."""
+        total = self._deslocamento_horizontal
         self._deslocamento_horizontal = 0.0
-        if self.sub or self._animacao_gesto_ativa:
+        inicio = self._aba_gesto_inicio
+        self._aba_gesto_inicio = None
+        if self.sub or self._animacao_gesto_ativa or inicio is None:
+            self._limpar_estado_gesto()
             return
-
         velocidade = getattr(e, "primary_velocity", None)
         if velocidade is None:
             vetor = getattr(e, "velocity", None)
@@ -227,79 +293,45 @@ class Tela:
             velocidade = float(velocidade or 0.0)
         except (TypeError, ValueError):
             velocidade = 0.0
-
-        # Toque rápido como no WhatsApp: um flick pode trocar a aba mesmo sem
-        # percorrer 65 px. Gestos pequenos/lentos continuam sendo ignorados.
-        if abs(deslocamento) >= 34:
-            direcao = -1 if deslocamento < 0 else 1
-        elif abs(deslocamento) >= 12 and abs(velocidade) >= 380:
-            direcao = -1 if velocidade < 0 else 1
-        else:
-            return
-
-        # Arrastar para a esquerda (direção -1) avança; direita volta.
-        proxima = self.aba + (1 if direcao < 0 else -1)
-        if 0 <= proxima < len(self.nav.destinations):
-            self._navegar_com_transicao(proxima, direcao)
-
-    def _navegar_com_transicao(self, proxima, direcao_gesto):
-        """Desliza a página atual para fora e a próxima para dentro."""
-        pagina_antiga = self.corpo.content
-        if pagina_antiga is None:
-            self.aba = proxima
+        direcao = -1 if total < 0 else 1
+        trocar = self._camada_vizinha_gesto is not None and (
+            abs(total) >= max(42, self._largura_gesto * 0.22) or
+            (abs(total) >= 12 and abs(velocidade) >= 380 and (velocidade < 0) == (direcao < 0))
+        )
+        if self._camada_vizinha_gesto is None:
             self.render()
             return
-
-        self.aba = proxima
-        self.sub = None
-        self.dados.verificar_resets()
-        self.aplicar_tema()
-        self.cabecalho_box.content = self.v_cabecalho()
-        pagina_nova = self._conteudo_aba_principal()
-        animacao = ft.Animation(220, ft.AnimationCurve.EASE_OUT_CUBIC)
-
-        # As duas páginas ocupam exatamente a mesma área; as posições iniciais
-        # ficam separadas para o primeiro frame e depois animam em paralelo.
-        camada_antiga = ft.Container(
-            content=pagina_antiga,
-            left=0, top=0, right=0, bottom=0,
-            offset=ft.Offset(0, 0),
-            animate_offset=animacao,
-        )
-        camada_nova = ft.Container(
-            content=pagina_nova,
-            left=0, top=0, right=0, bottom=0,
-            offset=ft.Offset(-direcao_gesto, 0),
-            animate_offset=animacao,
-        )
-        self.corpo.content = ft.Stack(
-            controls=[camada_antiga, camada_nova],
-            expand=True,
-            clip_behavior=ft.ClipBehavior.HARD_EDGE,
-        )
-        self.nav.selected_index = self.aba
-        self.page.floating_action_button = self.fab()
+        animacao = ft.Animation(180, ft.AnimationCurve.EASE_OUT_CUBIC)
+        self._camada_atual_gesto.animate_offset = animacao
+        self._camada_vizinha_gesto.animate_offset = animacao
+        if trocar:
+            direcao_real = -1 if self._indice_vizinho_gesto > inicio else 1
+            self._camada_atual_gesto.offset = ft.Offset(-direcao_real, 0)
+            self._camada_vizinha_gesto.offset = ft.Offset(0, 0)
+            self.aba = self._indice_vizinho_gesto
+        else:
+            self._camada_atual_gesto.offset = ft.Offset(0, 0)
+            self._camada_vizinha_gesto.offset = ft.Offset(1 if direcao < 0 else -1, 0)
         self._animacao_gesto_ativa = True
         self._geracao_animacao_gesto += 1
         geracao = self._geracao_animacao_gesto
         self.page.update()
-        self.page.run_task(self._executar_transicao_gesto, geracao, camada_antiga, camada_nova, direcao_gesto)
+        self.page.run_task(self._encerrar_gesto_continuo, geracao)
 
-    async def _executar_transicao_gesto(self, geracao, camada_antiga, camada_nova, direcao_gesto):
-        """Dispara a transição depois do frame inicial e limpa a página anterior."""
-        await asyncio.sleep(0.015)
-        if geracao != self._geracao_animacao_gesto or not self._animacao_gesto_ativa:
-            return
-        camada_antiga.offset = ft.Offset(direcao_gesto, 0)
-        camada_nova.offset = ft.Offset(0, 0)
-        self.page.update()
-        await asyncio.sleep(0.25)
-        if geracao != self._geracao_animacao_gesto or not self._animacao_gesto_ativa:
+    async def _encerrar_gesto_continuo(self, geracao):
+        await asyncio.sleep(0.22)
+        if geracao != self._geracao_animacao_gesto:
             return
         self._animacao_gesto_ativa = False
-        # Reconstrói a árvore já na nova aba para não reaproveitar controles
-        # que estavam temporariamente dentro das camadas da animação.
+        self._limpar_estado_gesto()
         self.render()
+
+    def _limpar_estado_gesto(self):
+        self._camadas_gesto = None
+        self._camada_atual_gesto = None
+        self._camada_vizinha_gesto = None
+        self._indice_vizinho_gesto = None
+        self._aba_gesto_inicio = None
 
     def ir(self, sub):
         self.sub = sub
