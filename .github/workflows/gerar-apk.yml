@@ -3,11 +3,21 @@ name: Compilar Android
 on:
   push:
     branches: [main]
+    # só compila quando muda algo do app ou do próprio workflow (README e afins não geram build)
+    paths:
+      - "Celular/**"
+      - ".github/workflows/**"
+    # tags: o filtro de pastas não vale para tags, então criar uma tag vX.Y.Z continua funcionando como antes
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# se você enviar arquivos de novo enquanto um build está rodando, o build antigo é cancelado
+concurrency:
+  group: compilar-android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   apk:
@@ -99,6 +109,26 @@ jobs:
           path: release/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      # NOVO: ao enviar arquivos para a main com uma versão que ainda não tem Release (a "version" do
+      # Celular/pyproject.toml), o Release vX.Y.Z é criado sozinho, com o APK. Não precisa criar tag à mão.
+      # Se a versão já tem Release, nada é criado (o APK continua disponível como artefato por 14 dias).
+      - name: Publicar Release automaticamente quando a versão for nova
+        if: github.ref_type == 'branch' && github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "O Release $TAG já existe; nada a publicar (o APK ficou só como artefato de teste)." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            gh release create "$TAG" release/*.apk \
+              --target "$GITHUB_SHA" \
+              --title "Lista de Tarefas $TAG" \
+              --generate-notes
+            echo "Release publicado: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Publicar Release estável quando a tag for criada
         if: github.ref_type == 'tag'
