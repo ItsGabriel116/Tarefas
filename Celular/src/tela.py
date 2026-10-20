@@ -18,7 +18,7 @@ from dados import (
     parse_reais, resumo_dias, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.8.2"
+VERSAO_APP = "0.8.4"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -74,7 +74,8 @@ class Tela:
         self._camadas_gesto = None
         self._aba_gesto_inicio = None
         self._largura_gesto = 1.0
-        self.tipo = "diaria"  # filtro da aba Tarefas
+        self.tipo = "diaria"  # filtro secundário: Recorrentes / Semanais / Outras
+        self.estado_tarefas = "abertas"  # filtro principal: Em aberto / Concluídas / Futuras
         self.modo_grafico = "Semanas"
         self.cache_imagens = {}
         self.campos = {}  # controles do diálogo aberto (usado também pelos testes)
@@ -418,35 +419,121 @@ class Tela:
                             bgcolor=ft.Colors.SURFACE_CONTAINER)
 
     # ------------------------------------------------------------------ tarefas
+    def _tarefa_no_estado(self, tarefa, estado):
+        """Classifica cada tarefa na visão principal sem alterar as regras de recorrência."""
+        if tarefa.get("arquivada"):
+            return False
+
+        concluida = bool(tarefa.get("concluida"))
+        futura = (
+            tarefa.get("tipo") == "diaria"
+            and not concluida
+            and not self.dados.tarefa_visivel_hoje(tarefa)
+        )
+
+        if estado == "concluidas":
+            return concluida
+        if estado == "futuras":
+            return futura
+        return not concluida and not futura
+
     def v_tarefas(self):
         d = self.dados
-        todas = [t for t in d.d["tarefas"] if t["tipo"] == self.tipo]
-        outros = []
-        if self.tipo == "diaria":
-            outros = [t for t in todas if not d.tarefa_visivel_hoje(t)]
-            todas = [t for t in todas if d.tarefa_visivel_hoje(t)]
-        abertas = sorted([t for t in todas if not t["concluida"]], key=lambda t: chave_nome(t["nome"]))
-        feitas = sorted([t for t in todas if t["concluida"] and not t.get("arquivada")], key=lambda t: chave_nome(t["nome"]))
-        outros.sort(key=lambda t: chave_nome(t["nome"]))
+        todas = d.d["tarefas"]
 
-        def segmento(chave, rotulo):
-            n = sum(1 for t in d.d["tarefas"] if t["tipo"] == chave and not t["concluida"] and (chave != "diaria" or d.tarefa_visivel_hoje(t)))
+        # Abas principais: estado da tarefa. Os contadores consideram todas as categorias.
+        def segmento_estado(chave, rotulo):
+            n = sum(1 for t in todas if self._tarefa_no_estado(t, chave))
             return ft.Segment(value=chave, label=ft.Text(f"{rotulo} ({n})", size=12))
 
-        seg = ft.SegmentedButton(
-            selected=[self.tipo], show_selected_icon=False, key="filtro_tipo",
-            segments=[segmento("diaria", "Recorrentes"), segmento("semanal", "Semanais"), segmento("outra", "Outras")],
+        estados = ft.SegmentedButton(
+            selected=[self.estado_tarefas],
+            show_selected_icon=False,
+            key="filtro_estado_tarefas",
+            segments=[
+                segmento_estado("abertas", "Em aberto"),
+                segmento_estado("concluidas", "Concluídas"),
+                segmento_estado("futuras", "Futuras"),
+            ],
+            on_change=self.trocar_estado_tarefas,
+        )
+
+        # Filtros secundários: categoria da tarefa dentro do estado selecionado.
+        def segmento_tipo(chave, rotulo):
+            n = sum(
+                1 for t in todas
+                if t.get("tipo") == chave and self._tarefa_no_estado(t, self.estado_tarefas)
+            )
+            return ft.Segment(value=chave, label=ft.Text(f"{rotulo} ({n})", size=12))
+
+        tipos = ft.SegmentedButton(
+            selected=[self.tipo],
+            show_selected_icon=False,
+            key="filtro_tipo",
+            segments=[
+                segmento_tipo("diaria", "Recorrentes"),
+                segmento_tipo("semanal", "Semanais"),
+                segmento_tipo("outra", "Outras"),
+            ],
             on_change=self.trocar_tipo,
         )
-        itens = [ft.Container(seg, padding=ft.Padding.symmetric(horizontal=12, vertical=8))]
-        itens += self.secao_tarefas(f"Em aberto ({len(abertas)})", abertas, "Nada em aberto.")
-        itens += self.secao_tarefas(f"Concluídas ({len(feitas)})", feitas, "Nada concluído ainda.")
-        if outros:
-            itens += self.secao_tarefas(f"Em outros dias ({len(outros)})", outros, "", fora=True)
+
+        filtradas = sorted(
+            [
+                t for t in todas
+                if t.get("tipo") == self.tipo
+                and self._tarefa_no_estado(t, self.estado_tarefas)
+            ],
+            key=lambda t: chave_nome(t["nome"]),
+        )
+
+        itens = [
+            ft.Container(estados, padding=ft.Padding.symmetric(horizontal=10, vertical=8)),
+            ft.Container(tipos, padding=ft.Padding.only(left=10, right=10, top=0, bottom=8)),
+        ]
+
+        if filtradas:
+            itens.extend(self.linha_tarefa(t, fora=(self.estado_tarefas == "futuras")) for t in filtradas)
+        else:
+            mensagens = {
+                "abertas": "Nada em aberto nesta categoria.",
+                "concluidas": "Nenhuma tarefa concluída nesta categoria.",
+                "futuras": "Nenhuma tarefa futura nesta categoria.",
+            }
+            itens.append(
+                ft.Container(
+                    txt(mensagens.get(self.estado_tarefas, "Nenhuma tarefa para mostrar."), 13,
+                        cor=ft.Colors.ON_SURFACE_VARIANT),
+                    padding=ft.Padding.only(left=16, right=16, top=12, bottom=12),
+                )
+            )
+
+        concluidas_categoria = [
+            t for t in todas
+            if t.get("tipo") == self.tipo and t.get("concluida") and not t.get("arquivada")
+        ]
+        if self.estado_tarefas == "concluidas" and concluidas_categoria:
+            itens.append(
+                ft.Row(
+                    [
+                        ft.TextButton(
+                            "Limpar concluídas",
+                            icon=ft.Icons.CLEANING_SERVICES,
+                            on_click=self.limpar_concluidas,
+                            key="limpar",
+                        )
+                    ],
+                    alignment=ft.MainAxisAlignment.END,
+                )
+            )
+
         itens.append(ft.Container(height=84))
-        botao = ft.Row([ft.TextButton("Limpar concluídas", icon=ft.Icons.CLEANING_SERVICES, on_click=self.limpar_concluidas, key="limpar")],
-                       alignment=ft.MainAxisAlignment.END) if feitas else ft.Container()
-        return ft.ListView(controls=itens[:-1] + [botao, itens[-1]], expand=True, spacing=0)
+        return ft.ListView(controls=itens, expand=True, spacing=0)
+
+    def trocar_estado_tarefas(self, e):
+        sel = e.control.selected
+        self.estado_tarefas = sel[0] if isinstance(sel, (list, tuple, set)) else sel
+        self.render()
 
     def trocar_tipo(self, e):
         sel = e.control.selected
