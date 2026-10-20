@@ -1,10 +1,11 @@
 [project]
 name = "lista-de-tarefas"
-version = "0.8.4"
+version = "0.8.5"
 description = "Lista de tarefas com pontos e recompensas"
 requires-python = ">=3.10"
 dependencies = [
     "flet==1.0.4",
+    "Pillow>=10.0",
 ]
 
 [tool.flet]
