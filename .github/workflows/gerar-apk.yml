@@ -65,7 +65,7 @@ jobs:
           set -euo pipefail
           APP_VERSION="${VERSION#v}"
           sed -i -E "s/^version = \"[^\"]+\"$/version = \"$APP_VERSION\"/" pyproject.toml
-          grep '^version = ' pyproject.toml
+          grep '^version = ' Celular/pyproject.toml
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -108,7 +108,7 @@ jobs:
           echo "FLET_ANDROID_SIGNING_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
 
       - name: Gerar o APK
-        run: flet build apk --yes --no-rich-output -v
+        run: cd Celular && flet build apk --yes --no-rich-output -v
 
       - name: Preparar APK para a Release
         run: |
@@ -120,7 +120,7 @@ jobs:
 
           mkdir -p release
           shopt -s nullglob
-          apks=(build/apk/*.apk)
+          apks=(Celular/build/apk/*.apk)
           if (( ${#apks[@]} != 1 )); then
             echo "Esperava exatamente um APK em build/apk/, encontrei ${#apks[@]}."
             printf '%s\n' "${apks[@]}"
