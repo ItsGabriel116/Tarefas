@@ -223,7 +223,7 @@ class Tela:
         dados = self.cache_imagens[chave]
         if dados is None:
             return None
-        return ft.Image(src=dados, width=largura, height=altura, fit=ft.BoxFit.COVER, border_radius=ft.BorderRadius.all(8),
+        return ft.Image(src=dados, width=largura, height=altura, fit=ft.BoxFit.CONTAIN, border_radius=ft.BorderRadius.all(8),
                         opacity=0.45 if apagado else 1.0)
 
     # --------------------------------------------------------------- cabeçalho
