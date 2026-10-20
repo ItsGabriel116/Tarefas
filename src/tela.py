@@ -18,7 +18,7 @@ from dados import (
     parse_reais, resumo_dias, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.7.8"
+VERSAO_APP = "0.8.0"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -68,6 +68,7 @@ class Tela:
         self.dados.verificar_resets()
         self.aba = 0
         self.sub = None  # sub-tela dentro de "Mais"
+        self._deslocamento_horizontal = 0.0  # distância acumulada do gesto horizontal
         self.tipo = "diaria"  # filtro da aba Tarefas
         self.modo_grafico = "Semanas"
         self.cache_imagens = {}
@@ -160,9 +161,18 @@ class Tela:
         self.cabecalho_box.content = self.v_cabecalho()
         if self.sub:
             corpo = {"historico": self.v_historico, "config": self.v_config, "dados": self.v_dados}[self.sub]()
+            # Subtelas de Configurações/Histórico não participam da navegação por gestos.
+            self.corpo.content = corpo
         else:
             corpo = [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais][self.aba]()
-        self.corpo.content = corpo
+            # O reconhecedor horizontal deixa a rolagem vertical para a lista interna.
+            self.corpo.content = ft.GestureDetector(
+                content=corpo,
+                drag_interval=16,
+                on_horizontal_drag_start=self._iniciar_deslize,
+                on_horizontal_drag_update=self._atualizar_deslize,
+                on_horizontal_drag_end=self._finalizar_deslize,
+            )
         self.nav.selected_index = self.aba
         self.page.floating_action_button = self.fab()
         self.page.update()
@@ -171,6 +181,33 @@ class Tela:
         self.aba = int(e.control.selected_index)
         self.sub = None
         self.render()
+
+    def _iniciar_deslize(self, e):
+        """Reinicia a distância para não misturar gestos consecutivos."""
+        self._deslocamento_horizontal = 0.0
+
+    def _atualizar_deslize(self, e):
+        """Acumula o deslocamento horizontal em cada atualização do gesto."""
+        delta = getattr(e, "primary_delta", None)
+        if delta is None:
+            delta = getattr(e, "delta_x", 0.0)
+        try:
+            self._deslocamento_horizontal += float(delta or 0.0)
+        except (TypeError, ValueError):
+            pass
+
+    def _finalizar_deslize(self, e):
+        """Avança/volta uma aba após um deslize claro; não circula nas extremidades."""
+        deslocamento = self._deslocamento_horizontal
+        self._deslocamento_horizontal = 0.0
+        if self.sub or abs(deslocamento) < 65:
+            return
+
+        # Arrastar para a esquerda (delta negativo) avança; direita volta.
+        proxima = self.aba + (1 if deslocamento < 0 else -1)
+        if 0 <= proxima < len(self.nav.destinations):
+            self.aba = proxima
+            self.render()
 
     def ir(self, sub):
         self.sub = sub
