@@ -301,7 +301,7 @@ class Tela:
         if self._camada_vizinha_gesto is None:
             self.render()
             return
-        animacao = ft.Animation(180, ft.AnimationCurve.EASE_OUT_CUBIC)
+        animacao = ft.Animation(240, ft.AnimationCurve.EASE_OUT_CUBIC)
         self._camada_atual_gesto.animate_offset = animacao
         self._camada_vizinha_gesto.animate_offset = animacao
         if trocar:
@@ -319,7 +319,7 @@ class Tela:
         self.page.run_task(self._encerrar_gesto_continuo, geracao)
 
     async def _encerrar_gesto_continuo(self, geracao):
-        await asyncio.sleep(0.22)
+        await asyncio.sleep(0.29)
         if geracao != self._geracao_animacao_gesto:
             return
         self._animacao_gesto_ativa = False
