@@ -6,6 +6,7 @@ arquivos do programa do PC. Aqui fica só a interface.
 import json
 import os
 import asyncio
+import io
 from datetime import date, datetime
 
 import flet as ft
@@ -18,7 +19,7 @@ from dados import (
     parse_reais, resumo_dias, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.8.4"
+VERSAO_APP = "0.8.5"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -78,6 +79,7 @@ class Tela:
         self.estado_tarefas = "abertas"  # filtro principal: Em aberto / Concluídas / Futuras
         self.modo_grafico = "Semanas"
         self.cache_imagens = {}
+        self.cache_miniaturas = {}
         self.campos = {}  # controles do diálogo aberto (usado também pelos testes)
 
         self.seletor = ft.FilePicker()
@@ -372,7 +374,7 @@ class Tela:
         self.page.show_dialog(dlg)
 
     def imagem_arquivo(self, rel, largura=None, altura=None, apagado=False):
-        """Imagem guardada na pasta de dados (lida como bytes, funciona igual no PC e no Android)."""
+        """Carrega imagens em cache e usa miniaturas menores nos cartões para reduzir a decodificação."""
         if not rel:
             return None
         chave = (rel, apagado)
@@ -385,8 +387,35 @@ class Tela:
         dados = self.cache_imagens[chave]
         if dados is None:
             return None
-        return ft.Image(src=dados, width=largura, height=altura, fit=ft.BoxFit.CONTAIN, border_radius=ft.BorderRadius.all(8),
-                        opacity=0.45 if apagado else 1.0)
+
+        # Os cartões nunca exibem a imagem no tamanho original. Reduzir a resolução
+        # enviada ao Flutter torna a abertura da aba mais leve, sem alterar o arquivo
+        # original usado pela sincronização ou pelo PC.
+        limite = 320 if (largura is None or largura > 96 or (altura or 0) > 96) else 160
+        chave_mini = (rel, limite)
+        if chave_mini not in self.cache_miniaturas:
+            try:
+                from PIL import Image
+                with Image.open(io.BytesIO(dados)) as original:
+                    original.thumbnail((limite, limite), Image.Resampling.LANCZOS)
+                    buffer = io.BytesIO()
+                    formato = "PNG" if original.mode in ("RGBA", "LA") else "JPEG"
+                    if formato == "JPEG" and original.mode not in ("RGB", "L"):
+                        original = original.convert("RGB")
+                    original.save(buffer, format=formato, optimize=True)
+                    self.cache_miniaturas[chave_mini] = buffer.getvalue()
+            except Exception:
+                # Se uma imagem não puder ser processada, mostra o arquivo original.
+                self.cache_miniaturas[chave_mini] = dados
+
+        return ft.Image(
+            src=self.cache_miniaturas[chave_mini],
+            width=largura,
+            height=altura,
+            fit=ft.BoxFit.CONTAIN,
+            border_radius=ft.BorderRadius.all(8),
+            opacity=0.45 if apagado else 1.0,
+        )
 
     # --------------------------------------------------------------- cabeçalho
     def v_cabecalho(self):
