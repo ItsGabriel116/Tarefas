@@ -18,7 +18,7 @@ from dados import (
     parse_reais, resumo_dias, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.8.0"
+VERSAO_APP = "0.8.1"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 
@@ -69,6 +69,8 @@ class Tela:
         self.aba = 0
         self.sub = None  # sub-tela dentro de "Mais"
         self._deslocamento_horizontal = 0.0  # distância acumulada do gesto horizontal
+        self._animacao_gesto_ativa = False
+        self._geracao_animacao_gesto = 0
         self.tipo = "diaria"  # filtro da aba Tarefas
         self.modo_grafico = "Semanas"
         self.cache_imagens = {}
@@ -155,7 +157,25 @@ class Tela:
         self.page.dark_theme = ft.Theme(color_scheme_seed=self.tema["cor"])
         self.page.theme_mode = TEMAS.get(self.tema["modo"], ft.ThemeMode.DARK)
 
+    def _conteudo_aba_principal(self):
+        """Cria a aba atual com reconhecimento horizontal leve e responsivo."""
+        corpo = [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais][self.aba]()
+        return ft.GestureDetector(
+            content=corpo,
+            # Intervalo curto para reconhecer o arraste sem a sensação de atraso,
+            # evitando também enviar atualizações redundantes em excesso.
+            drag_interval=8,
+            on_horizontal_drag_start=self._iniciar_deslize,
+            on_horizontal_drag_update=self._atualizar_deslize,
+            on_horizontal_drag_end=self._finalizar_deslize,
+        )
+
     def render(self):
+        # Uma interação normal durante a animação (ex.: tocar na barra inferior)
+        # cancela a transição em curso para que ela não restaure uma tela antiga.
+        if self._animacao_gesto_ativa:
+            self._animacao_gesto_ativa = False
+            self._geracao_animacao_gesto += 1
         self.dados.verificar_resets()
         self.aplicar_tema()
         self.cabecalho_box.content = self.v_cabecalho()
@@ -164,15 +184,7 @@ class Tela:
             # Subtelas de Configurações/Histórico não participam da navegação por gestos.
             self.corpo.content = corpo
         else:
-            corpo = [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais][self.aba]()
-            # O reconhecedor horizontal deixa a rolagem vertical para a lista interna.
-            self.corpo.content = ft.GestureDetector(
-                content=corpo,
-                drag_interval=16,
-                on_horizontal_drag_start=self._iniciar_deslize,
-                on_horizontal_drag_update=self._atualizar_deslize,
-                on_horizontal_drag_end=self._finalizar_deslize,
-            )
+            self.corpo.content = self._conteudo_aba_principal()
         self.nav.selected_index = self.aba
         self.page.floating_action_button = self.fab()
         self.page.update()
@@ -184,10 +196,14 @@ class Tela:
 
     def _iniciar_deslize(self, e):
         """Reinicia a distância para não misturar gestos consecutivos."""
+        if self._animacao_gesto_ativa:
+            return
         self._deslocamento_horizontal = 0.0
 
     def _atualizar_deslize(self, e):
         """Acumula o deslocamento horizontal em cada atualização do gesto."""
+        if self._animacao_gesto_ativa:
+            return
         delta = getattr(e, "primary_delta", None)
         if delta is None:
             delta = getattr(e, "delta_x", 0.0)
@@ -197,17 +213,93 @@ class Tela:
             pass
 
     def _finalizar_deslize(self, e):
-        """Avança/volta uma aba após um deslize claro; não circula nas extremidades."""
+        """Aceita deslizes curtos ou rápidos; não circula nas extremidades."""
         deslocamento = self._deslocamento_horizontal
         self._deslocamento_horizontal = 0.0
-        if self.sub or abs(deslocamento) < 65:
+        if self.sub or self._animacao_gesto_ativa:
             return
 
-        # Arrastar para a esquerda (delta negativo) avança; direita volta.
-        proxima = self.aba + (1 if deslocamento < 0 else -1)
+        velocidade = getattr(e, "primary_velocity", None)
+        if velocidade is None:
+            vetor = getattr(e, "velocity", None)
+            velocidade = getattr(vetor, "x", 0.0) if vetor is not None else 0.0
+        try:
+            velocidade = float(velocidade or 0.0)
+        except (TypeError, ValueError):
+            velocidade = 0.0
+
+        # Toque rápido como no WhatsApp: um flick pode trocar a aba mesmo sem
+        # percorrer 65 px. Gestos pequenos/lentos continuam sendo ignorados.
+        if abs(deslocamento) >= 34:
+            direcao = -1 if deslocamento < 0 else 1
+        elif abs(deslocamento) >= 12 and abs(velocidade) >= 380:
+            direcao = -1 if velocidade < 0 else 1
+        else:
+            return
+
+        # Arrastar para a esquerda (direção -1) avança; direita volta.
+        proxima = self.aba + (1 if direcao < 0 else -1)
         if 0 <= proxima < len(self.nav.destinations):
+            self._navegar_com_transicao(proxima, direcao)
+
+    def _navegar_com_transicao(self, proxima, direcao_gesto):
+        """Desliza a página atual para fora e a próxima para dentro."""
+        pagina_antiga = self.corpo.content
+        if pagina_antiga is None:
             self.aba = proxima
             self.render()
+            return
+
+        self.aba = proxima
+        self.sub = None
+        self.dados.verificar_resets()
+        self.aplicar_tema()
+        self.cabecalho_box.content = self.v_cabecalho()
+        pagina_nova = self._conteudo_aba_principal()
+        animacao = ft.Animation(220, ft.AnimationCurve.EASE_OUT_CUBIC)
+
+        # As duas páginas ocupam exatamente a mesma área; as posições iniciais
+        # ficam separadas para o primeiro frame e depois animam em paralelo.
+        camada_antiga = ft.Container(
+            content=pagina_antiga,
+            left=0, top=0, right=0, bottom=0,
+            offset=ft.Offset(0, 0),
+            animate_offset=animacao,
+        )
+        camada_nova = ft.Container(
+            content=pagina_nova,
+            left=0, top=0, right=0, bottom=0,
+            offset=ft.Offset(-direcao_gesto, 0),
+            animate_offset=animacao,
+        )
+        self.corpo.content = ft.Stack(
+            controls=[camada_antiga, camada_nova],
+            expand=True,
+            clip_behavior=ft.ClipBehavior.HARD_EDGE,
+        )
+        self.nav.selected_index = self.aba
+        self.page.floating_action_button = self.fab()
+        self._animacao_gesto_ativa = True
+        self._geracao_animacao_gesto += 1
+        geracao = self._geracao_animacao_gesto
+        self.page.update()
+        self.page.run_task(self._executar_transicao_gesto, geracao, camada_antiga, camada_nova, direcao_gesto)
+
+    async def _executar_transicao_gesto(self, geracao, camada_antiga, camada_nova, direcao_gesto):
+        """Dispara a transição depois do frame inicial e limpa a página anterior."""
+        await asyncio.sleep(0.015)
+        if geracao != self._geracao_animacao_gesto or not self._animacao_gesto_ativa:
+            return
+        camada_antiga.offset = ft.Offset(direcao_gesto, 0)
+        camada_nova.offset = ft.Offset(0, 0)
+        self.page.update()
+        await asyncio.sleep(0.25)
+        if geracao != self._geracao_animacao_gesto or not self._animacao_gesto_ativa:
+            return
+        self._animacao_gesto_ativa = False
+        # Reconstrói a árvore já na nova aba para não reaproveitar controles
+        # que estavam temporariamente dentro das camadas da animação.
+        self.render()
 
     def ir(self, sub):
         self.sub = sub
