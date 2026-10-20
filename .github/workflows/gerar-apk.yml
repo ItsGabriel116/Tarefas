@@ -1,13 +1,10 @@
-name: Gerar APK e publicar Release
+name: Compilar Android
 
 on:
+  push:
+    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      prerelease:
-        description: "Marcar esta versão como pré-lançamento"
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: write
@@ -16,56 +13,30 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-
     steps:
-      - name: Baixar o código do repositório
+      - name: Baixar o código
         uses: actions/checkout@v4
 
-      - name: Calcular a próxima versão
+      - name: Definir versão
         id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-
-          latest_tag="$(curl -fsSL \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            | jq -r '[.[] | select(.draft == false) | select(.tag_name | test("^v[0-9]+\\.[0-9]+(\\.[0-9]+)?$"))] | sort_by(.created_at) | last | .tag_name // empty')"
-
-          if [[ -z "$latest_tag" || ! "$latest_tag" =~ ^v([0-9]+)\.([0-9]+)(\.([0-9]+))?$ ]]; then
-            echo "Não foi possível identificar a versão da última Release: '$latest_tag'."
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Use uma tag no formato v0.8.4."
+              exit 1
+            fi
+          else
+            VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Celular/pyproject.toml | head -n 1)"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Versão inválida: $VERSION"
             exit 1
           fi
-
-          major="${BASH_REMATCH[1]}"
-          minor="${BASH_REMATCH[2]}"
-          patch="${BASH_REMATCH[4]:-0}"
-
-          # Regra solicitada: 0.7.9 -> 0.8.0; 0.9.9 -> 1.0.0.
-          if (( patch < 9 )); then
-            patch=$((patch + 1))
-          elif (( minor < 9 )); then
-            patch=0
-            minor=$((minor + 1))
-          else
-            patch=0
-            minor=0
-            major=$((major + 1))
-          fi
-
-          VERSION="v${major}.${minor}.${patch}"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          sed -i -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" Celular/pyproject.toml
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Próxima versão: $VERSION (baseada em $latest_tag)"
-
-      - name: Atualizar versão interna do aplicativo
-        run: |
-          set -euo pipefail
-          APP_VERSION="${VERSION#v}"
-          sed -i -E "s/^version = \"[^\"]+\"$/version = \"$APP_VERSION\"/" pyproject.toml
-          grep '^version = ' Celular/pyproject.toml
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -78,10 +49,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Aceitar as licenças do Android SDK
+      - name: Aceitar licenças Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      - name: Instalar o Flet
+      - name: Instalar Flet
         run: pip install "flet==1.0.4" "flet-cli==1.0.4"
 
       - name: Configurar assinatura Android
@@ -92,58 +63,49 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
-
           if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" ]]; then
-            echo "::error::Configure os GitHub Secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD e ANDROID_KEY_ALIAS antes de gerar o APK."
+            echo "::error::Configure os secrets de assinatura Android antes de compilar."
             exit 1
           fi
-
           KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
-
           echo "FLET_ANDROID_SIGNING_KEY_STORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "FLET_ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "FLET_ANDROID_SIGNING_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
 
-      - name: Gerar o APK
+      - name: Gerar APK
         run: cd Celular && flet build apk --yes --no-rich-output -v
 
-      - name: Preparar APK para a Release
+      - name: Preparar APK
         run: |
           set -euo pipefail
-          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Versão calculada inválida: $VERSION"
-            exit 1
-          fi
-
           mkdir -p release
           shopt -s nullglob
           apks=(Celular/build/apk/*.apk)
           if (( ${#apks[@]} != 1 )); then
-            echo "Esperava exatamente um APK em build/apk/, encontrei ${#apks[@]}."
+            echo "::error::Esperava exatamente um APK, encontrei ${#apks[@]}."
             printf '%s\n' "${apks[@]}"
             exit 1
           fi
-
-          cp "${apks[0]}" "release/lista-de-tarefas-$VERSION.apk"
+          cp "${apks[0]}" "release/lista-de-tarefas-v$VERSION.apk"
           ls -lh release/
 
-      - name: Guardar APK como artefato do Actions
+      - name: Guardar APK como artefato de teste
         uses: actions/upload-artifact@v4
         with:
-          name: lista-de-tarefas-${{ steps.version.outputs.version }}
+          name: lista-de-tarefas-v${{ steps.version.outputs.version }}
           path: release/*.apk
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publicar APK na aba Releases
+      - name: Publicar Release estável quando a tag for criada
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.version }}
-          name: Lista de Tarefas ${{ steps.version.outputs.version }}
+          tag_name: ${{ github.ref_name }}
+          name: Lista de Tarefas ${{ github.ref_name }}
           generate_release_notes: true
-          prerelease: ${{ inputs.prerelease }}
           files: release/*.apk
           fail_on_unmatched_files: true
