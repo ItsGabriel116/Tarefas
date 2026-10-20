@@ -48,16 +48,30 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Configurar Python
+      - name: Configurar Python com cache de dependências
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: Celular/pyproject.toml
 
-      - name: Configurar Java
+      - name: Configurar Java com cache do Gradle
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: "gradle"
+          cache-dependency-path: Celular/pyproject.toml
+
+      - name: Restaurar cache do Flet
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/flet
+            ~/.flet
+          key: flet-${{ runner.os }}-1.0.4-${{ hashFiles('Celular/pyproject.toml', 'Celular/src/**') }}
+          restore-keys: |
+            flet-${{ runner.os }}-1.0.4-
 
       - name: Aceitar licenças Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
