@@ -24,6 +24,19 @@ CAMPOS = {
 CONFIG_LOCAL = ("tema", "ordem_abas", "abas_ocultas", "ordenacao_recompensas", "visao_recompensas")
 
 
+def copiar_dados(d):
+    """Copia dados sem duplicar os dicionários imutáveis de eventos e histórico.
+
+    Os eventos e o histórico antigo não são alterados depois de criados; copiar suas listas
+    evita duplicar milhares de dicionários em cada sincronização. Os demais campos são copiados
+    em profundidade porque podem ser recalculados ou alterados durante a mesclagem.
+    """
+    r = {chave: copy.deepcopy(valor) for chave, valor in d.items() if chave not in ("eventos", "historico")}
+    r["eventos"] = list(d.get("eventos") or [])
+    r["historico"] = list(d.get("historico") or [])
+    return r
+
+
 def _carimbo(item):
     return (item.get("modificado_em", ""), item.get("modificado_por", ""))
 
@@ -33,12 +46,12 @@ def _conferir(d):
         raise ValueError("Esses dados não estão no formato de sincronização (abra o programa novo uma vez).")
 
 
-def mesclar(local, remoto):
+def mesclar(local, remoto, retornar_alteracao=False):
     """Junta dois conjuntos de dados e devolve o resultado (sem alterar os originais)."""
     _conferir(local)
     _conferir(remoto)
-    r = copy.deepcopy(local)
-    outro = copy.deepcopy(remoto)
+    r = copiar_dados(local)
+    outro = copiar_dados(remoto)
 
     ids = {e["id"] for e in r["eventos"]}
     r["eventos"] += [e for e in outro["eventos"] if e["id"] not in ids]
@@ -89,7 +102,8 @@ def mesclar(local, remoto):
         r["historico"] = outro["historico"]
 
     reconstruir(r)
-    return r
+    mudou = r != local
+    return (r, mudou) if retornar_alteracao else r
 
 
 def sincronizar(dados, remoto):
