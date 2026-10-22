@@ -1,7 +1,7 @@
 """Cliente de sincronização Wi-Fi local para o app Flet (dados + fotos das recompensas).
 
 Acha o PC sozinho (broadcast UDP) quando o IP não está preenchido ou deixou de funcionar."""
-import asyncio, copy, json, os, socket, time, urllib.request, urllib.error
+import asyncio, gzip, json, os, socket, time, urllib.request, urllib.error
 
 import pacote
 
@@ -32,9 +32,21 @@ def salvar_config(caminho, cfg):
 def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8):
     url = f"http://{ip.strip()}:{porta}{caminho}"
     corpo = json.dumps(conteudo, ensure_ascii=False).encode('utf-8')
-    req = urllib.request.Request(url, data=corpo, headers={"Content-Type": "application/json", "X-Lista-Token": token.strip()}, method='POST')
+    req = urllib.request.Request(
+        url,
+        data=corpo,
+        headers={
+            "Content-Type": "application/json",
+            "X-Lista-Token": token.strip(),
+            "Accept-Encoding": "gzip",
+        },
+        method='POST',
+    )
     with urllib.request.urlopen(req, timeout=tempo) as resp:
-        return json.loads(resp.read().decode('utf-8'))
+        bruto = resp.read()
+        if resp.headers.get("Content-Encoding", "").strip().lower() == "gzip":
+            bruto = gzip.decompress(bruto)
+        return json.loads(bruto.decode("utf-8"))
 
 def enviar(ip, token, dados, porta=PORTA):
     """Compatibilidade: manda só os dados (formato antigo)."""
@@ -128,7 +140,7 @@ def _lotes(imagens):
 
 async def _sincronizar(tela, ip, token, porta):
     import sync
-    antes = copy.deepcopy(tela.dados.d)
+    antes = sync.copiar_dados(tela.dados.d)
     tenho = pacote.imagens_presentes(tela.dados, pacote.imagens_usadas(antes))
     resposta = await asyncio.to_thread(_post, ip, token, '/sync', {"dados": antes, "tenho": tenho}, porta)
     if "dados" in resposta and "versao_dados" not in resposta:
@@ -136,14 +148,17 @@ async def _sincronizar(tela, ip, token, porta):
     else:  # PC de versão antiga: só dados
         remoto, imagens, preciso = resposta, {}, []
     recebidas = pacote.salvar_imagens_b64(tela.dados, imagens)
-    tela.dados.d = sync.mesclar(tela.dados.d, remoto)
-    tela.dados.salvar()
+    tela.dados.d, dados_mudaram = sync.mesclar(
+        tela.dados.d, remoto, retornar_alteracao=True
+    )
+    if dados_mudaram:
+        tela.dados.salvar()
     # o PC avisou quais fotos ele não tem: manda
     for lote in _lotes(pacote.codificar_imagens(tela.dados, preciso)):
         await asyncio.to_thread(_post, ip, token, '/imagens', {"imagens": lote}, porta)
     if recebidas:
         tela.cache_imagens.clear()  # fotos que faltavam ficaram guardadas como "sem foto": esquece
-    return recebidas > 0 or tela.dados.d != antes
+    return recebidas > 0 or dados_mudaram
 
 def _guardar_ip(tela, ip):
     caminho = getattr(tela, "wifi_config_path", None)
