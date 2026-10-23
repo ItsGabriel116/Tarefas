@@ -594,7 +594,13 @@ class Tela:
         pts = self.dados.pontos_da_tarefa(t)
         feita = t["concluida"]
         cinza = ft.Colors.ON_SURFACE_VARIANT
-        marcas = [etiqueta(txt(DIFICULDADES[t["dificuldade"]], 11, cor=cinza))]
+        # Indicador visual compacto de dificuldade: verde=fácil, amarelo=médio, vermelho=difícil.
+        cores_dificuldade = {"facil": "#43A047", "media": "#FBC02D", "dificil": "#E53935"}
+        cor_dificuldade = cores_dificuldade.get(t["dificuldade"], "#FBC02D")
+        marcas = [ft.Container(
+            width=10, height=10, bgcolor=cor_dificuldade, border_radius=5,
+            tooltip=f"Dificuldade: {DIFICULDADES[t['dificuldade']]}",
+        )]
         if t["tipo"] == "diaria":
             marcas.append(etiqueta(txt(resumo_recorrencia(t), 11, cor=cinza)))
             situacao = texto_proxima(t)  # tarefas por intervalo: vence hoje / atrasada / próxima data
