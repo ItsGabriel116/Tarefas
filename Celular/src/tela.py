@@ -133,6 +133,8 @@ class Tela:
         laco = asyncio.get_running_loop()
         ultimo = -wifi_cliente.INTERVALO
         while True:
+            # Mantém a virada do dia ativa mesmo sem interação na interface.
+            self.dados.verificar_resets()
             alterou = self.dados.alteracoes != self._alt_sinc
             if self._pedir_sync or alterou or laco.time() - ultimo >= wifi_cliente.INTERVALO:
                 self._pedir_sync = False
@@ -474,7 +476,8 @@ class Tela:
         if tarefa.get("arquivada"):
             return False
 
-        concluida = bool(tarefa.get("concluida"))
+        pendente_resgate = bool(tarefa.get("resgate_pendente"))
+        concluida = bool(tarefa.get("concluida")) and not pendente_resgate
         futura = (
             tarefa.get("tipo") == "diaria"
             and not concluida
@@ -600,7 +603,8 @@ class Tela:
 
     def linha_tarefa(self, t, fora=False):
         pts = self.dados.pontos_da_tarefa(t)
-        feita = t["concluida"]
+        aguardando_resgate = bool(t.get("resgate_pendente"))
+        feita = bool(t["concluida"]) and not aguardando_resgate
         cinza = ft.Colors.ON_SURFACE_VARIANT
         # Indicador visual compacto de dificuldade: verde=fácil, amarelo=médio, vermelho=difícil.
         cores_dificuldade = {"facil": "#43A047", "media": "#FBC02D", "dificil": "#E53935"}
@@ -621,13 +625,15 @@ class Tela:
         menu_itens = []
         if com_limite and t.get("contagem"):
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Desfazer a última vez"), icon=ft.Icons.UNDO, on_click=lambda e, i=t["id"]: self.desfazer_ultima(i)))
-        if not feita:
+        if not feita and not aguardando_resgate:
             menu_itens.append(ft.PopupMenuItem(
                 content=ft.Text("🖋️ Editar" if halloween_ativo() else "Editar"),
-                icon=ft.Icons.EDIT, on_click=lambda e, i=t["id"]: self.dialogo_tarefa(i)))
+                icon=None if halloween_ativo() else ft.Icons.EDIT,
+                on_click=lambda e, i=t["id"]: self.dialogo_tarefa(i)))
         menu_itens.append(ft.PopupMenuItem(
             content=ft.Text("🦇 Remover" if halloween_ativo() else "Remover"),
-            icon=ft.Icons.DELETE_OUTLINE, on_click=lambda e, i=t["id"]: self.remover_tarefa(i)))
+            icon=None if halloween_ativo() else ft.Icons.DELETE_OUTLINE,
+            on_click=lambda e, i=t["id"]: self.remover_tarefa(i)))
         if fora:
             marca = ft.Container(width=12)
         elif com_limite and not feita:  # com limite em andamento: "+" registra mais uma vez (pode repetir no mesmo dia)
@@ -635,29 +641,43 @@ class Tela:
                                   on_click=lambda e, i=t["id"]: self.registrar(i), key=f"tarefa_{t['nome']}")
         else:
             if halloween_ativo():
-                # Abóbora vazia = pendente; abóbora iluminada = concluída.
                 marca = ft.TextButton(
-                    content=ft.Text("🎃" if feita else "☐", size=24,
-                                    color="#FF9F1C" if feita else ft.Colors.ON_SURFACE_VARIANT),
-                    tooltip="Desmarcar tarefa" if feita else "Concluir tarefa",
+                    content=ft.Text("🎃" if (feita or aguardando_resgate) else "☐", size=24,
+                                    color="#FF9F1C" if (feita or aguardando_resgate) else ft.Colors.ON_SURFACE_VARIANT),
+                    tooltip="Desmarcar tarefa" if (feita or aguardando_resgate) else "Concluir tarefa",
                     on_click=lambda e, i=t["id"]: self.alternar(i),
                     key=f"tarefa_{t['nome']}",
                 )
             else:
-                marca = ft.Checkbox(value=feita, on_change=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
+                marca = ft.Checkbox(value=feita or aguardando_resgate,
+                                    on_change=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
+        conteudo_linha = [
+            marca,
+            ft.Column([txt(t["nome"], 16, cor=cinza if (feita or fora) else None, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                       ft.Row(marcas, spacing=6, wrap=True)], spacing=3, expand=True),
+        ]
+        if aguardando_resgate and not fora:
+            conteudo_linha.append(ft.FilledButton(
+                "🎃 Resgatar" if halloween_ativo() else "Resgatar",
+                on_click=lambda e, i=t["id"]: self.resgatar_tarefa(i),
+                key=f"resgatar_tarefa_{t['id']}",
+            ))
+        else:
+            conteudo_linha.append(etiqueta(moeda(14), txt(f"+{pts}", 12, cor=cinza if feita else None)))
+        conteudo_linha.append(ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT))
         return ft.Container(
             padding=ft.Padding.only(left=8, right=0, top=2, bottom=2),
-            content=ft.Row(
-                [marca,
-                 ft.Column([txt(t["nome"], 16, cor=cinza if (feita or fora) else None, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
-                            ft.Row(marcas, spacing=6, wrap=True)], spacing=3, expand=True),
-                 etiqueta(moeda(14), txt(f"+{pts}", 12, cor=cinza if feita else None)),
-                 ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT)],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
+            content=ft.Row(conteudo_linha, vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
         )
 
     def alternar(self, id_):
         ok, msg = self.dados.alternar_tarefa(id_)
+        if (not ok) or msg:
+            self.aviso(msg)
+        self.render()
+
+    def resgatar_tarefa(self, id_):
+        ok, msg = self.dados.resgatar_tarefa(id_)
         if (not ok) or msg:
             self.aviso(msg)
         self.render()
@@ -859,15 +879,16 @@ class Tela:
 
     def menu_rec(self, r, meta_id, personalizada, i, total):
         id_ = r["id"]
-        itens = [ft.PopupMenuItem(content=ft.Text("Tirar da meta" if meta_id == id_ else "Marcar como meta"),
-                                  icon=ft.Icons.STAR if meta_id == id_ else ft.Icons.STAR_BORDER, on_click=lambda e: self.alternar_meta(id_)),
-                 ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT, on_click=lambda e: self.dialogo_recompensa(id_))]
+        itens = [ft.PopupMenuItem(content=ft.Text(("⭐ " if halloween_ativo() else "") + ("Tirar da meta" if meta_id == id_ else "Marcar como meta")),
+                                  icon=None if halloween_ativo() else (ft.Icons.STAR if meta_id == id_ else ft.Icons.STAR_BORDER), on_click=lambda e: self.alternar_meta(id_)),
+                 ft.PopupMenuItem(content=ft.Text("🖋️ Editar" if halloween_ativo() else "Editar"),
+                                  icon=None if halloween_ativo() else ft.Icons.EDIT, on_click=lambda e: self.dialogo_recompensa(id_))]
         if personalizada:
             if i > 0:
-                itens.append(ft.PopupMenuItem(content=ft.Text("Mover para cima"), icon=ft.Icons.ARROW_UPWARD, on_click=lambda e: self.mover(id_, -1)))
+                itens.append(ft.PopupMenuItem(content=ft.Text("⬆️ Mover para cima" if halloween_ativo() else "Mover para cima"), icon=None if halloween_ativo() else ft.Icons.ARROW_UPWARD, on_click=lambda e: self.mover(id_, -1)))
             if i < total - 1:
-                itens.append(ft.PopupMenuItem(content=ft.Text("Mover para baixo"), icon=ft.Icons.ARROW_DOWNWARD, on_click=lambda e: self.mover(id_, +1)))
-        itens.append(ft.PopupMenuItem(content=ft.Text("Remover"), icon=ft.Icons.DELETE_OUTLINE, on_click=lambda e: self.remover_recompensa(id_)))
+                itens.append(ft.PopupMenuItem(content=ft.Text("⬇️ Mover para baixo" if halloween_ativo() else "Mover para baixo"), icon=None if halloween_ativo() else ft.Icons.ARROW_DOWNWARD, on_click=lambda e: self.mover(id_, +1)))
+        itens.append(ft.PopupMenuItem(content=ft.Text("🦇 Remover" if halloween_ativo() else "Remover"), icon=None if halloween_ativo() else ft.Icons.DELETE_OUTLINE, on_click=lambda e: self.remover_recompensa(id_)))
         return ft.PopupMenuButton(items=itens, icon=ft.Icons.MORE_VERT)
 
     def botao_resgatar(self, r, pode, largura=None):
