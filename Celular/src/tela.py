@@ -474,7 +474,8 @@ class Tela:
         if tarefa.get("arquivada"):
             return False
 
-        concluida = bool(tarefa.get("concluida"))
+        pendente_resgate = bool(tarefa.get("resgate_pendente"))
+        concluida = bool(tarefa.get("concluida")) and not pendente_resgate
         futura = (
             tarefa.get("tipo") == "diaria"
             and not concluida
@@ -600,7 +601,8 @@ class Tela:
 
     def linha_tarefa(self, t, fora=False):
         pts = self.dados.pontos_da_tarefa(t)
-        feita = t["concluida"]
+        aguardando_resgate = bool(t.get("resgate_pendente"))
+        feita = bool(t["concluida"]) and not aguardando_resgate
         cinza = ft.Colors.ON_SURFACE_VARIANT
         # Indicador visual compacto de dificuldade: verde=fácil, amarelo=médio, vermelho=difícil.
         cores_dificuldade = {"facil": "#43A047", "media": "#FBC02D", "dificil": "#E53935"}
@@ -635,7 +637,6 @@ class Tela:
                                   on_click=lambda e, i=t["id"]: self.registrar(i), key=f"tarefa_{t['nome']}")
         else:
             if halloween_ativo():
-                # Abóbora vazia = pendente; abóbora iluminada = concluída.
                 marca = ft.TextButton(
                     content=ft.Text("🎃" if feita else "☐", size=24,
                                     color="#FF9F1C" if feita else ft.Colors.ON_SURFACE_VARIANT),
@@ -644,20 +645,35 @@ class Tela:
                     key=f"tarefa_{t['nome']}",
                 )
             else:
-                marca = ft.Checkbox(value=feita, on_change=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
+                marca = ft.Checkbox(value=feita or aguardando_resgate,
+                                    on_change=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
+        conteudo_linha = [
+            marca,
+            ft.Column([txt(t["nome"], 16, cor=cinza if (feita or fora) else None, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                       ft.Row(marcas, spacing=6, wrap=True)], spacing=3, expand=True),
+        ]
+        if aguardando_resgate and not fora:
+            conteudo_linha.append(ft.FilledButton(
+                "🎃 Resgatar" if halloween_ativo() else "Resgatar",
+                on_click=lambda e, i=t["id"]: self.resgatar_tarefa(i),
+                key=f"resgatar_tarefa_{t['id']}",
+            ))
+        else:
+            conteudo_linha.append(etiqueta(moeda(14), txt(f"+{pts}", 12, cor=cinza if feita else None)))
+        conteudo_linha.append(ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT))
         return ft.Container(
             padding=ft.Padding.only(left=8, right=0, top=2, bottom=2),
-            content=ft.Row(
-                [marca,
-                 ft.Column([txt(t["nome"], 16, cor=cinza if (feita or fora) else None, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
-                            ft.Row(marcas, spacing=6, wrap=True)], spacing=3, expand=True),
-                 etiqueta(moeda(14), txt(f"+{pts}", 12, cor=cinza if feita else None)),
-                 ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT)],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
+            content=ft.Row(conteudo_linha, vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
         )
 
     def alternar(self, id_):
         ok, msg = self.dados.alternar_tarefa(id_)
+        if (not ok) or msg:
+            self.aviso(msg)
+        self.render()
+
+    def resgatar_tarefa(self, id_):
+        ok, msg = self.dados.resgatar_tarefa(id_)
         if (not ok) or msg:
             self.aviso(msg)
         self.render()
