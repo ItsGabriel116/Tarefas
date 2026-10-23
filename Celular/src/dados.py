@@ -864,6 +864,9 @@ class Dados:
         hoje = date.today()
         r = self.d["ultimo_reset"]
         mudou = False
+        # Resgata automaticamente pendências de dias anteriores, inclusive após o app ficar fechado.
+        if self.resgatar_pendentes(ate_hoje=True, salvar=False):
+            mudou = True
         if r["dia"] != hoje.isoformat():
             r["dia"] = hoje.isoformat()
             if self.d["sequencia"]["atual"] and not self._continua(hoje):
@@ -1035,6 +1038,19 @@ class Dados:
         if t["tipo"] == "diaria" and limite_valido(t.get("limite")):
             return self.desfazer_ultima(id_) if t["concluida"] else self.registrar_tarefa(id_)
         aviso = ""
+        # Tarefas recorrentes mantêm o comportamento atual; as demais aguardam resgate.
+        if t.get("resgate_pendente"):
+            t["resgate_pendente"] = False
+            t.pop("resgate_pendente_em", None)
+            self._tocar(t)
+            self.salvar()
+            return True, "Conclusão desmarcada."
+        if not t["concluida"] and t["tipo"] != "diaria":
+            t["resgate_pendente"] = True
+            t["resgate_pendente_em"] = date.today().isoformat()
+            self._tocar(t)
+            self.salvar()
+            return True, "Tarefa concluída. Resgate os pontos para finalizar."
         if not t["concluida"]:
             pts = self.pontos_da_tarefa(t)
             self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
@@ -1060,6 +1076,44 @@ class Dados:
             reconstruir(self.d)
         self.salvar()
         return True, aviso
+
+    def resgatar_tarefa(self, id_):
+        """Credita uma tarefa não recorrente pendente uma única vez."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if t.get("tipo") == "diaria" or not t.get("resgate_pendente"):
+            return False, "Esta tarefa não está aguardando resgate."
+        # A verificação do estado e o evento são gravados juntos; repetir a ação não duplica pontos.
+        pts = self.pontos_da_tarefa(t)
+        self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
+                     periodo=periodo_da_tarefa(self.d, t), resgate_manual=True)
+        t["resgate_pendente"] = False
+        t.pop("resgate_pendente_em", None)
+        self._tocar(t)
+        reconstruir(self.d)
+        self.salvar()
+        return True, f"+{pts} pontos resgatados."
+
+    def resgatar_pendentes(self, ate_hoje=False, salvar=True):
+        """Resgata pendências anteriores ao dia atual; seguro para chamadas repetidas."""
+        hoje = date.today().isoformat()
+        pendentes = [t for t in self.d["tarefas"]
+                     if t.get("tipo") != "diaria" and t.get("resgate_pendente")
+                     and t.get("resgate_pendente_em") and t["resgate_pendente_em"] < hoje]
+        if not pendentes:
+            return False
+        for t in pendentes:
+            pts = self.pontos_da_tarefa(t)
+            self._evento("concluir", f"Concluiu: {t['nome']} (resgate automático)", pts,
+                         tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t), resgate_automatico=True)
+            t["resgate_pendente"] = False
+            t.pop("resgate_pendente_em", None)
+            self._tocar(t)
+        reconstruir(self.d)
+        if salvar:
+            self.salvar()
+        return True
 
     def registrar_tarefa(self, id_):
         """Tarefa com limite: registra mais uma vez (vale os pontos da tarefa) até o limite do período."""
