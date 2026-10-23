@@ -46,7 +46,15 @@ def txt(valor, tam=14, negrito=False, cor=None, **kw):
     return ft.Text(str(valor), size=tam, weight=ft.FontWeight.BOLD if negrito else None, color=cor, **kw)
 
 
+def halloween_ativo():
+    return date.today().month == HALLOWEEN_MES
+
+
 def moeda(tam=16):
+    # No tema sazonal, os pontos ganham um ícone de abóbora; fora de outubro,
+    # mantém-se a moeda original do app.
+    if halloween_ativo():
+        return ft.Text("🎃", size=tam, tooltip="Pontos")
     return ft.Image(src="moeda.png", width=tam, height=tam)
 
 
@@ -454,7 +462,7 @@ class Tela:
             frac = max(0.0, min(1.0, d.pontos / meta["custo"]))
             pronto = d.pontos >= meta["custo"]
             linhas.append(ft.Container(height=4))
-            linhas.append(txt(f"Meta: {meta['nome']}", 12, True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS))
+            linhas.append(txt(f"{'🎃 ' if halloween_ativo() else ''}Meta: {meta['nome']}", 12, True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS))
             linhas.append(ft.Row([ft.ProgressBar(value=frac, expand=True, bar_height=8, border_radius=4),
                                   txt("Pronta!" if pronto else f"{d.pontos}/{meta['custo']}", 12), moeda(12)], spacing=6))
         return ft.Container(content=ft.Column(linhas, spacing=2), padding=ft.Padding.only(left=16, right=16, top=10, bottom=8),
@@ -614,15 +622,29 @@ class Tela:
         if com_limite and t.get("contagem"):
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Desfazer a última vez"), icon=ft.Icons.UNDO, on_click=lambda e, i=t["id"]: self.desfazer_ultima(i)))
         if not feita:
-            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT, on_click=lambda e, i=t["id"]: self.dialogo_tarefa(i)))
-        menu_itens.append(ft.PopupMenuItem(content=ft.Text("Remover"), icon=ft.Icons.DELETE_OUTLINE, on_click=lambda e, i=t["id"]: self.remover_tarefa(i)))
+            menu_itens.append(ft.PopupMenuItem(
+                content=ft.Text("🖋️ Editar" if halloween_ativo() else "Editar"),
+                icon=ft.Icons.EDIT, on_click=lambda e, i=t["id"]: self.dialogo_tarefa(i)))
+        menu_itens.append(ft.PopupMenuItem(
+            content=ft.Text("🦇 Remover" if halloween_ativo() else "Remover"),
+            icon=ft.Icons.DELETE_OUTLINE, on_click=lambda e, i=t["id"]: self.remover_tarefa(i)))
         if fora:
             marca = ft.Container(width=12)
         elif com_limite and not feita:  # com limite em andamento: "+" registra mais uma vez (pode repetir no mesmo dia)
             marca = ft.IconButton(icon=ft.Icons.ADD_CIRCLE_OUTLINE, tooltip="Registrar mais uma vez",
                                   on_click=lambda e, i=t["id"]: self.registrar(i), key=f"tarefa_{t['nome']}")
         else:
-            marca = ft.Checkbox(value=feita, on_change=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
+            if halloween_ativo():
+                # Abóbora vazia = pendente; abóbora iluminada = concluída.
+                marca = ft.TextButton(
+                    content=ft.Text("🎃" if feita else "☐", size=24,
+                                    color="#FF9F1C" if feita else ft.Colors.ON_SURFACE_VARIANT),
+                    tooltip="Desmarcar tarefa" if feita else "Concluir tarefa",
+                    on_click=lambda e, i=t["id"]: self.alternar(i),
+                    key=f"tarefa_{t['nome']}",
+                )
+            else:
+                marca = ft.Checkbox(value=feita, on_change=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
         return ft.Container(
             padding=ft.Padding.only(left=8, right=0, top=2, bottom=2),
             content=ft.Row(
