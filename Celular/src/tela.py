@@ -19,8 +19,14 @@ from dados import (
     parse_reais, resumo_dias, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.8.5"
+VERSAO_APP = "0.8.6"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
+
+# Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
+# nem os dados compartilhados com a versão para PC.
+HALLOWEEN_MES = 10
+HALLOWEEN_COR = "#7B2CBF"
+HALLOWEEN_FUNDO = "#100B18"
 
 
 def caminho_dados():
@@ -159,9 +165,16 @@ class Tela:
         return self.dados.d["config"]["tema"]
 
     def aplicar_tema(self):
-        self.page.theme = ft.Theme(color_scheme_seed=self.tema["cor"])
-        self.page.dark_theme = ft.Theme(color_scheme_seed=self.tema["cor"])
-        self.page.theme_mode = TEMAS.get(self.tema["modo"], ft.ThemeMode.DARK)
+        # Em outubro, o tema de Halloween é automático e não modifica a preferência
+        # normal do usuário. Em novembro, a aparência configurada volta a valer.
+        halloween = date.today().month == HALLOWEEN_MES
+        cor = HALLOWEEN_COR if halloween else self.tema["cor"]
+        self.page.theme = ft.Theme(color_scheme_seed=cor)
+        self.page.dark_theme = ft.Theme(color_scheme_seed=cor)
+        self.page.theme_mode = ft.ThemeMode.DARK if halloween else TEMAS.get(
+            self.tema["modo"], ft.ThemeMode.DARK
+        )
+        self.page.bgcolor = HALLOWEEN_FUNDO if halloween else None
 
     def _conteudo_aba_principal(self):
         """Cria a aba atual com reconhecimento horizontal leve e responsivo."""
