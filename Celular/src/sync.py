@@ -14,21 +14,20 @@ Regras:
 import copy
 import uuid
 
-from dados import ABAS, CONFIG_SINC, PADRAO, VERSAO_DADOS, instante, reconstruir
+from dados import ABAS, CONFIG_LOCAL, CONFIG_SINC, PADRAO, VERSAO_DADOS, instante, reconstruir
 
 CAMPOS = {
     "tarefas": ("nome", "tipo", "dificuldade", "dias", "intervalo", "limite", "criada_em"),
     "recompensas": ("nome", "custo", "imagem", "imagem_original", "recorte", "preco_reais", "repetivel", "posicao", "criada_em"),
 }
-CONFIG_LOCAL = ("tema", "ordem_abas", "abas_ocultas", "ordenacao_recompensas", "visao_recompensas")
 
 
 def copiar_dados(d):
-    """Copia dados sem duplicar os dicionários imutáveis de eventos e histórico.
+    """Cópia independente de um conjunto de dados, feita para mesclar sem tocar no original.
 
-    Os eventos e o histórico antigo não são alterados depois de criados; copiar suas listas
-    evita duplicar milhares de dicionários em cada sincronização. Os demais campos são copiados
-    em profundidade porque podem ser recalculados ou alterados durante a mesclagem.
+    Os eventos (e o histórico antigo) nunca são alterados depois de criados; por isso só as LISTAS são
+    copiadas, não cada evento. O resto (tarefas, recompensas, configurações) é copiado em profundidade.
+    Com um histórico de anos, isso evita copiar dezenas de milhares de dicionários a cada sincronização.
     """
     r = {chave: copy.deepcopy(valor) for chave, valor in d.items() if chave not in ("eventos", "historico")}
     r["eventos"] = list(d.get("eventos") or [])
@@ -46,9 +45,14 @@ def _conferir(d):
 
 
 def mesclar(local, remoto, retornar_alteracao=False):
-    """Junta dois conjuntos de dados e devolve o resultado (sem alterar os originais)."""
+    """Junta dois conjuntos sem alterar os originais.
+
+    Com retornar_alteracao=True, devolve também um booleano indicando se o resultado difere do local.
+    """
     _conferir(local)
     _conferir(remoto)
+    # Mantém os argumentos isolados: a mesclagem reconstrói campos derivados e não deve
+    # alterar nenhum dos dois conjuntos fornecidos pelo chamador.
     r = copiar_dados(local)
     outro = copiar_dados(remoto)
 

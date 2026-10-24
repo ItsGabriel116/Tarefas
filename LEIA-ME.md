@@ -4,6 +4,14 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.1
+
+- **Núcleo compartilhado com o PC.** As regras e a camada de dados agora são os mesmos arquivos nos dois projetos (`regras.py`, `dados.py`, `dados_*.py`, `backups.py`, `sync.py`, `pacote.py`); só o `dados_persistencia.py` é do celular. O `src/NUCLEO.sha256` guarda o hash deles e o teste `test_nucleo.py` falha se algum mudar sem o hash ser atualizado. Para mexer: edite, rode `python atualizar_nucleo.py` (dentro de `Celular`) e leve os mesmos arquivos para a pasta `pontos` do PC. O `dados.py` antigo de 1500 linhas virou esse conjunto de módulos; nada muda na tela.
+- **Cópias de segurança (Mais > Dados e sincronização).** Uma cópia completa por dia (as 5 mais recentes), outra antes de aplicar uma sincronização (a primeira do dia, as 3 mais recentes) e **Fazer uma cópia agora**. **Restaurar** troca os dados pelos da cópia, depois de confirmar, e guarda antes os dados atuais (para desfazer, restaure essa). A aparência deste aparelho não muda. Se o PC tem dados mais novos, a próxima sincronização os traz de volta; para voltar no tempo, restaure também no PC.
+- A cópia de antes da sincronização passou a ser gerada pelo mesmo código do PC (completa, uma por dia).
+- **Testes:** `test_backup.py` (11), `test_nucleo.py` (2) e o ajuste de `test_celular.py`: 47 no total.
+- Acompanha o PC 1.1.0.
+
 ## 0.9.0
 
 - **Horários com fuso.** As ações passam a ser gravadas com o fuso do aparelho e, para decidir quem alterou por último e a ordem dos eventos, o app compara o momento real (UTC) e não o texto. Corrige a edição mais antiga ganhando da mais nova entre aparelhos em fusos diferentes. O dia local de cada ação não muda (estatísticas e sequência iguais); dados antigos continuam valendo, sem conversão. Histórico e data de resgate aparecem no relógio deste aparelho. Acompanha o PC 1.0.9.

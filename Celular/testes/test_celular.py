@@ -63,7 +63,7 @@ class NucleoCelularTests(unittest.TestCase):
         m.salvar()
         for dia in ("2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"):
             open(os.path.join(self.tmp.name, f"dados.antes-da-sinc-{dia}.json"), "w").close()
-        destino = m.copia_antes_de_mesclar(manter=3)
+        destino = m.copia_antes_de_mesclar()
         self.assertTrue(os.path.exists(destino))
         copias = [n for n in os.listdir(self.tmp.name) if n.startswith("dados.antes-da-sinc-")]
         self.assertEqual(len(copias), 3)
@@ -71,7 +71,7 @@ class NucleoCelularTests(unittest.TestCase):
             antes = f.read()
         m.adicionar_tarefa("X", "outra", "facil")
         m.salvar()
-        m.copia_antes_de_mesclar(manter=3)
+        m.copia_antes_de_mesclar()
         with open(destino) as f:
             self.assertEqual(f.read(), antes)
 
