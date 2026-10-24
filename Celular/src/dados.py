@@ -945,7 +945,7 @@ class Dados:
         r = self.d["ultimo_reset"]
         mudou = False
         # Resgata automaticamente pendências de dias anteriores, inclusive após o app ficar fechado.
-        if self.resgatar_pendentes(ate_hoje=True, salvar=False):
+        if self.resgatar_pendentes(salvar=False):
             mudou = True
         if r["dia"] != hoje.isoformat():
             r["dia"] = hoje.isoformat()
@@ -1110,15 +1110,16 @@ class Dados:
         return novo, bonus
 
     def alternar_tarefa(self, id_):
-        """Conclui ou desfaz uma tarefa. Retorna (ok, mensagem); em caso de sucesso a mensagem
-        pode trazer um aviso (bônus de sequência ganho ou desfeito)."""
+        """Marca ou desmarca uma tarefa. Retorna (ok, mensagem).
+
+        Tarefas comuns não pontuam ao marcar: ficam "aguardando resgate" (campo local `resgate_pendente`) e os
+        pontos só entram em `resgatar_tarefa`. Desmarcar uma pendente só tira a marca; desmarcar uma já resgatada
+        desfaz os pontos (e o bônus de sequência que ela tenha fechado). Tarefas com limite registram direto."""
         t = self._achar("tarefas", id_)
         if not t:
             return False, "Tarefa não encontrada."
         if t["tipo"] == "diaria" and limite_valido(t.get("limite")):
             return self.desfazer_ultima(id_) if t["concluida"] else self.registrar_tarefa(id_)
-        aviso = ""
-        # Tarefas com limite mantêm o registro imediato; as demais aguardam resgate.
         if t.get("resgate_pendente"):
             t["resgate_pendente"] = False
             t.pop("resgate_pendente_em", None)
@@ -1131,29 +1132,17 @@ class Dados:
             self._tocar(t)
             self.salvar()
             return True, "Tarefa concluída. Resgate os pontos para finalizar."
-        if not t["concluida"]:
-            pts = self.pontos_da_tarefa(t)
-            self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
-                         periodo=periodo_da_tarefa(self.d, t))
-            reconstruir(self.d)
-            if conta_na_sequencia(t):  # tarefas por intervalo ou com limite não entram na sequência
-                res = self._verificar_sequencia()
-                if res:
-                    dias, bonus = res
-                    aviso = f"Sequência de {dias} dia{'s' if dias != 1 else ''}!"
-                    if bonus:
-                        aviso += f" Bônus: +{bonus}"
-        else:
-            pts = t["pontos_ganhos"]
-            bh = self.d["sequencia"]["bonus_hoje"]
-            reverter = bool(conta_na_sequencia(t) and bh)
-            if self.d["pontos"] - pts - (bh["pontos"] if reverter else 0) < 0:
-                return False, "Não dá para desfazer: os pontos já foram gastos em recompensas."
-            self._evento("desfazer", f"Desfez: {t['nome']}", -pts, ref=t["evento_conclusao"])
-            if reverter:  # a recorrente desfeita invalida o dia da sequência que ela fechou
-                self._evento("desfazer", "Desfez bônus de sequência", -bh["pontos"], ref=bh["evento"])
-                aviso = "Bônus de sequência de hoje desfeito"
-            reconstruir(self.d)
+        aviso = ""
+        pts = t["pontos_ganhos"]
+        bh = self.d["sequencia"]["bonus_hoje"]
+        reverter = bool(conta_na_sequencia(t) and bh)
+        if self.d["pontos"] - pts - (bh["pontos"] if reverter else 0) < 0:
+            return False, "Não dá para desfazer: os pontos já foram gastos em recompensas."
+        self._evento("desfazer", f"Desfez: {t['nome']}", -pts, ref=t["evento_conclusao"])
+        if reverter:  # a recorrente desfeita invalida o dia da sequência que ela fechou
+            self._evento("desfazer", "Desfez bônus de sequência", -bh["pontos"], ref=bh["evento"])
+            aviso = "Bônus de sequência de hoje desfeito"
+        reconstruir(self.d)
         self.salvar()
         return True, aviso
 
@@ -1183,8 +1172,10 @@ class Dados:
         self.salvar()
         return True, f"+{pts} pontos resgatados.{aviso}"
 
-    def resgatar_pendentes(self, ate_hoje=False, salvar=True):
-        """Resgata pendências anteriores ao dia atual; seguro para chamadas repetidas."""
+    def resgatar_pendentes(self, salvar=True):
+        """Resgata sozinho as pendências de dias anteriores (seguro para chamadas repetidas). O resgate vale
+        para o dia em que a tarefa foi marcada: o período e a hora do evento são os desse dia, para não
+        marcar como feita a ocorrência de hoje nem jogar os pontos nas estatísticas de hoje."""
         hoje = date.today().isoformat()
         pendentes = [t for t in self.d["tarefas"]
                      if t.get("resgate_pendente")
@@ -1192,9 +1183,11 @@ class Dados:
         if not pendentes:
             return False
         for t in pendentes:
-            pts = self.pontos_da_tarefa(t)
-            self._evento("concluir", f"Concluiu: {t['nome']} (resgate automático)", pts,
-                         tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t), resgate_automatico=True)
+            dia = t["resgate_pendente_em"]
+            e = self._evento("concluir", f"Concluiu: {t['nome']} (resgate automático)", self.pontos_da_tarefa(t),
+                             tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t, date.fromisoformat(dia)),
+                             resgate_automatico=True)
+            e["ts"] = dia + "T23:59:59.000"
             t["resgate_pendente"] = False
             t.pop("resgate_pendente_em", None)
             self._tocar(t)
