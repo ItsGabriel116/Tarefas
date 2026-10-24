@@ -4,6 +4,12 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.2
+
+- **"Aguardando resgate" sincroniza com o PC.** Marcar, desmarcar ou resgatar uma tarefa num aparelho vale para o outro (vence a alteração mais recente). Resgatar nos dois ao mesmo tempo conta uma vez só; tarefa já resgatada perde a pendência; o resgate automático do dia anterior gera um único evento nos dois aparelhos.
+- **Aviso de versão diferente.** O app informa o protocolo e a versão ao PC e mostra, em Dados e sincronização, quando o PC está em outra versão ("atenção: o PC está com uma versão antiga (1.0.7): atualize os dois…"). Nada é bloqueado.
+- **Testes:** 64 no total (novos: `test_pendencia.py` e `test_cliente_wifi.py`, que testa o cliente contra um PC falso novo e um PC antigo). Núcleo compartilhado atualizado (`regras.py`, `sync.py`, `dados_tarefas.py`); acompanha o PC 1.1.1.
+
 ## 0.9.1
 
 - **Núcleo compartilhado com o PC.** As regras e a camada de dados agora são os mesmos arquivos nos dois projetos (`regras.py`, `dados.py`, `dados_*.py`, `backups.py`, `sync.py`, `pacote.py`); só o `dados_persistencia.py` é do celular. O `src/NUCLEO.sha256` guarda o hash deles e o teste `test_nucleo.py` falha se algum mudar sem o hash ser atualizado. Para mexer: edite, rode `python atualizar_nucleo.py` (dentro de `Celular`) e leve os mesmos arquivos para a pasta `pontos` do PC. O `dados.py` antigo de 1500 linhas virou esse conjunto de módulos; nada muda na tela.

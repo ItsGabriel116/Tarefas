@@ -258,6 +258,10 @@ class TarefasMixin:
                              tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t, date.fromisoformat(dia)),
                              resgate_automatico=True)
             e["ts"] = fim_do_dia(date.fromisoformat(dia))
+            # mesmo id nos dois aparelhos: se os dois resgatam sozinhos, o evento é um só depois da sincronização
+            id_fixo = f"auto-{t['id']}-{dia}"
+            if all(x["id"] != id_fixo for x in self.d["eventos"]):
+                e["id"] = id_fixo
             t["resgate_pendente"] = False
             t.pop("resgate_pendente_em", None)
             self._tocar(t)
