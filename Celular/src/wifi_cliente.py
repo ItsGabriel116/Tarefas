@@ -29,24 +29,40 @@ def salvar_config(caminho, cfg):
     with open(tmp, 'w', encoding='utf-8') as f: json.dump(cfg, f, ensure_ascii=False)
     os.replace(tmp, caminho)
 
-def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8):
+COMPACTAR_A_PARTIR_DE = 2048  # corpos menores que isto vão sem compactar (não compensa)
+
+
+def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8, compactar=False):
+    """compactar=True: envia o corpo em gzip. Só use com um PC que avisou aceitar (resposta de /rev com
+    "gzip": true): PCs antigos não entendem corpo compactado."""
     url = f"http://{ip.strip()}:{porta}{caminho}"
     corpo = json.dumps(conteudo, ensure_ascii=False).encode('utf-8')
-    req = urllib.request.Request(
-        url,
-        data=corpo,
-        headers={
-            "Content-Type": "application/json",
-            "X-Lista-Token": token.strip(),
-            "Accept-Encoding": "gzip",
-        },
-        method='POST',
-    )
+    cabecalhos = {
+        "Content-Type": "application/json",
+        "X-Lista-Token": token.strip(),
+        "Accept-Encoding": "gzip",
+    }
+    if compactar and len(corpo) > COMPACTAR_A_PARTIR_DE:
+        corpo = gzip.compress(corpo, compresslevel=4, mtime=0)
+        cabecalhos["Content-Encoding"] = "gzip"
+    req = urllib.request.Request(url, data=corpo, headers=cabecalhos, method='POST')
     with urllib.request.urlopen(req, timeout=tempo) as resp:
         bruto = resp.read()
         if resp.headers.get("Content-Encoding", "").strip().lower() == "gzip":
             bruto = gzip.decompress(bruto)
         return json.loads(bruto.decode("utf-8"))
+
+def consultar_rev(ip, token, porta=PORTA):
+    """Pergunta ao PC a "revisão" dos dados dele (consulta minúscula). Devolve {"rev": ..., "gzip": ...}, ou {}
+    se o PC for de uma versão antiga e não conhecer a consulta (aí a sincronização segue como sempre)."""
+    try:
+        resposta = _post(ip, token, '/rev', {}, porta, tempo=5)
+    except urllib.error.HTTPError as erro:
+        if erro.code == 404:
+            return {}
+        raise
+    return resposta if isinstance(resposta, dict) else {}
+
 
 def enviar(ip, token, dados, porta=PORTA):
     """Compatibilidade: manda só os dados (formato antigo)."""
@@ -138,26 +154,50 @@ def _lotes(imagens):
     if lote:
         yield lote
 
+async def _mesclar_fora_da_tela(tela, remoto):
+    """Junta os dados do PC com os locais SEM travar a interface: a mesclagem (que cresce com o histórico) roda
+    em outra thread, sobre uma cópia. Se o usuário mexer nos dados nesse meio-tempo, refaz com uma cópia nova."""
+    import sync
+    for _ in range(3):
+        revisao = tela.dados.alteracoes
+        base = sync.copiar_dados(tela.dados.d)
+        mesclado, mudou = await asyncio.to_thread(sync.mesclar, base, remoto, True)
+        if tela.dados.alteracoes == revisao:
+            break
+    else:  # mexeram nos dados três vezes seguidas: faz na hora, sem ceder a vez, para não perder nada
+        mesclado, mudou = sync.mesclar(tela.dados.d, remoto, retornar_alteracao=True)
+    tela.dados.d = mesclado
+    if mudou:
+        tela.dados.salvar()
+    return mudou
+
 async def _sincronizar(tela, ip, token, porta):
     import sync
+    info = await asyncio.to_thread(consultar_rev, ip, token, porta)  # {} se o PC for antigo
+    rev_pc = info.get("rev")
+    # Nada mudou desde a última sincronização completa (nem no PC, nem aqui): pula a troca de dados inteira.
+    if rev_pc and getattr(tela, "_ultima_sinc_ok", None) == (rev_pc, tela.dados.alteracoes):
+        return False
+    tela._ultima_sinc_ok = None  # só volta a valer se esta sincronização terminar inteira
+    compactar = bool(info.get("gzip"))
+
     antes = sync.copiar_dados(tela.dados.d)
     tenho = pacote.imagens_presentes(tela.dados, pacote.imagens_usadas(antes))
-    resposta = await asyncio.to_thread(_post, ip, token, '/sync', {"dados": antes, "tenho": tenho}, porta)
+    resposta = await asyncio.to_thread(_post, ip, token, '/sync', {"dados": antes, "tenho": tenho}, porta, 8, compactar)
     if "dados" in resposta and "versao_dados" not in resposta:
         remoto, imagens, preciso = resposta["dados"], resposta.get("imagens") or {}, resposta.get("preciso") or []
     else:  # PC de versão antiga: só dados
         remoto, imagens, preciso = resposta, {}, []
-    recebidas = pacote.salvar_imagens_b64(tela.dados, imagens)
-    tela.dados.d, dados_mudaram = sync.mesclar(
-        tela.dados.d, remoto, retornar_alteracao=True
-    )
-    if dados_mudaram:
-        tela.dados.salvar()
+    recebidas = await asyncio.to_thread(pacote.salvar_imagens_b64, tela.dados, imagens) if imagens else 0
+    dados_mudaram = await _mesclar_fora_da_tela(tela, remoto)
     # o PC avisou quais fotos ele não tem: manda
     for lote in _lotes(pacote.codificar_imagens(tela.dados, preciso)):
-        await asyncio.to_thread(_post, ip, token, '/imagens', {"imagens": lote}, porta)
+        await asyncio.to_thread(_post, ip, token, '/imagens', {"imagens": lote}, porta, 8, compactar)
     if recebidas:
         tela.cache_imagens.clear()  # fotos que faltavam ficaram guardadas como "sem foto": esquece
+    rev_depois = resposta.get("rev") if "dados" in resposta and "versao_dados" not in resposta else None
+    if rev_depois:
+        tela._ultima_sinc_ok = (rev_depois, tela.dados.alteracoes)
     return recebidas > 0 or dados_mudaram
 
 def _guardar_ip(tela, ip):
