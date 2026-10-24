@@ -19,7 +19,7 @@ import sys
 import time
 import unicodedata
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 try:
     from PIL import Image, ImageOps
@@ -118,7 +118,31 @@ PADRAO = {
 
 # ---------- funções utilitárias ----------
 def agora():
-    return datetime.now().isoformat(timespec="milliseconds")
+    """Hora atual com o fuso do aparelho (ex.: 2026-10-24T01:24:00.123-03:00). Os 10 primeiros caracteres
+    continuam sendo o dia local de quem fez a ação; para COMPARAR momentos (quem alterou por último, ordem dos
+    eventos) use `instante`, que vale entre aparelhos com relógios em fusos diferentes."""
+    return datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
+def fim_do_dia(dia):
+    """Último instante de um dia (date), no fuso do aparelho, no mesmo formato de `agora`."""
+    return datetime(dia.year, dia.month, dia.day, 23, 59, 59).astimezone().isoformat(timespec="milliseconds")
+
+
+@functools.lru_cache(maxsize=65536)
+def instante(texto):
+    """Chave para comparar momentos: o texto convertido para UTC (compara como texto). Aceita as horas novas (com
+    fuso) e as antigas (sem fuso, lidas como hora local deste aparelho). Texto que não seja uma data é devolvido
+    como veio. Em cache: a lista de eventos é reordenada a cada reconstrução."""
+    if not texto or not isinstance(texto, str):
+        return texto or ""
+    try:
+        momento = datetime.fromisoformat(texto)
+    except ValueError:
+        return texto
+    if momento.tzinfo is None:
+        momento = momento.astimezone()
+    return momento.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")
 
 
 @functools.lru_cache(maxsize=4096)
@@ -352,7 +376,7 @@ def _analisar(d, ordenados=False):
     """Separa os eventos em: efetivos (valem), cancelados (desfeitos) e duplicados (mesma coisa feita em dois
     aparelhos: só o primeiro vale). Resultado depende só do conjunto de eventos, nunca da ordem de chegada."""
     # ordenados=True: quem chama já deixou d["eventos"] em ordem (ts, id); evita ordenar de novo.
-    eventos = d["eventos"] if ordenados else sorted(d["eventos"], key=lambda e: (e["ts"], e["id"]))
+    eventos = d["eventos"] if ordenados else sorted(d["eventos"], key=lambda e: (instante(e["ts"]), e["id"]))
     cancelados = {e["ref"] for e in eventos if e["tipo"] == "desfazer"}
     vistos, efetivos, duplicados = set(), [], set()
     limites = {}
@@ -419,7 +443,7 @@ def reconstruir(d):
     hoje = date.today()
     hoje_iso = hoje.isoformat()
     cfg = d["config"]
-    d["eventos"].sort(key=lambda e: (e["ts"], e["id"]))
+    d["eventos"].sort(key=lambda e: (instante(e["ts"]), e["id"]))
     efetivos, duplicados, _ = _analisar(d, ordenados=True)
     _ULTIMA_ANALISE.clear()  # guarda só a análise do conjunto de dados atual
     _ULTIMA_ANALISE[id(d)] = (_selo_eventos(d), duplicados, d)
@@ -507,7 +531,7 @@ def reconstruir(d):
     s = d["sequencia"]
     base_melhor = d.get("sequencia_base_melhor", 0)
     if bonus:
-        ultimo = max(bonus, key=lambda e: (e["dia"], e["ts"]))
+        ultimo = max(bonus, key=lambda e: (e["dia"], instante(e["ts"])))
         s["ultimo_dia"], s["atual"] = ultimo["dia"], ultimo["dias"]
         if ultima_quebra > ultimo["dia"]:  # um dia passou sem fechar as recorrentes depois do último bônus
             s["atual"] = 0
@@ -825,7 +849,7 @@ class Dados:
                 "data": e["ts"], "tipo": e["tipo"], "pontos": 0 if dup else e["pontos"],
                 "descricao": e["descricao"] + (" (duplicada, ignorada)" if dup else ""),
             })
-        itens.sort(key=lambda h: h["data"], reverse=True)
+        itens.sort(key=lambda h: instante(h["data"]), reverse=True)
         return itens
 
     # ---------- imagens ----------
@@ -1187,7 +1211,7 @@ class Dados:
             e = self._evento("concluir", f"Concluiu: {t['nome']} (resgate automático)", self.pontos_da_tarefa(t),
                              tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t, date.fromisoformat(dia)),
                              resgate_automatico=True)
-            e["ts"] = dia + "T23:59:59.000"
+            e["ts"] = fim_do_dia(date.fromisoformat(dia))
             t["resgate_pendente"] = False
             t.pop("resgate_pendente_em", None)
             self._tocar(t)
@@ -1305,11 +1329,11 @@ class Dados:
         """Recompensas que aparecem na lista (as únicas já resgatadas ficam em 'Resgatadas'),
         na ordem personalizada."""
         ativas = [r for r in self.d["recompensas"] if not r["finalizada"]]
-        return sorted(ativas, key=lambda r: (r["posicao"], r["criada_em"], r["id"]))
+        return sorted(ativas, key=lambda r: (r["posicao"], instante(r["criada_em"]), r["id"]))
 
     def recompensas_resgatadas(self):
         recs = [r for r in self.d["recompensas"] if r["finalizada"]]
-        return sorted(recs, key=lambda r: r.get("ultimo_resgate") or "", reverse=True)
+        return sorted(recs, key=lambda r: instante(r.get("ultimo_resgate") or ""), reverse=True)
 
     def recompensas_ordenadas(self):
         """Recompensas ativas na ordem escolhida em 'Ordenar por'."""
@@ -1323,9 +1347,9 @@ class Dados:
         elif modo == "preco_desc":
             recs.sort(key=lambda r: r["custo"], reverse=True)
         elif modo == "data_desc":
-            recs.sort(key=lambda r: r.get("criada_em", ""), reverse=True)
+            recs.sort(key=lambda r: instante(r.get("criada_em", "")), reverse=True)
         elif modo == "data_asc":
-            recs.sort(key=lambda r: r.get("criada_em", ""))
+            recs.sort(key=lambda r: instante(r.get("criada_em", "")))
         elif modo == "progresso":
             recs.sort(key=lambda r: (-min(1.0, max(0, pontos) / r["custo"]), r["custo"]))
         return recs

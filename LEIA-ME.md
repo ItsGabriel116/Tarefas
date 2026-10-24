@@ -4,6 +4,11 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.0
+
+- **Horários com fuso.** As ações passam a ser gravadas com o fuso do aparelho e, para decidir quem alterou por último e a ordem dos eventos, o app compara o momento real (UTC) e não o texto. Corrige a edição mais antiga ganhando da mais nova entre aparelhos em fusos diferentes. O dia local de cada ação não muda (estatísticas e sequência iguais); dados antigos continuam valendo, sem conversão. Histórico e data de resgate aparecem no relógio deste aparelho. Acompanha o PC 1.0.9.
+- **Testes:** `test_tempo.py` (12), junto com `test_resgate.py` e `test_celular.py`.
+
 ## 0.8.9
 
 - **Resgate automático no dia certo.** A pendência de um dia anterior era resgatada com o período e a hora de *hoje*: numa recorrente, isso marcava como feita a tarefa de hoje e jogava os pontos nas estatísticas de hoje. Agora o resgate vale para o dia em que a tarefa foi marcada. O "aguardando resgate" também deixou de passar para o outro aparelho na sincronização (o PC 1.0.8 passa a ter o mesmo fluxo).
