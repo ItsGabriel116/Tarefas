@@ -1,0 +1,571 @@
+"""Lista de tarefas - regras puras (sem interface e sem arquivos de dados).
+
+ARQUIVO COMPARTILHADO entre o programa do PC e o app do celular: as duas pastas precisam ter a MESMA cópia
+(o teste test_nucleo.py confere pelo NUCLEO.sha256; depois de mudar, rode atualizar_nucleo.py e copie
+os arquivos listados nele para o outro projeto).
+
+Modelo pronto para sincronizar entre aparelhos:
+  * cada ação que mexe em pontos vira um EVENTO com id único (a lista 'eventos');
+  * o saldo, as marcas de 'concluída', a sequência e as estatísticas são CALCULADOS a partir dos eventos
+    (função `reconstruir`), então juntar os eventos de dois aparelhos nunca perde nem duplica pontos;
+  * tarefas e recompensas guardam a hora da última alteração (vence a mais recente) e as remoções ficam
+    registradas em 'removidos' para não ressuscitarem na sincronização.
+"""
+import calendar
+import copy
+import functools
+import json
+import logging
+import time
+import os
+import re
+import shutil
+import sys
+import unicodedata
+import uuid
+from datetime import date, datetime, timedelta, timezone
+
+try:
+    from PIL import Image, ImageOps
+except ImportError:  # no celular a biblioteca de imagens pode não existir: as imagens são só copiadas
+    Image = ImageOps = None
+
+TIPOS = {"diaria": "Recorrente", "semanal": "Semanal", "outra": "Outra"}
+DIFICULDADES = {"facil": "Fácil", "media": "Média", "dificil": "Difícil"}
+DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
+DIAS_CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+ABAS = ["Tarefas", "Recompensas", "Estatísticas", "Histórico", "Configurações"]
+MODOS = {"dark": "Escuro", "light": "Claro", "system": "Sistema"}
+CORES = {
+    "Azul": "#1f6aa5",
+    "Verde": "#2e8b57",
+    "Roxo": "#7b4fbf",
+    "Laranja": "#d9822b",
+    "Rosa": "#d6568f",
+    "Vermelho": "#c0392b",
+}
+ORDENACOES = {
+    "personalizada": "Posições personalizadas",
+    "nome": "Nome",
+    "preco_asc": "Preço (menor primeiro)",
+    "preco_desc": "Preço (maior primeiro)",
+    "data_desc": "Data de adição (recentes primeiro)",
+    "data_asc": "Data de adição (antigas primeiro)",
+    "progresso": "Mais próximas de resgatar",
+}
+
+PASTA_IMAGENS = "imagens"
+FOTO_PROPORCAO = 3 / 4  # largura / altura da foto de uma recompensa (formato de pôster)
+FOTO_MAX = (600, 800)  # tamanho máximo da foto já recortada
+LADO_ORIGINAL = 1280  # a foto original (para reajustar o recorte depois) é guardada com até este tamanho
+
+
+def caixa_maxima(larg, alt):
+    """Maior caixa 3:4 centralizada dentro de uma imagem larg x alt, em frações (esq, topo, dir, base)."""
+    w = min(larg, alt * FOTO_PROPORCAO)
+    h = w / FOTO_PROPORCAO
+    esq, topo = (larg - w) / 2, (alt - h) / 2
+    return (esq / larg, topo / alt, (esq + w) / larg, (topo + h) / alt)
+
+
+def caixa_valida(caixa):
+    try:
+        e, t, d, b = (float(x) for x in caixa)
+    except (TypeError, ValueError):
+        return False
+    return 0 <= e < d <= 1.0001 and 0 <= t < b <= 1.0001 and (d - e) > 0.02 and (b - t) > 0.02
+TAXA_PADRAO = 0.10  # R$ por ponto
+VERSAO_DADOS = 2
+MUITO_ANTIGO = "2000-01-01T00:00:00.000"  # marca de itens criados antes do modelo de sincronização
+# Configurações que sincronizam entre aparelhos (o resto - tema, abas, visão - é de cada aparelho)
+CONFIG_SINC = ("pontos", "inicio_semana", "sequencia", "taxa_ponto", "meta_recompensa")
+# preferências de cada aparelho: não sincronizam (e uma cópia restaurada não as sobrescreve)
+CONFIG_LOCAL = ("tema", "ordem_abas", "abas_ocultas", "ordenacao_recompensas", "visao_recompensas")
+
+PADRAO = {
+    "pontos": 0,
+    "config": {
+        "pontos": {
+            "diaria": {"facil": 5, "media": 10, "dificil": 20},
+            "semanal": {"facil": 25, "media": 50, "dificil": 100},
+            "outra": {"facil": 10, "media": 20, "dificil": 40},
+        },
+        "inicio_semana": 0,  # 0 = segunda
+        "ordem_abas": list(ABAS),
+        "abas_ocultas": [],
+        "ordenacao_recompensas": "personalizada",
+        "visao_recompensas": "lista",
+        "sequencia": {"ativa": True, "bonus_por_dia": 5, "teto_dias": 7},
+        "taxa_ponto": TAXA_PADRAO,
+        "meta_recompensa": None,
+        "tema": {"modo": "dark", "cor": CORES["Azul"], "banner": None},
+    },
+    "config_mod": {},
+    "tarefas": [],
+    "recompensas": [],
+    "removidos": {"tarefas": {}, "recompensas": {}},
+    "eventos": [],
+    "historico": [],  # histórico antigo (anterior ao modelo de eventos), só para exibição
+    "dispositivo_id": None,
+    "ultimo_reset": {"dia": None, "semana": None},
+    "sequencia": {"atual": 0, "ultimo_dia": None, "melhor": 0, "bonus_hoje": None},
+    "sequencia_base_melhor": 0,
+    "estatisticas": {
+        "iniciada": False,
+        "total_ganho": 0,
+        "total_gasto": 0,
+        "tarefas": 0,
+        "resgates": 0,
+        "dias": {},
+    },
+    "estatisticas_base": {"total_ganho": 0, "total_gasto": 0, "tarefas": 0, "resgates": 0, "dias": {}},
+}
+
+
+# ---------- funções utilitárias ----------
+def agora():
+    """Hora atual com o fuso do aparelho (ex.: 2026-10-24T01:24:00.123-03:00). Os 10 primeiros caracteres
+    continuam sendo o dia local de quem fez a ação; para COMPARAR momentos (quem alterou por último, ordem dos
+    eventos) use `instante`, que vale entre aparelhos com relógios em fusos diferentes."""
+    return datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
+def fim_do_dia(dia):
+    """Último instante de um dia (date), no fuso do aparelho, no mesmo formato de `agora`."""
+    return datetime(dia.year, dia.month, dia.day, 23, 59, 59).astimezone().isoformat(timespec="milliseconds")
+
+
+@functools.lru_cache(maxsize=65536)
+def instante(texto):
+    """Chave para comparar momentos: o texto convertido para UTC (compara como texto). Aceita as horas novas (com
+    fuso) e as antigas (sem fuso, lidas como hora local deste aparelho). Texto que não seja uma data é devolvido
+    como veio. Em cache: a lista de eventos é reordenada a cada reconstrução."""
+    if not texto or not isinstance(texto, str):
+        return texto or ""
+    try:
+        momento = datetime.fromisoformat(texto)
+    except ValueError:
+        return texto
+    if momento.tzinfo is None:
+        momento = momento.astimezone()
+    return momento.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")
+
+
+@functools.lru_cache(maxsize=4096)
+def chave_nome(texto):
+    """Chave de ordenação alfabética: ignora acentos e maiúsculas e põe números em ordem natural
+    ("Tarefa 2" vem antes de "Tarefa 10"). Em cache: os mesmos nomes são ordenados a cada redesenho da lista.
+    O resultado só deve ser usado para comparar (não alterar a lista devolvida)."""
+    base = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower().strip()
+    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", base)]
+
+
+def parse_reais(texto):
+    """Lê '200', '200,50', 'R$ 1.200,50' ou '200.5'. Retorna float > 0 ou None."""
+    s = re.sub(r"[Rr]\$|\s", "", texto or "")
+    if not s:
+        return None
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", s):
+        s = s.replace(".", "")
+    try:
+        valor = float(s)
+    except ValueError:
+        return None
+    return valor if valor > 0 else None
+
+
+def fmt_num(valor):
+    return f"{valor:.2f}".replace(".", ",")
+
+
+def fmt_reais(valor):
+    return "R$ " + f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def custo_por_preco(preco, taxa):
+    """Pontos necessários para um preço em reais (arredonda, mínimo 1)."""
+    return max(1, int(preco / taxa + 0.5))
+
+
+def resumo_dias(dias):
+    dias = sorted(set(dias or []))
+    if not dias or len(dias) == 7:
+        return "Todos os dias"
+    return ", ".join(DIAS_CURTOS[i] for i in dias)
+
+
+UNIDADES = ("dias", "semanas", "meses")
+_UNIDADE_SING = {"dias": "dia", "semanas": "semana", "meses": "mês"}
+
+
+def parse_data_br(texto):
+    """Lê 'dd/mm/aaaa' (ou 'dd/mm', no ano atual). Retorna date ou None."""
+    texto = (texto or "").strip().replace("-", "/").replace(".", "/")
+    for formato in ("%d/%m/%Y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(texto, formato).date()
+        except ValueError:
+            pass
+    try:
+        parcial = datetime.strptime(texto, "%d/%m")
+        return date(date.today().year, parcial.month, parcial.day)
+    except ValueError:
+        return None
+
+
+def fmt_data_br(dia):
+    return dia.strftime("%d/%m/%Y")
+
+
+def adicionar_meses(dia, n):
+    """Soma n meses mantendo o dia do mês (ou o último dia, se o mês for mais curto: 31/01 + 1 mês = 28/02)."""
+    indice = dia.year * 12 + (dia.month - 1) + n
+    ano, mes = divmod(indice, 12)
+    ultimo = calendar.monthrange(ano, mes + 1)[1]
+    return date(ano, mes + 1, min(dia.day, ultimo))
+
+
+def intervalo_valido(iv, hoje=None):
+    """Normaliza um intervalo {"cada": N, "unidade": dias|semanas|meses, "inicio": 'AAAA-MM-DD'} ou devolve None."""
+    if not isinstance(iv, dict):
+        return None
+    try:
+        cada = int(iv.get("cada"))
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= cada <= 999 or iv.get("unidade") not in UNIDADES:
+        return None
+    try:
+        inicio = date.fromisoformat(str(iv.get("inicio")))
+    except ValueError:
+        inicio = hoje or date.today()
+    return {"cada": cada, "unidade": iv["unidade"], "inicio": inicio.isoformat()}
+
+
+_POR = {"dia": "por dia", "semana": "por semana", "mes": "por mês"}
+_NO_PERIODO = {"dia": "no dia", "semana": "na semana", "mes": "no mês"}
+PERIODOS_LIMITE = tuple(_POR)
+
+
+def limite_valido(lim):
+    """Normaliza um limite {"vezes": N, "por": dia|semana|mes} (tarefa que pode ser feita até N vezes por período,
+    em qualquer dia, inclusive mais de uma vez no mesmo dia) ou devolve None."""
+    if not isinstance(lim, dict):
+        return None
+    try:
+        vezes = int(lim.get("vezes"))
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= vezes <= 99 or lim.get("por") not in PERIODOS_LIMITE:
+        return None
+    return {"vezes": vezes, "por": lim["por"]}
+
+
+def resumo_limite(lim):
+    return f"Até {lim['vezes']}x {_POR[lim['por']]}"
+
+
+def conta_na_sequencia(t):
+    """Só as recorrentes de dias da semana (ou todos os dias) entram na sequência diária."""
+    return t["tipo"] == "diaria" and not t.get("intervalo") and not limite_valido(t.get("limite"))
+
+
+def texto_progresso(t, hoje=None):
+    """'2 de 5 na semana · 1 hoje' para tarefas com limite; None para as demais."""
+    lim = limite_valido(t.get("limite")) if t.get("tipo") == "diaria" else None
+    if not lim:
+        return None
+    n, h = t.get("contagem", 0), t.get("feitas_hoje", 0)
+    texto = f"{n} de {lim['vezes']} {_NO_PERIODO[lim['por']]}"
+    if h and lim["por"] != "dia":
+        texto += f" · {h} hoje"
+    if n >= lim["vezes"]:
+        texto = "Limite atingido: " + texto
+    return texto
+
+
+def somar_intervalo(dia, iv):
+    if iv["unidade"] == "meses":
+        return adicionar_meses(dia, iv["cada"])
+    return dia + timedelta(days=iv["cada"] * (7 if iv["unidade"] == "semanas" else 1))
+
+
+def resumo_intervalo(iv):
+    n, unidade = iv["cada"], iv["unidade"]
+    if n == 1:
+        return "A cada " + _UNIDADE_SING[unidade]
+    return f"A cada {n} {unidade}"
+
+
+def resumo_recorrencia(t):
+    """Texto da repetição de uma recorrente: 'A cada 3 meses' ou os dias da semana."""
+    lim = limite_valido(t.get("limite")) if t.get("tipo") == "diaria" else None
+    if lim:
+        return resumo_limite(lim)
+    iv = intervalo_valido(t.get("intervalo")) if t.get("tipo") == "diaria" else None
+    return resumo_intervalo(iv) if iv else resumo_dias(t.get("dias"))
+
+
+def data_proxima(t):
+    """Para tarefas por intervalo: a data em que ela vence (ou venceu). É a 'primeira vez' escolhida, e depois
+    a última conclusão + o intervalo (se atrasar, conta a partir de quando foi feita de fato). None se não for por intervalo."""
+    iv = intervalo_valido(t.get("intervalo")) if t.get("tipo") == "diaria" else None
+    if not iv:
+        return None
+    ultima = t.get("ultima_conclusao")
+    if ultima:
+        try:
+            return somar_intervalo(date.fromisoformat(ultima), iv)
+        except ValueError:
+            pass
+    return date.fromisoformat(iv["inicio"])
+
+
+def texto_proxima(t, hoje=None):
+    """('Vence hoje' | 'Atrasada há 2 dias' | 'Próxima: 21/10 (em 3 dias)', atrasada?). None se não for por intervalo."""
+    prox = data_proxima(t)
+    if prox is None:
+        return None
+    hoje = hoje or date.today()
+    falta = (prox - hoje).days
+    if t.get("concluida") and falta > 0:
+        return f"Próxima: {prox:%d/%m/%Y}", False
+    if falta == 0:
+        return "Vence hoje", False
+    if falta < 0:
+        return f"Atrasada há {-falta} dia{'s' if falta != -1 else ''}", True
+    return f"Próxima: {prox:%d/%m/%Y} (em {falta} dia{'s' if falta != 1 else ''})", False
+
+
+def pasta_app():
+    """Pasta de dados do .exe ou do script; o teste pode apontar para a pasta oficial do .exe."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    # testar.bat define este caminho para que o teste por Python use os mesmos dados do .exe em dist.
+    # Sem a variável, o comportamento de desenvolvimento permanece igual: dados ao lado deste módulo.
+    configurada = os.environ.get("LISTA_TAREFAS_DATA_DIR")
+    if configurada:
+        return os.path.abspath(os.path.expanduser(configurada))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _mesclar(padrao, atual):
+    """Completa 'atual' com chaves que existem no padrão (útil quando o app ganhar campos novos)."""
+    for chave, valor in padrao.items():
+        if chave not in atual:
+            atual[chave] = copy.deepcopy(valor)
+        elif isinstance(valor, dict) and isinstance(atual[chave], dict):
+            _mesclar(valor, atual[chave])
+    return atual
+
+
+def inicio_da_semana(d, dia):
+    return dia - timedelta(days=(dia.weekday() - d["config"]["inicio_semana"]) % 7)
+
+
+def periodo_da_tarefa(d, t, hoje=None):
+    """Chave do período atual da tarefa: o dia (recorrente), o início da semana (semanal) ou 'unico'.
+    O prefixo evita confundir os tipos (a segunda-feira de uma recorrente != a semana de uma semanal)."""
+    hoje = hoje or date.today()
+    if t["tipo"] == "diaria":
+        lim = limite_valido(t.get("limite"))
+        if lim:  # tarefa com limite: o período é o dia, a semana ou o mês, conforme escolhido
+            if lim["por"] == "dia":
+                return "l:d:" + hoje.isoformat()
+            if lim["por"] == "semana":
+                return "l:s:" + inicio_da_semana(d, hoje).isoformat()
+            return f"l:m:{hoje:%Y-%m}"
+        return "d:" + hoje.isoformat()
+    if t["tipo"] == "semanal":
+        return "s:" + inicio_da_semana(d, hoje).isoformat()
+    return "unico"
+
+
+# ---------- cálculo do estado a partir dos eventos ----------
+def _analisar(d, ordenados=False):
+    """Separa os eventos em: efetivos (valem), cancelados (desfeitos) e duplicados (mesma coisa feita em dois
+    aparelhos: só o primeiro vale). Resultado depende só do conjunto de eventos, nunca da ordem de chegada."""
+    # ordenados=True: quem chama já deixou d["eventos"] em ordem (ts, id); evita ordenar de novo.
+    eventos = d["eventos"] if ordenados else sorted(d["eventos"], key=lambda e: (instante(e["ts"]), e["id"]))
+    cancelados = {e["ref"] for e in eventos if e["tipo"] == "desfazer"}
+    vistos, efetivos, duplicados = set(), [], set()
+    limites = {}
+    for t in d["tarefas"]:
+        lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
+        if lim:
+            limites[t["id"]] = lim["vezes"]
+    feitas = {}  # (tarefa, período) -> quantas conclusões com limite já valeram
+    adicionar = efetivos.append
+    for e in eventos:
+        tipo = e["tipo"]
+        if tipo == "desfazer" or e["id"] in cancelados:
+            continue
+        chave = None
+        if tipo == "concluir":
+            if e.get("multi"):
+                # tarefa com limite: cada conclusão vale, até o limite do período (as que passarem não contam)
+                limite = limites.get(e["tarefa"], e.get("limite"))
+                k = (e["tarefa"], e["periodo"])
+                if limite and feitas.get(k, 0) >= limite:
+                    duplicados.add(e["id"])
+                    continue
+                feitas[k] = feitas.get(k, 0) + 1
+            else:
+                chave = ("c", e["tarefa"], e["periodo"])
+        elif tipo == "bonus":
+            chave = ("b", e["dia"])
+        elif tipo == "resgate":
+            if e.get("unica"):  # recompensa única: só um resgate vale
+                chave = ("r", e["recompensa"])
+        elif tipo == "quebra":
+            chave = ("q", e["dia"])
+        if chave is not None:
+            if chave in vistos:
+                duplicados.add(e["id"])
+                continue
+            vistos.add(chave)
+        adicionar(e)
+    return efetivos, duplicados, cancelados
+
+
+# Análise da última reconstrução, para o histórico não repetir o mesmo cálculo: id(d) -> (selo, duplicados).
+_ULTIMA_ANALISE = {}
+
+
+def _selo_eventos(d):
+    ev = d["eventos"]
+    return (len(ev), ev[-1]["id"] if ev else None)
+
+
+def duplicados_atuais(d):
+    """Ids de eventos duplicados/ignorados. Reaproveita o que `reconstruir` acabou de calcular, se os eventos
+    não mudaram desde então; senão analisa de novo."""
+    guardado = _ULTIMA_ANALISE.get(id(d))
+    if guardado and guardado[0] == _selo_eventos(d) and guardado[2] is d:
+        return guardado[1]
+    return _analisar(d)[1]
+
+
+def reconstruir(d):
+    """Recalcula tudo o que é derivado dos eventos e registra execuções lentas.
+    Uma única passada pelos eventos efetivos (a lista já é ordenada uma só vez aqui)."""
+    inicio = time.perf_counter()
+    hoje = date.today()
+    hoje_iso = hoje.isoformat()
+    cfg = d["config"]
+    d["eventos"].sort(key=lambda e: (instante(e["ts"]), e["id"]))
+    efetivos, duplicados, _ = _analisar(d, ordenados=True)
+    _ULTIMA_ANALISE.clear()  # guarda só a análise do conjunto de dados atual
+    _ULTIMA_ANALISE[id(d)] = (_selo_eventos(d), duplicados, d)
+
+    base = d["estatisticas_base"]
+    est = d["estatisticas"]
+    est["iniciada"] = True
+    total_ganho, total_gasto = base["total_ganho"], base["total_gasto"]
+    n_tarefas, n_resgates = base["tarefas"], base["resgates"]
+    dias = {k: dict(v) for k, v in base["dias"].items()}
+
+    pontos = 0
+    por_tarefa = {}
+    multi = {}
+    ultima_conclusao = {}  # dia da última conclusão de cada tarefa (base das tarefas por intervalo)
+    resgates = {}
+    bonus = []
+    ultima_quebra = ""
+    for e in efetivos:
+        tipo = e["tipo"]
+        pontos += e["pontos"]
+        if tipo == "concluir":
+            chave = (e["tarefa"], e["periodo"])
+            dia = e["ts"][:10]
+            if e.get("multi"):
+                multi.setdefault(chave, []).append(e)
+            else:
+                por_tarefa[chave] = e
+            ultima_conclusao[e["tarefa"]] = dia  # eventos em ordem de data: o último é o mais recente
+            total_ganho += e["pontos"]
+            n_tarefas += 1
+            b = dias.get(dia)
+            if b is None:
+                b = dias[dia] = {"ganhos": 0, "tarefas": 0}
+            b["ganhos"] += e["pontos"]
+            b["tarefas"] += 1
+        elif tipo == "bonus":
+            bonus.append(e)
+            total_ganho += e["pontos"]
+            b = dias.get(e["dia"])
+            if b is None:
+                b = dias[e["dia"]] = {"ganhos": 0, "tarefas": 0}
+            b["ganhos"] += e["pontos"]
+        elif tipo == "resgate":
+            resgates.setdefault(e["recompensa"], []).append(e)
+            total_gasto += e["custo_pago"]
+            n_resgates += 1
+        elif tipo == "quebra":
+            if e["dia"] > ultima_quebra:
+                ultima_quebra = e["dia"]
+    d["pontos"] = pontos
+
+    for t in d["tarefas"]:
+        periodo = periodo_da_tarefa(d, t, hoje)
+        lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
+        if lim:  # várias conclusões no período: 'concluída' = limite atingido; o evento é o último (o que o ↶ desfaz)
+            evs = multi.get((t["id"], periodo), [])
+            ev = evs[-1] if evs else None
+            t["contagem"] = len(evs)
+            t["feitas_hoje"] = sum(1 for x in evs if x["ts"][:10] == hoje_iso)
+            t["concluida"] = len(evs) >= lim["vezes"]
+        else:
+            ev = por_tarefa.get((t["id"], periodo))
+            t["contagem"], t["feitas_hoje"] = 0, 0
+            t["concluida"] = ev is not None
+        t["ultima_conclusao"] = ultima_conclusao.get(t["id"])
+        t["evento_conclusao"] = ev["id"] if ev else None
+        t["concluida_em"] = ev["ts"][:10] if ev else None
+        t["pontos_ganhos"] = ev["pontos"] if ev else 0
+        if not t["concluida"]:
+            t["arquivada"] = False
+
+    for r in d["recompensas"]:
+        lista = resgates.get(r["id"], [])
+        r["resgates"] = len(lista)
+        r["ultimo_resgate"] = lista[-1]["ts"] if lista else None
+        r["custo_pago"] = lista[-1]["custo_pago"] if lista else 0
+        r["evento_resgate"] = lista[-1]["id"] if lista else None
+        r["finalizada"] = any(e.get("unica") for e in lista)  # única no momento do resgate
+        if r.get("preco_reais"):
+            r["custo"] = custo_por_preco(r["preco_reais"], cfg["taxa_ponto"])
+    if cfg["meta_recompensa"] not in [r["id"] for r in d["recompensas"] if not r["finalizada"]]:
+        cfg["meta_recompensa"] = None
+
+    s = d["sequencia"]
+    base_melhor = d.get("sequencia_base_melhor", 0)
+    if bonus:
+        ultimo = max(bonus, key=lambda e: (e["dia"], instante(e["ts"])))
+        s["ultimo_dia"], s["atual"] = ultimo["dia"], ultimo["dias"]
+        if ultima_quebra > ultimo["dia"]:  # um dia passou sem fechar as recorrentes depois do último bônus
+            s["atual"] = 0
+        s["melhor"] = max(base_melhor, max(e["dias"] for e in bonus))
+    else:
+        s["ultimo_dia"], s["atual"], s["melhor"] = None, 0, base_melhor
+    b_hoje = next((e for e in bonus if e["dia"] == hoje_iso), None)
+    s["bonus_hoje"] = {"dia": b_hoje["dia"], "pontos": b_hoje["pontos"], "evento": b_hoje["id"]} if b_hoje else None
+
+    est["total_ganho"] = max(0, total_ganho)
+    est["total_gasto"] = max(0, total_gasto)
+    est["tarefas"] = max(0, n_tarefas)
+    est["resgates"] = max(0, n_resgates)
+    for b in dias.values():
+        if b["ganhos"] < 0:
+            b["ganhos"] = 0
+        if b["tarefas"] < 0:
+            b["tarefas"] = 0
+    est["dias"] = dias
+    duracao = time.perf_counter() - inicio
+    if duracao >= 0.15:
+        logging.info(
+            "Desempenho: reconstruir dados (%d eventos, %d tarefas, %d recompensas) levou %.0f ms",
+            len(d["eventos"]), len(d["tarefas"]), len(d["recompensas"]), duracao * 1000,
+        )

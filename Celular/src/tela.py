@@ -12,6 +12,7 @@ from datetime import date, datetime
 
 import flet as ft
 
+import backups
 import pacote
 import wifi_cliente
 from dados import (
@@ -20,7 +21,7 @@ from dados import (
     parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.9.0"
+VERSAO_APP = "0.9.1"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
@@ -153,6 +154,10 @@ class Tela:
         while True:
             # Mantém a virada do dia ativa mesmo sem interação na interface.
             self.dados.verificar_resets()
+            try:
+                self.dados.backup_diario()  # uma cópia completa por dia; depois da primeira, só confere o dia
+            except Exception:
+                logging.exception("Falha ao guardar a cópia diária dos dados")
             alterou = self.dados.alteracoes != self._alt_sinc
             espera = min(300, wifi_cliente.INTERVALO * (2 ** min(falhas, 4))) if falhas else wifi_cliente.INTERVALO
             if self._pedir_sync or (alterou and not falhas) or laco.time() - ultimo >= espera:
@@ -1317,7 +1322,60 @@ class Tela:
             txt("Se necessário, também é possível exportar ou juntar uma cópia dos dados. Os registros dos dois lados se somam.", 12, cor=cinza),
             ft.FilledButton("Exportar cópia dos dados", icon=ft.Icons.UPLOAD_FILE, on_click=exportar, key="exportar"),
             ft.OutlinedButton("Importar e juntar dados de outro aparelho", icon=ft.Icons.DOWNLOAD, on_click=importar, key="importar"),
-            saida])], expand=True, spacing=0)
+            saida,
+            ft.Divider(),
+            txt("Cópias de segurança", 13, negrito=True),
+            txt("O app guarda sozinho uma cópia completa por dia (as 5 mais recentes) e outra antes de aplicar uma sincronização. "
+                "Ao restaurar, os dados atuais são guardados antes, então dá para voltar atrás. A aparência deste aparelho não muda.",
+                12, cor=cinza),
+            ft.OutlinedButton("Fazer uma cópia agora", icon=ft.Icons.BACKUP, on_click=self.fazer_copia_agora, key="copia_agora"),
+            *self._linhas_copias(cinza)])], expand=True, spacing=0)
+
+    def _linhas_copias(self, cinza):
+        """Uma linha por cópia de segurança (as mais recentes), com o botão de restaurar."""
+        copias = self.dados.listar_backups()
+        if not copias:
+            return [txt("Nenhuma cópia encontrada ainda.", 12, cor=cinza)]
+        linhas = []
+        for item in copias[:8]:
+            linhas.append(ft.Row([
+                ft.Column([txt(f"{item['quando']:%d/%m/%Y %H:%M}", 13),
+                           txt(f"{item['tipo']} · {backups.tamanho_legivel(item['tamanho'])}", 11, cor=cinza)],
+                          spacing=0, expand=True),
+                ft.OutlinedButton("Restaurar", on_click=lambda e, c=item["caminho"], r=item["tipo"], q=item["quando"]: self.restaurar_copia(c, r, q)),
+            ], vertical_alignment=ft.CrossAxisAlignment.CENTER))
+        if len(copias) > 8:
+            linhas.append(txt(f"(mostrando as 8 mais recentes de {len(copias)})", 11, cor=cinza))
+        return linhas
+
+    def fazer_copia_agora(self, e=None):
+        try:
+            self.dados.backup_manual()
+        except OSError as erro:
+            self.aviso(f"Não consegui salvar a cópia: {erro}")
+            return
+        self.aviso("Cópia guardada.")
+        self.render()
+
+    def restaurar_copia(self, caminho, rotulo, quando):
+        """Pede confirmação e troca os dados pelos da cópia (os atuais ficam guardados antes)."""
+        def executar():
+            ok, msg = self.dados.restaurar_backup(caminho)
+            self.aviso(msg)
+            if ok:
+                self.cache_imagens.clear()
+
+        self.dialogo(
+            "Restaurar esta cópia?",
+            ft.Column([
+                txt(f"Cópia de {quando:%d/%m/%Y %H:%M} ({rotulo}).", 13),
+                txt("Os dados atuais (tarefas, recompensas e pontos) serão trocados pelos da cópia. Uma cópia dos dados atuais "
+                    "é guardada antes, então dá para voltar atrás.", 12),
+                txt("Atenção: se o PC tem dados mais novos, a próxima sincronização traz de volta o que a cópia não tem. "
+                    "Para voltar mesmo no tempo, restaure também no PC.", 12, cor=ft.Colors.ORANGE_400),
+            ], tight=True, spacing=8),
+            executar, texto_ok="Restaurar",
+        )
 
     def mesclar_bytes(self, conteudo):
         """Junta o pacote (.zip ou .json) com os dados deste aparelho; devolve uma frase de resumo."""
