@@ -20,7 +20,7 @@ from dados import (
     parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.8.9"
+VERSAO_APP = "0.9.0"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
@@ -961,7 +961,7 @@ class Tela:
     def linha_resgatada(self, r):
         from datetime import datetime
         try:
-            quando = datetime.fromisoformat(r["ultimo_resgate"]).strftime("%d/%m/%Y")
+            quando = datetime.fromisoformat(r["ultimo_resgate"]).astimezone().strftime("%d/%m/%Y")
         except (TypeError, ValueError):
             quando = ""
         cinza = ft.Colors.ON_SURFACE_VARIANT
@@ -1154,7 +1154,7 @@ class Tela:
             linhas.append(ft.Container(txt("Sem histórico ainda.", 13, cor=ft.Colors.ON_SURFACE_VARIANT), padding=16))
         for h in itens:
             try:
-                quando = datetime.fromisoformat(h["data"]).strftime("%d/%m %H:%M")
+                quando = datetime.fromisoformat(h["data"]).astimezone().strftime("%d/%m %H:%M")
             except ValueError:
                 quando = h["data"][:16]
             cor = ft.Colors.GREEN_400 if h["pontos"] > 0 else ft.Colors.RED_300

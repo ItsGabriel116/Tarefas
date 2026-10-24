@@ -14,7 +14,7 @@ Regras:
 import copy
 import uuid
 
-from dados import ABAS, CONFIG_SINC, PADRAO, VERSAO_DADOS, reconstruir
+from dados import ABAS, CONFIG_SINC, PADRAO, VERSAO_DADOS, instante, reconstruir
 
 CAMPOS = {
     "tarefas": ("nome", "tipo", "dificuldade", "dias", "intervalo", "limite", "criada_em"),
@@ -37,7 +37,7 @@ def copiar_dados(d):
 
 
 def _carimbo(item):
-    return (item.get("modificado_em", ""), item.get("modificado_por", ""))
+    return (instante(item.get("modificado_em", "")), item.get("modificado_por", ""))
 
 
 def _conferir(d):
@@ -57,7 +57,7 @@ def mesclar(local, remoto, retornar_alteracao=False):
 
     for lista in ("tarefas", "recompensas"):
         for id_, ts in outro["removidos"][lista].items():
-            r["removidos"][lista][id_] = max(ts, r["removidos"][lista].get(id_, ""))
+            r["removidos"][lista][id_] = max(ts, r["removidos"][lista].get(id_, ""), key=instante)
 
         por_id = {x["id"]: x for x in r[lista]}
         for x in outro[lista]:
@@ -82,7 +82,7 @@ def mesclar(local, remoto, retornar_alteracao=False):
         mantidos = []
         for x in r[lista]:
             ts = tombas.get(x["id"])
-            if ts is not None and ts >= x["modificado_em"]:
+            if ts is not None and instante(ts) >= instante(x["modificado_em"]):
                 continue  # removido depois da última alteração
             if ts is not None:
                 del tombas[x["id"]]  # alterado depois de removido: volta
@@ -90,7 +90,7 @@ def mesclar(local, remoto, retornar_alteracao=False):
         r[lista] = mantidos
 
     for chave in CONFIG_SINC:
-        if outro["config_mod"].get(chave, "") > r["config_mod"].get(chave, ""):
+        if instante(outro["config_mod"].get(chave, "")) > instante(r["config_mod"].get(chave, "")):
             r["config"][chave] = outro["config"][chave]
             r["config_mod"][chave] = outro["config_mod"][chave]
 
