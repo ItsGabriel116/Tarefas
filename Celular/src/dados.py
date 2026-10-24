@@ -9,11 +9,14 @@ Modelo pronto para sincronizar entre aparelhos:
 """
 import calendar
 import copy
+import functools
 import json
+import logging
 import os
 import re
 import shutil
 import sys
+import time
 import unicodedata
 import uuid
 from datetime import date, datetime, timedelta
@@ -118,9 +121,10 @@ def agora():
     return datetime.now().isoformat(timespec="milliseconds")
 
 
+@functools.lru_cache(maxsize=4096)
 def chave_nome(texto):
     """Chave de ordenação alfabética: ignora acentos e maiúsculas e põe números em ordem natural
-    ("Tarefa 2" vem antes de "Tarefa 10")."""
+    ("Tarefa 2" vem antes de "Tarefa 10"). Em cache; o resultado só deve ser usado para comparar."""
     base = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower().strip()
     return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", base)]
 
@@ -344,10 +348,11 @@ def periodo_da_tarefa(d, t, hoje=None):
 
 
 # ---------- cálculo do estado a partir dos eventos ----------
-def _analisar(d):
+def _analisar(d, ordenados=False):
     """Separa os eventos em: efetivos (valem), cancelados (desfeitos) e duplicados (mesma coisa feita em dois
     aparelhos: só o primeiro vale). Resultado depende só do conjunto de eventos, nunca da ordem de chegada."""
-    eventos = sorted(d["eventos"], key=lambda e: (e["ts"], e["id"]))
+    # ordenados=True: quem chama já deixou d["eventos"] em ordem (ts, id); evita ordenar de novo.
+    eventos = d["eventos"] if ordenados else sorted(d["eventos"], key=lambda e: (e["ts"], e["id"]))
     cancelados = {e["ref"] for e in eventos if e["tipo"] == "desfazer"}
     vistos, efetivos, duplicados = set(), [], set()
     limites = {}
@@ -356,54 +361,117 @@ def _analisar(d):
         if lim:
             limites[t["id"]] = lim["vezes"]
     feitas = {}  # (tarefa, período) -> quantas conclusões com limite já valeram
+    adicionar = efetivos.append
     for e in eventos:
-        if e["tipo"] == "desfazer" or e["id"] in cancelados:
+        tipo = e["tipo"]
+        if tipo == "desfazer" or e["id"] in cancelados:
             continue
         chave = None
-        if e["tipo"] == "concluir" and e.get("multi"):
-            # tarefa com limite: cada conclusão vale, até o limite do período (as que passarem não contam)
-            limite = limites.get(e["tarefa"], e.get("limite"))
-            k = (e["tarefa"], e["periodo"])
-            if limite and feitas.get(k, 0) >= limite:
-                duplicados.add(e["id"])
-                continue
-            feitas[k] = feitas.get(k, 0) + 1
-        elif e["tipo"] == "concluir":
-            chave = ("c", e["tarefa"], e["periodo"])
-        elif e["tipo"] == "bonus":
+        if tipo == "concluir":
+            if e.get("multi"):
+                # tarefa com limite: cada conclusão vale, até o limite do período (as que passarem não contam)
+                limite = limites.get(e["tarefa"], e.get("limite"))
+                k = (e["tarefa"], e["periodo"])
+                if limite and feitas.get(k, 0) >= limite:
+                    duplicados.add(e["id"])
+                    continue
+                feitas[k] = feitas.get(k, 0) + 1
+            else:
+                chave = ("c", e["tarefa"], e["periodo"])
+        elif tipo == "bonus":
             chave = ("b", e["dia"])
-        elif e["tipo"] == "resgate" and e.get("unica"):  # recompensa única: só um resgate vale
-            chave = ("r", e["recompensa"])
-        elif e["tipo"] == "quebra":
+        elif tipo == "resgate":
+            if e.get("unica"):  # recompensa única: só um resgate vale
+                chave = ("r", e["recompensa"])
+        elif tipo == "quebra":
             chave = ("q", e["dia"])
         if chave is not None:
             if chave in vistos:
                 duplicados.add(e["id"])
                 continue
             vistos.add(chave)
-        efetivos.append(e)
+        adicionar(e)
     return efetivos, duplicados, cancelados
 
 
+# Análise da última reconstrução, para o histórico não repetir o mesmo cálculo: id(d) -> (selo, duplicados).
+_ULTIMA_ANALISE = {}
+
+
+def _selo_eventos(d):
+    ev = d["eventos"]
+    return (len(ev), ev[-1]["id"] if ev else None)
+
+
+def duplicados_atuais(d):
+    """Ids de eventos duplicados/ignorados. Reaproveita o que `reconstruir` acabou de calcular, se os eventos
+    não mudaram desde então; senão analisa de novo."""
+    guardado = _ULTIMA_ANALISE.get(id(d))
+    if guardado and guardado[0] == _selo_eventos(d) and guardado[2] is d:
+        return guardado[1]
+    return _analisar(d)[1]
+
+
 def reconstruir(d):
-    """Recalcula tudo o que é derivado dos eventos: saldo, tarefas concluídas, recompensas resgatadas,
-    sequência e estatísticas. Pode ser chamada quantas vezes quiser (mesmo resultado)."""
+    """Recalcula tudo o que é derivado dos eventos e registra execuções lentas.
+    Uma única passada pelos eventos efetivos (a lista já é ordenada uma só vez aqui)."""
+    inicio = time.perf_counter()
     hoje = date.today()
+    hoje_iso = hoje.isoformat()
     cfg = d["config"]
     d["eventos"].sort(key=lambda e: (e["ts"], e["id"]))
-    efetivos, _, _ = _analisar(d)
+    efetivos, duplicados, _ = _analisar(d, ordenados=True)
+    _ULTIMA_ANALISE.clear()  # guarda só a análise do conjunto de dados atual
+    _ULTIMA_ANALISE[id(d)] = (_selo_eventos(d), duplicados, d)
 
-    d["pontos"] = sum(e["pontos"] for e in efetivos)
+    base = d["estatisticas_base"]
+    est = d["estatisticas"]
+    est["iniciada"] = True
+    total_ganho, total_gasto = base["total_ganho"], base["total_gasto"]
+    n_tarefas, n_resgates = base["tarefas"], base["resgates"]
+    dias = {k: dict(v) for k, v in base["dias"].items()}
 
-    por_tarefa = {(e["tarefa"], e["periodo"]): e for e in efetivos if e["tipo"] == "concluir" and not e.get("multi")}
+    pontos = 0
+    por_tarefa = {}
     multi = {}
-    for e in efetivos:
-        if e["tipo"] == "concluir" and e.get("multi"):
-            multi.setdefault((e["tarefa"], e["periodo"]), []).append(e)
     ultima_conclusao = {}  # dia da última conclusão de cada tarefa (base das tarefas por intervalo)
+    resgates = {}
+    bonus = []
+    ultima_quebra = ""
     for e in efetivos:
-        if e["tipo"] == "concluir":
-            ultima_conclusao[e["tarefa"]] = max(ultima_conclusao.get(e["tarefa"], ""), e["ts"][:10])
+        tipo = e["tipo"]
+        pontos += e["pontos"]
+        if tipo == "concluir":
+            chave = (e["tarefa"], e["periodo"])
+            dia = e["ts"][:10]
+            if e.get("multi"):
+                multi.setdefault(chave, []).append(e)
+            else:
+                por_tarefa[chave] = e
+            ultima_conclusao[e["tarefa"]] = dia  # eventos em ordem de data: o último é o mais recente
+            total_ganho += e["pontos"]
+            n_tarefas += 1
+            b = dias.get(dia)
+            if b is None:
+                b = dias[dia] = {"ganhos": 0, "tarefas": 0}
+            b["ganhos"] += e["pontos"]
+            b["tarefas"] += 1
+        elif tipo == "bonus":
+            bonus.append(e)
+            total_ganho += e["pontos"]
+            b = dias.get(e["dia"])
+            if b is None:
+                b = dias[e["dia"]] = {"ganhos": 0, "tarefas": 0}
+            b["ganhos"] += e["pontos"]
+        elif tipo == "resgate":
+            resgates.setdefault(e["recompensa"], []).append(e)
+            total_gasto += e["custo_pago"]
+            n_resgates += 1
+        elif tipo == "quebra":
+            if e["dia"] > ultima_quebra:
+                ultima_quebra = e["dia"]
+    d["pontos"] = pontos
+
     for t in d["tarefas"]:
         periodo = periodo_da_tarefa(d, t, hoje)
         lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
@@ -411,7 +479,7 @@ def reconstruir(d):
             evs = multi.get((t["id"], periodo), [])
             ev = evs[-1] if evs else None
             t["contagem"] = len(evs)
-            t["feitas_hoje"] = sum(1 for x in evs if x["ts"][:10] == hoje.isoformat())
+            t["feitas_hoje"] = sum(1 for x in evs if x["ts"][:10] == hoje_iso)
             t["concluida"] = len(evs) >= lim["vezes"]
         else:
             ev = por_tarefa.get((t["id"], periodo))
@@ -424,10 +492,6 @@ def reconstruir(d):
         if not t["concluida"]:
             t["arquivada"] = False
 
-    resgates = {}
-    for e in efetivos:
-        if e["tipo"] == "resgate":
-            resgates.setdefault(e["recompensa"], []).append(e)
     for r in d["recompensas"]:
         lista = resgates.get(r["id"], [])
         r["resgates"] = len(lista)
@@ -440,8 +504,6 @@ def reconstruir(d):
     if cfg["meta_recompensa"] not in [r["id"] for r in d["recompensas"] if not r["finalizada"]]:
         cfg["meta_recompensa"] = None
 
-    bonus = [e for e in efetivos if e["tipo"] == "bonus"]
-    ultima_quebra = max((e["dia"] for e in efetivos if e["tipo"] == "quebra"), default="")
     s = d["sequencia"]
     base_melhor = d.get("sequencia_base_melhor", 0)
     if bonus:
@@ -452,37 +514,25 @@ def reconstruir(d):
         s["melhor"] = max(base_melhor, max(e["dias"] for e in bonus))
     else:
         s["ultimo_dia"], s["atual"], s["melhor"] = None, 0, base_melhor
-    b_hoje = next((e for e in bonus if e["dia"] == hoje.isoformat()), None)
+    b_hoje = next((e for e in bonus if e["dia"] == hoje_iso), None)
     s["bonus_hoje"] = {"dia": b_hoje["dia"], "pontos": b_hoje["pontos"], "evento": b_hoje["id"]} if b_hoje else None
 
-    base = d["estatisticas_base"]
-    est = d["estatisticas"]
-    est["iniciada"] = True
-    est["total_ganho"] = base["total_ganho"]
-    est["total_gasto"] = base["total_gasto"]
-    est["tarefas"] = base["tarefas"]
-    est["resgates"] = base["resgates"]
-    dias = copy.deepcopy(base["dias"])
-    for e in efetivos:
-        if e["tipo"] == "concluir":
-            est["total_ganho"] += e["pontos"]
-            est["tarefas"] += 1
-            b = dias.setdefault(e["ts"][:10], {"ganhos": 0, "tarefas": 0})
-            b["ganhos"] += e["pontos"]
-            b["tarefas"] += 1
-        elif e["tipo"] == "bonus":
-            est["total_ganho"] += e["pontos"]
-            b = dias.setdefault(e["dia"], {"ganhos": 0, "tarefas": 0})
-            b["ganhos"] += e["pontos"]
-        elif e["tipo"] == "resgate":
-            est["total_gasto"] += e["custo_pago"]
-            est["resgates"] += 1
-    for chave in ("total_ganho", "total_gasto", "tarefas", "resgates"):
-        est[chave] = max(0, est[chave])
+    est["total_ganho"] = max(0, total_ganho)
+    est["total_gasto"] = max(0, total_gasto)
+    est["tarefas"] = max(0, n_tarefas)
+    est["resgates"] = max(0, n_resgates)
     for b in dias.values():
-        b["ganhos"] = max(0, b["ganhos"])
-        b["tarefas"] = max(0, b["tarefas"])
+        if b["ganhos"] < 0:
+            b["ganhos"] = 0
+        if b["tarefas"] < 0:
+            b["tarefas"] = 0
     est["dias"] = dias
+    duracao = time.perf_counter() - inicio
+    if duracao >= 0.15:
+        logging.info(
+            "Desempenho: reconstruir dados (%d eventos, %d tarefas, %d recompensas) levou %.0f ms",
+            len(d["eventos"]), len(d["tarefas"]), len(d["recompensas"]), duracao * 1000,
+        )
 
 
 class Dados:
@@ -687,7 +737,9 @@ class Dados:
         self.alteracoes += 1
         tmp = self.caminho + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.d, f, ensure_ascii=False, indent=2)
+            # Compacto (sem indentação) e com json.dumps + write: json.dump direto no arquivo usa o codificador em
+            # Python puro (~5x mais lento que o codificador em C que o dumps usa). A leitura é a mesma de antes.
+            f.write(json.dumps(self.d, ensure_ascii=False, separators=(",", ":")))
         os.replace(tmp, self.caminho)
 
     # ---------- utilidades ----------
@@ -732,7 +784,7 @@ class Dados:
 
     def historico_exibicao(self):
         """Histórico (mais recente primeiro): linhas antigas + eventos. Duplicados aparecem com 0 ponto."""
-        _, duplicados, _ = _analisar(self.d)
+        duplicados = duplicados_atuais(self.d)  # reaproveita a análise da última reconstrução
         itens = [
             {"data": h["data"], "tipo": h["tipo"], "descricao": h["descricao"], "pontos": h["pontos"]}
             for h in self.d["historico"]
