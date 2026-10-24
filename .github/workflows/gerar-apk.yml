@@ -69,14 +69,20 @@ jobs:
           cache: "gradle"
           cache-dependency-path: Celular/pyproject.toml
 
-      - name: Restaurar cache do Flet
+      # O que mais demora é baixar o Flutter (~1 GB), o Dart/pub e o Gradle. Tudo isso fica em cache entre os builds.
+      # A chave muda a cada execução (run_id) para o cache ser sempre regravado; o restore-keys pega o mais recente.
+      - name: Restaurar cache do Flet, Flutter e Dart
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/flet
             ~/.flet
-          key: flet-${{ runner.os }}-1.0.4-${{ hashFiles('Celular/pyproject.toml', 'Celular/src/**') }}
+            ~/flutter
+            ~/.pub-cache
+            Celular/build/flutter/.dart_tool
+          key: flet-${{ runner.os }}-1.0.4-${{ hashFiles('Celular/pyproject.toml') }}-${{ github.run_id }}
           restore-keys: |
+            flet-${{ runner.os }}-1.0.4-${{ hashFiles('Celular/pyproject.toml') }}-
             flet-${{ runner.os }}-1.0.4-
 
       - name: Aceitar licenças Android SDK
