@@ -12,6 +12,7 @@ from datetime import date, datetime
 
 import flet as ft
 
+import atualizador
 import backups
 import pacote
 import wifi_cliente
@@ -21,7 +22,7 @@ from dados import (
     parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.9.2"
+VERSAO_APP = "0.9.3"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
@@ -79,6 +80,8 @@ class Tela:
         self.caminho = caminho
         self.wifi_config_path = os.path.join(os.path.dirname(caminho), "wifi_config.json")
         self.wifi_config = wifi_cliente.carregar_config(self.wifi_config_path)
+        self.atualizacao_config_path = os.path.join(os.path.dirname(caminho), atualizador.ARQUIVO_CONFIG)
+        self.atualizacao_config = atualizador.carregar_config(self.atualizacao_config_path)
         self._wifi_em_execucao = False
         self.ultima_sinc = None  # quando a última sincronização deu certo
         self.status_sinc = ""  # motivo da última tentativa que falhou (vazio = tudo certo)
@@ -1313,6 +1316,43 @@ class Tela:
                 status_wifi.color = ft.Colors.ERROR
             self.page.update()
 
+        repo_field = ft.TextField(label="Repositório (dono/nome)", value=self.atualizacao_config.get("repo", ""), key="atu_repo")
+        tok_atu_field = ft.TextField(label="Token do GitHub (só leitura)", value=self.atualizacao_config.get("token", ""),
+                                     password=True, can_reveal_password=True, key="atu_token")
+        status_atu = ft.Text(f"Versão instalada: {self.versao_app}", size=12, color=cinza)
+
+        async def atualizar_app(e):
+            repo = atualizador.normalizar_repo(repo_field.value)
+            token = tok_atu_field.value.strip()
+            if not repo or not token:
+                status_atu.value = "Preencha o repositório (dono/nome) e o token."
+                status_atu.color = ft.Colors.ERROR
+                self.page.update()
+                return
+            atualizador.salvar_config(self.atualizacao_config_path, {"repo": repo, "token": token})
+            self.atualizacao_config = {"repo": repo, "token": token}
+            status_atu.value = "Procurando versão nova…"
+            status_atu.color = None
+            self.page.update()
+            try:
+                info, texto = await asyncio.to_thread(atualizador.procurar_atualizacao, repo, token, self.versao_app)
+                if info:
+                    link = await asyncio.to_thread(atualizador.link_do_apk, repo, token, info["asset_id"])
+                    texto += " Baixando… quando terminar, toque no arquivo para instalar."
+                    aberto = self.page.launch_url(link)
+                    if asyncio.iscoroutine(aberto):
+                        await aberto
+                status_atu.value = texto
+                status_atu.color = ft.Colors.GREEN_400
+            except atualizador.ErroAtualizacao as erro:
+                status_atu.value = f"Não foi possível atualizar: {erro}."
+                status_atu.color = ft.Colors.ERROR
+            except Exception as erro:
+                logging.exception("Falha ao atualizar o app")
+                status_atu.value = f"Não foi possível atualizar: {erro}."
+                status_atu.color = ft.Colors.ERROR
+            self.page.update()
+
         return ft.Column([self.barra_sub("Dados e sincronização"), ft.ListView(expand=True, padding=16, spacing=12, controls=[
             txt(resumo, 13),
             txt("Sincronização por Wi-Fi local. No PC, abra Configurações e copie o código de pareamento; o app acha o PC sozinho na rede "
@@ -1333,7 +1373,16 @@ class Tela:
                 "Ao restaurar, os dados atuais são guardados antes, então dá para voltar atrás. A aparência deste aparelho não muda.",
                 12, cor=cinza),
             ft.OutlinedButton("Fazer uma cópia agora", icon=ft.Icons.BACKUP, on_click=self.fazer_copia_agora, key="copia_agora"),
-            *self._linhas_copias(cinza)])], expand=True, spacing=0)
+            *self._linhas_copias(cinza),
+            ft.Divider(),
+            txt("Atualizar o app", 13, negrito=True),
+            txt("Procura no repositório do GitHub uma versão mais nova e, se houver, baixa o APK e abre a instalação (o Android "
+                "pode pedir uma vez para permitir instalar do navegador). Como o repositório é privado, crie em GitHub > Settings > "
+                "Developer settings > Fine-grained tokens um token só para este repositório, com a permissão Contents: somente leitura. "
+                "Os dados são mantidos.", 12, cor=cinza),
+            repo_field, tok_atu_field,
+            ft.FilledButton("Buscar e baixar atualização", icon=ft.Icons.SYSTEM_UPDATE, on_click=atualizar_app, key="atualizar_app"),
+            status_atu])], expand=True, spacing=0)
 
     def _linhas_copias(self, cinza):
         """Uma linha por cópia de segurança (as mais recentes), com o botão de restaurar."""
