@@ -64,6 +64,8 @@ def mesclar(local, remoto, retornar_alteracao=False):
             meu = por_id.get(x["id"])
             if meu is None:
                 x.setdefault("arquivada", False)
+                x.pop("resgate_pendente", None)  # "aguardando resgate" é do aparelho onde a tarefa foi marcada
+                x.pop("resgate_pendente_em", None)
                 r[lista].append(x)
                 por_id[x["id"]] = x
             elif _carimbo(x) > _carimbo(meu):
@@ -123,5 +125,7 @@ def novo_aparelho_a_partir_de(remoto):
     d["ultimo_reset"] = {"dia": None, "semana": None}
     for t in d["tarefas"]:
         t["arquivada"] = False
+        t.pop("resgate_pendente", None)
+        t.pop("resgate_pendente_em", None)
     reconstruir(d)
     return d

@@ -6,10 +6,13 @@ Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m
 
 ## 0.8.9
 
+- **Resgate automático no dia certo.** A pendência de um dia anterior era resgatada com o período e a hora de *hoje*: numa recorrente, isso marcava como feita a tarefa de hoje e jogava os pontos nas estatísticas de hoje. Agora o resgate vale para o dia em que a tarefa foi marcada. O "aguardando resgate" também deixou de passar para o outro aparelho na sincronização (o PC 1.0.8 passa a ter o mesmo fluxo).
+- **Código morto removido** de `alternar_tarefa` (o trecho que pontuava na hora nunca era alcançado desde que o resgate manual existe).
+
 - **Dados ilegíveis não somem em silêncio.** Se o `dados.json` estiver corrompido, o app guarda o arquivo (`.corrompido`, ou `.corrompido-DATA` se já houver um) e mostra um aviso ao abrir. Antes, começava vazio sem dizer nada e podia sobrescrever o arquivo guardado.
 - **Gravação mais segura.** O `dados.json` agora é forçado ao disco (`fsync`) antes de substituir o anterior, para a bateria acabando na hora de salvar não deixar o arquivo vazio.
 - **Cópia antes de mesclar.** Antes de aplicar uma sincronização que muda algo, o app guarda `dados.antes-da-sinc-AAAA-MM-DD.json` (a primeira do dia; ficam as 3 últimas).
 - **Sincronização poupa bateria com o PC desligado.** Depois de falhas seguidas, o intervalo cresce (30 s → 1 min → 2 min → 4 min → 5 min) e volta ao normal no primeiro sucesso. "Sincronizar agora" e o aviso do PC ao abrir continuam imediatos.
 - **Tema de Halloween** ganhou uma chave em Configurações > Aparência (só neste aparelho). Continua ligado por padrão em outubro.
 - **Limpeza.** Removido `wifi_sync.py` (cópia antiga do servidor, nunca usada pelo app), importação sem uso e docstring desatualizada do `sync.py`; erros ao iniciar a sincronização agora vão para o log em vez de serem ignorados.
-- **Novos:** 11 testes, verificação de sintaxe e `.gitignore`.
+- **Novos:** 22 testes, verificação de sintaxe e `.gitignore`.
