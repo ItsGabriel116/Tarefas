@@ -21,7 +21,7 @@ from dados import (
     parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.9.1"
+VERSAO_APP = "0.9.2"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
@@ -82,6 +82,8 @@ class Tela:
         self._wifi_em_execucao = False
         self.ultima_sinc = None  # quando a última sincronização deu certo
         self.status_sinc = ""  # motivo da última tentativa que falhou (vazio = tudo certo)
+        self.versao_app = VERSAO_APP
+        self.aviso_versao = ""  # o PC está com versão diferente deste app? (texto para mostrar; vazio = igual)
         self._pedir_sync = False
         self._alt_sinc = -1  # valor de dados.alteracoes na última tentativa
         self.dados = Dados(caminho)
@@ -192,7 +194,9 @@ class Tela:
             texto = f"Última sincronização: {dia} {quando:%H:%M}"
         else:
             texto = "Ainda não sincronizou"
-        return f"{texto} · {self.status_sinc}" if self.status_sinc else texto
+        if self.status_sinc:
+            texto = f"{texto} · {self.status_sinc}"
+        return f"{texto} · atenção: {self.aviso_versao}" if self.aviso_versao else texto
 
     # ------------------------------------------------------------------ geral
     @property

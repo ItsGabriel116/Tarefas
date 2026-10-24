@@ -76,6 +76,10 @@ def caixa_valida(caixa):
     return 0 <= e < d <= 1.0001 and 0 <= t < b <= 1.0001 and (d - e) > 0.02 and (b - t) > 0.02
 TAXA_PADRAO = 0.10  # R$ por ponto
 VERSAO_DADOS = 2
+# Versão do "acordo" entre o PC e o celular (regras de pontuação e sincronização). Sobe quando uma mudança faz os dois
+# lados precisarem estar atualizados para se comportar igual. 1 = versões antigas (que nem informam o campo).
+#   2 = resgate de tarefas ("aguardando resgate" sincroniza) e horários com fuso.
+PROTOCOLO = 2
 MUITO_ANTIGO = "2000-01-01T00:00:00.000"  # marca de itens criados antes do modelo de sincronização
 # Configurações que sincronizam entre aparelhos (o resto - tema, abas, visão - é de cada aparelho)
 CONFIG_SINC = ("pontos", "inicio_semana", "sequencia", "taxa_ponto", "meta_recompensa")
@@ -133,6 +137,18 @@ def agora():
 def fim_do_dia(dia):
     """Último instante de um dia (date), no fuso do aparelho, no mesmo formato de `agora`."""
     return datetime(dia.year, dia.month, dia.day, 23, 59, 59).astimezone().isoformat(timespec="milliseconds")
+
+
+def texto_versao_remota(protocolo, app_versao, quem):
+    """Aviso para mostrar quando o outro aparelho ('PC' ou 'celular') está numa versão diferente da deste.
+    Devolve "" quando está tudo igual. 'protocolo' ausente (None) significa uma versão antiga."""
+    protocolo = protocolo if isinstance(protocolo, int) and not isinstance(protocolo, bool) else 1
+    versao = f" ({app_versao})" if app_versao else ""
+    if protocolo == PROTOCOLO:
+        return ""
+    if protocolo < PROTOCOLO:
+        return f"o {quem} está com uma versão antiga{versao}: atualize os dois para tudo funcionar igual"
+    return f"o {quem} está com uma versão mais nova{versao}: atualize este aparelho"
 
 
 @functools.lru_cache(maxsize=65536)
@@ -525,6 +541,10 @@ def reconstruir(d):
         t["evento_conclusao"] = ev["id"] if ev else None
         t["concluida_em"] = ev["ts"][:10] if ev else None
         t["pontos_ganhos"] = ev["pontos"] if ev else 0
+        if t["concluida"] and t.get("resgate_pendente"):
+            # já foi resgatada (por outro aparelho, por exemplo): a pendência não vale mais
+            t["resgate_pendente"] = False
+            t.pop("resgate_pendente_em", None)
         if not t["concluida"]:
             t["arquivada"] = False
 

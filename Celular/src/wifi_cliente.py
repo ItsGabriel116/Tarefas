@@ -52,11 +52,18 @@ def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8, compactar=False):
             bruto = gzip.decompress(bruto)
         return json.loads(bruto.decode("utf-8"))
 
-def consultar_rev(ip, token, porta=PORTA):
-    """Pergunta ao PC a "revisão" dos dados dele (consulta minúscula). Devolve {"rev": ..., "gzip": ...}, ou {}
-    se o PC for de uma versão antiga e não conhecer a consulta (aí a sincronização segue como sempre)."""
+def info_local(tela):
+    """O que este aparelho conta sobre si ao PC: versão do acordo (protocolo) e do app."""
+    import dados
+    return {"protocolo": dados.PROTOCOLO, "app": "celular", "app_versao": getattr(tela, "versao_app", "")}
+
+
+def consultar_rev(ip, token, porta=PORTA, info=None):
+    """Pergunta ao PC a "revisão" dos dados dele (consulta minúscula). Devolve {"rev": ..., "gzip": ..., "protocolo":
+    ..., "app_versao": ...}, ou {} se o PC for de uma versão antiga e não conhecer a consulta (aí a sincronização
+    segue como sempre). 'info' (protocolo e versão deste app) vai junto na pergunta."""
     try:
-        resposta = _post(ip, token, '/rev', {}, porta, tempo=5)
+        resposta = _post(ip, token, '/rev', info or {}, porta, tempo=5)
     except urllib.error.HTTPError as erro:
         if erro.code == 404:
             return {}
@@ -173,9 +180,19 @@ async def _mesclar_fora_da_tela(tela, remoto):
         tela.dados.salvar()
     return mudou
 
+def _avisar_versao(tela, resposta):
+    """Compara a versão do PC (protocolo) com a deste app e guarda o aviso para a tela ("" se está igual).
+    Resposta sem "protocolo" = PC de versão antiga."""
+    import dados
+    resposta = resposta if isinstance(resposta, dict) else {}
+    tela.aviso_versao = dados.texto_versao_remota(resposta.get("protocolo"), resposta.get("app_versao"), "PC")
+
+
 async def _sincronizar(tela, ip, token, porta):
     import sync
-    info = await asyncio.to_thread(consultar_rev, ip, token, porta)  # {} se o PC for antigo
+    meu = info_local(tela)
+    info = await asyncio.to_thread(consultar_rev, ip, token, porta, meu)  # {} se o PC for antigo
+    _avisar_versao(tela, info)
     rev_pc = info.get("rev")
     # Nada mudou desde a última sincronização completa (nem no PC, nem aqui): pula a troca de dados inteira.
     if rev_pc and getattr(tela, "_ultima_sinc_ok", None) == (rev_pc, tela.dados.alteracoes):
@@ -185,8 +202,9 @@ async def _sincronizar(tela, ip, token, porta):
 
     antes = sync.copiar_dados(tela.dados.d)
     tenho = pacote.imagens_presentes(tela.dados, pacote.imagens_usadas(antes))
-    resposta = await asyncio.to_thread(_post, ip, token, '/sync', {"dados": antes, "tenho": tenho}, porta, 8, compactar)
+    resposta = await asyncio.to_thread(_post, ip, token, '/sync', {"dados": antes, "tenho": tenho, **meu}, porta, 8, compactar)
     if "dados" in resposta and "versao_dados" not in resposta:
+        _avisar_versao(tela, resposta)
         remoto, imagens, preciso = resposta["dados"], resposta.get("imagens") or {}, resposta.get("preciso") or []
     else:  # PC de versão antiga: só dados
         remoto, imagens, preciso = resposta, {}, []

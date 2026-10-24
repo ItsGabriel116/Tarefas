@@ -108,18 +108,18 @@ class ResgateTests(unittest.TestCase):
         self.assertTrue(t["resgate_pendente"])
         self.assertEqual(self.m.pontos, 0)
 
-    def test_pendencia_nao_atravessa_a_sincronizacao(self):
+    def test_pendencia_atravessa_a_sincronizacao(self):
         t = self.nova("A")
         self.m.alternar_tarefa(t["id"])
         outro = dados.Dados(os.path.join(self.tmp.name, "outro.json"))
         outro.d = sync.novo_aparelho_a_partir_de(self.m.d)
-        self.assertFalse(outro.d["tarefas"][0].get("resgate_pendente"))
+        self.assertTrue(outro.d["tarefas"][0]["resgate_pendente"])
         vazio = dados.Dados(os.path.join(self.tmp.name, "vazio.json"))
         vazio.adicionar_tarefa("Outra", "outra", "facil")
         r = sync.mesclar(vazio.d, self.m.d)
         copia = next(x for x in r["tarefas"] if x["nome"] == "A")
-        self.assertFalse(copia.get("resgate_pendente"))
-        self.assertNotIn("resgate_pendente_em", copia)
+        self.assertTrue(copia["resgate_pendente"])
+        self.assertEqual(copia["resgate_pendente_em"], date.today().isoformat())
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ import uuid
 
 from dados import ABAS, CONFIG_LOCAL, CONFIG_SINC, PADRAO, VERSAO_DADOS, instante, reconstruir
 
+
 CAMPOS = {
     "tarefas": ("nome", "tipo", "dificuldade", "dias", "intervalo", "limite", "criada_em"),
     "recompensas": ("nome", "custo", "imagem", "imagem_original", "recorte", "preco_reais", "repetivel", "posicao", "criada_em"),
@@ -68,8 +69,6 @@ def mesclar(local, remoto, retornar_alteracao=False):
             meu = por_id.get(x["id"])
             if meu is None:
                 x.setdefault("arquivada", False)
-                x.pop("resgate_pendente", None)  # "aguardando resgate" é do aparelho onde a tarefa foi marcada
-                x.pop("resgate_pendente_em", None)
                 r[lista].append(x)
                 por_id[x["id"]] = x
             elif _carimbo(x) > _carimbo(meu):
@@ -77,6 +76,12 @@ def mesclar(local, remoto, retornar_alteracao=False):
                 for campo in CAMPOS[lista]:
                     if campo in x:
                         meu[campo] = x[campo]
+                if lista == "tarefas":  # "aguardando resgate" acompanha a alteração mais recente (e some junto com ela)
+                    meu["resgate_pendente"] = bool(x.get("resgate_pendente"))
+                    if x.get("resgate_pendente_em") and meu["resgate_pendente"]:
+                        meu["resgate_pendente_em"] = x["resgate_pendente_em"]
+                    else:
+                        meu.pop("resgate_pendente_em", None)
                 if lista == "recompensas" and meu.get("imagem") != imagem_antes:
                     # a foto mudou no outro aparelho: o original e o recorte antigos não valem mais
                     meu["imagem_original"], meu["recorte"] = x.get("imagem_original"), x.get("recorte")
@@ -129,7 +134,5 @@ def novo_aparelho_a_partir_de(remoto):
     d["ultimo_reset"] = {"dia": None, "semana": None}
     for t in d["tarefas"]:
         t["arquivada"] = False
-        t.pop("resgate_pendente", None)
-        t.pop("resgate_pendente_em", None)
     reconstruir(d)
     return d

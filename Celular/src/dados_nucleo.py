@@ -2,6 +2,8 @@
 
 ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
+from datetime import datetime, timedelta
+
 from regras import (
     agora, duplicados_atuais, inicio_da_semana, instante, uuid,
 )
@@ -27,7 +29,17 @@ class NucleoMixin:
 
     def _tocar(self, item):
         """Marca o item como alterado agora (na sincronização, vence a alteração mais recente)."""
-        item["modificado_em"] = agora()
+        novo = agora()
+        antigo = item.get("modificado_em")
+        if antigo and instante(novo) <= instante(antigo):
+            # relógio no mesmo milissegundo (ou atrasado): garante carimbo estritamente mais novo, senão a
+            # sincronização trataria a alteração como empate e a descartaria
+            momento = datetime.fromisoformat(antigo) if "T" in antigo else None
+            if momento is not None:
+                if momento.tzinfo is None:
+                    momento = momento.astimezone()
+                novo = (momento + timedelta(milliseconds=1)).isoformat(timespec="milliseconds")
+        item["modificado_em"] = novo
         item["modificado_por"] = self.d["dispositivo_id"]
 
     def _tocar_config(self, *chaves):
