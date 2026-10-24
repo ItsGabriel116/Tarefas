@@ -4,6 +4,12 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.3
+
+- **Atualizar o app pelo celular (Mais > Dados e sincronização > Atualizar o app).** O botão **Buscar e baixar atualização** consulta o último Release do repositório; se a versão for maior que a instalada, pega o link temporário do APK e abre no navegador, que baixa o arquivo e mostra a instalação (o Android pede uma vez para permitir instalar do navegador). Como o repositório é privado, é preciso um token do GitHub (Settings > Developer settings > Fine-grained tokens, só neste repositório, **Contents: somente leitura**); ele fica guardado só no celular, em `atualizacao_config.json`. Os dados continuam, pois o APK é assinado com a mesma chave.
+- **Testes:** `test_atualizador.py` (7, contra um GitHub falso). Total: 71.
+- Novo arquivo: `src/atualizador.py` (só do celular). Sem mudança no núcleo compartilhado.
+
 ## 0.9.2
 
 - **"Aguardando resgate" sincroniza com o PC.** Marcar, desmarcar ou resgatar uma tarefa num aparelho vale para o outro (vence a alteração mais recente). Resgatar nos dois ao mesmo tempo conta uma vez só; tarefa já resgatada perde a pendência; o resgate automático do dia anterior gera um único evento nos dois aparelhos.
