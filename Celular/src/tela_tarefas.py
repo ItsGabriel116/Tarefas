@@ -7,7 +7,7 @@ from dados import (
     DIAS_CURTOS, DIFICULDADES, TIPOS, UNIDADES, chave_nome, fmt_data_br, intervalo_valido, limite_valido,
     parse_data_br, resumo_recorrencia, texto_proxima, texto_progresso,
 )
-from tela_base import etiqueta, halloween_ativo, moeda, txt
+from tela_base import halloween_ativo, moeda, txt
 
 
 class TarefasTela:
@@ -15,8 +15,15 @@ class TarefasTela:
     def v_cabecalho(self):
         d = self.dados
         info = d.info_sequencia()
-        linhas = [ft.Row([txt("Seus pontos", 13, cor=ft.Colors.ON_SURFACE_VARIANT), moeda(26), txt(d.pontos, 28, True, key="saldo")],
-                         spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER)]
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        centro = ft.CrossAxisAlignment.CENTER
+        # Primeira linha: pontos à esquerda e sequência à direita (antes eram quatro linhas empilhadas).
+        pontos = ft.Column([
+            txt("Seus pontos", 12, cor=cinza),
+            ft.Row([moeda(30), txt(d.pontos, 30, True, key="saldo")], spacing=8, vertical_alignment=centro),
+        ], spacing=0)
+        topo = [pontos]
+        linhas = []
         if info["ativa"]:
             if not info["tem_diarias"]:
                 sub = "Nenhuma recorrente para hoje" if info["ha_diarias"] else "Cadastre recorrentes para usar a sequência"
@@ -28,20 +35,25 @@ class TarefasTela:
                 sub = f"Hoje: faltam {f} recorrente{'s' if f != 1 else ''} · bônus +{info['proximo_bonus']}"
                 extra = [moeda(12)]
             n = info["dias"]
-            linhas.append(txt(f"Sequência: {n} dia{'s' if n != 1 else ''}", 13, True))
-            linhas.append(ft.Row([txt(sub, 11, cor=ft.Colors.ON_SURFACE_VARIANT)] + extra, spacing=3))
+            topo.append(txt(f"Sequência: {n} dia{'s' if n != 1 else ''}", 14, True))
+            linhas.append(ft.Row([txt(sub, 12, cor=cinza)] + extra, spacing=4, vertical_alignment=centro))
+        itens = [ft.Row(topo, alignment=ft.MainAxisAlignment.SPACE_BETWEEN, vertical_alignment=centro)] + linhas
         parada = self.aviso_sinc_parada()
         if parada:
-            linhas.append(txt(parada, 11, cor=ft.Colors.ERROR, key="aviso_sinc"))
+            itens.append(txt(parada, 11, cor=ft.Colors.ERROR, key="aviso_sinc"))
         meta = d.meta()
         if meta:
             frac = max(0.0, min(1.0, d.pontos / meta["custo"]))
             pronto = d.pontos >= meta["custo"]
-            linhas.append(ft.Container(height=4))
-            linhas.append(txt(f"{'🎃 ' if halloween_ativo() else ''}Meta: {meta['nome']}", 12, True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS))
-            linhas.append(ft.Row([ft.ProgressBar(value=frac, expand=True, bar_height=8, border_radius=4),
-                                  txt("Pronta!" if pronto else f"{d.pontos}/{meta['custo']}", 12), moeda(12)], spacing=6))
-        return ft.Container(content=ft.Column(linhas, spacing=2), padding=ft.Padding.only(left=16, right=16, top=10, bottom=8),
+            itens.append(ft.Container(height=2))
+            # Nome da meta e contagem na mesma linha, com a barra inteira embaixo (antes a contagem espremia a barra).
+            itens.append(ft.Row([
+                txt(f"{'🎃 ' if halloween_ativo() else ''}Meta: {meta['nome']}", 12, True, max_lines=1,
+                    overflow=ft.TextOverflow.ELLIPSIS, expand=True),
+                txt("Pronta!" if pronto else f"{d.pontos}/{meta['custo']}", 12), moeda(12),
+            ], spacing=4, vertical_alignment=centro))
+            itens.append(ft.Row([ft.ProgressBar(value=frac, expand=True, bar_height=8, border_radius=4)]))
+        return ft.Container(content=ft.Column(itens, spacing=4), padding=ft.Padding.only(left=16, right=16, top=10, bottom=12),
                             bgcolor=ft.Colors.SURFACE_CONTAINER)
 
     # ------------------------------------------------------------------ tarefas
@@ -64,33 +76,25 @@ class TarefasTela:
             return futura
         return not concluida and not futura
 
+    @staticmethod
+    def _esta_atrasada(t):
+        """Tarefa por intervalo que passou do dia e continua em aberto (marcada e aguardando resgate não conta)."""
+        if t.get("tipo") != "diaria" or t.get("concluida") or t.get("resgate_pendente"):
+            return False
+        situacao = texto_proxima(t)
+        return bool(situacao and situacao[1])
+
+    def _titulo_bloco(self, texto, cor):
+        return ft.Container(txt(texto, 12, True, cor=cor), padding=ft.Padding.only(left=16, right=16, top=10, bottom=2))
+
     def v_tarefas(self):
         d = self.dados
         todas = d.d["tarefas"]
+        cinza = ft.Colors.ON_SURFACE_VARIANT
 
-        # Abas principais: estado da tarefa. Os contadores consideram todas as categorias.
-        def segmento_estado(chave, rotulo):
-            n = sum(1 for t in todas if self._tarefa_no_estado(t, chave))
-            return ft.Segment(value=chave, label=ft.Text(f"{rotulo} ({n})", size=12))
-
-        estados = ft.SegmentedButton(
-            selected=[self.estado_tarefas],
-            show_selected_icon=False,
-            key="filtro_estado_tarefas",
-            segments=[
-                segmento_estado("abertas", "Em aberto"),
-                segmento_estado("concluidas", "Concluídas"),
-                segmento_estado("futuras", "Futuras"),
-            ],
-            on_change=self.trocar_estado_tarefas,
-        )
-
-        # Filtros secundários: categoria da tarefa dentro do estado selecionado.
+        # Filtro principal (como no PC): a categoria. O contador mostra quantas há no estado escolhido.
         def segmento_tipo(chave, rotulo):
-            n = sum(
-                1 for t in todas
-                if t.get("tipo") == chave and self._tarefa_no_estado(t, self.estado_tarefas)
-            )
+            n = sum(1 for t in todas if t.get("tipo") == chave and self._tarefa_no_estado(t, self.estado_tarefas))
             return ft.Segment(value=chave, label=ft.Text(f"{rotulo} ({n})", size=12))
 
         tipos = ft.SegmentedButton(
@@ -105,18 +109,30 @@ class TarefasTela:
             on_change=self.trocar_tipo,
         )
 
+        # Filtro secundário (como no PC): o estado, em fichas pequenas, dentro da categoria escolhida.
+        def ficha_estado(chave, rotulo):
+            n = sum(1 for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, chave))
+            return ft.Chip(
+                label=ft.Text(f"{rotulo} ({n})", size=12),
+                selected=self.estado_tarefas == chave,
+                show_checkmark=False,
+                on_select=lambda e, k=chave: self.escolher_estado(k),
+                key=f"estado_{chave}",
+            )
+
+        estados = ft.Row(
+            [ficha_estado("abertas", "Em aberto"), ficha_estado("concluidas", "Concluídas"), ficha_estado("futuras", "Futuras")],
+            spacing=6, run_spacing=4, wrap=True,
+        )
+
         filtradas = sorted(
-            [
-                t for t in todas
-                if t.get("tipo") == self.tipo
-                and self._tarefa_no_estado(t, self.estado_tarefas)
-            ],
+            [t for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, self.estado_tarefas)],
             key=lambda t: chave_nome(t["nome"]),
         )
 
         itens = [
-            ft.Container(estados, padding=ft.Padding.symmetric(horizontal=10, vertical=8)),
-            ft.Container(tipos, padding=ft.Padding.only(left=10, right=10, top=0, bottom=8)),
+            ft.Container(tipos, padding=ft.Padding.only(left=10, right=10, top=10, bottom=6)),
+            ft.Container(estados, padding=ft.Padding.only(left=12, right=10, top=0, bottom=4)),
         ]
 
         aguardando = [t for t in todas if t.get("resgate_pendente") and not t.get("arquivada")]
@@ -124,9 +140,11 @@ class TarefasTela:
             pontos = sum(self.dados.pontos_da_tarefa(t) for t in aguardando)
             n = len(aguardando)
             itens.append(ft.Container(
-                padding=ft.Padding.only(left=16, right=10, top=0, bottom=6),
+                margin=ft.Margin.symmetric(horizontal=10, vertical=4),
+                padding=ft.Padding.only(left=14, right=8, top=4, bottom=4),
+                bgcolor=ft.Colors.PRIMARY_CONTAINER, border_radius=12,
                 content=ft.Row([
-                    ft.Row([txt(f"{n} aguardando resgate · +{pontos}", 13, cor=ft.Colors.ON_SURFACE_VARIANT), moeda(14)],
+                    ft.Row([txt(f"{n} aguardando resgate · +{pontos}", 13, cor=ft.Colors.ON_PRIMARY_CONTAINER), moeda(14)],
                            spacing=4, expand=True),
                     ft.FilledButton("🎃 Resgatar todas" if halloween_ativo() else "Resgatar todas",
                                     on_click=lambda e: self.resgatar_todas(), key="resgatar_todas"),
@@ -134,7 +152,17 @@ class TarefasTela:
             ))
 
         if filtradas:
-            itens.extend(self.linha_tarefa(t, fora=(self.estado_tarefas == "futuras")) for t in filtradas)
+            # Como no PC: as atrasadas sobem para um bloco próprio, no topo (ordem alfabética dentro de cada bloco).
+            atrasadas = [t for t in filtradas if self.estado_tarefas == "abertas" and self._esta_atrasada(t)]
+            ids_atrasadas = {t["id"] for t in atrasadas}
+            em_dia = [t for t in filtradas if t["id"] not in ids_atrasadas]
+            fora = self.estado_tarefas == "futuras"
+            if atrasadas:
+                itens.append(self._titulo_bloco(f"Atrasadas ({len(atrasadas)})", ft.Colors.ORANGE_400))
+                itens.extend(self.linha_tarefa(t) for t in atrasadas)
+                if em_dia:
+                    itens.append(self._titulo_bloco(f"Em dia ({len(em_dia)})", cinza))
+            itens.extend(self.linha_tarefa(t, fora=fora) for t in em_dia)
         else:
             mensagens = {
                 "abertas": "Nada em aberto nesta categoria.",
@@ -143,11 +171,21 @@ class TarefasTela:
             }
             itens.append(
                 ft.Container(
-                    txt(mensagens.get(self.estado_tarefas, "Nenhuma tarefa para mostrar."), 13,
-                        cor=ft.Colors.ON_SURFACE_VARIANT),
-                    padding=ft.Padding.only(left=16, right=16, top=12, bottom=12),
+                    txt(mensagens.get(self.estado_tarefas, "Nenhuma tarefa para mostrar."), 14, cor=cinza,
+                        text_align=ft.TextAlign.CENTER),
+                    alignment=ft.Alignment.CENTER,
+                    padding=ft.Padding.only(left=16, right=16, top=28, bottom=20),
                 )
             )
+
+        if self.estado_tarefas == "abertas":  # atalho para as que só aparecem em outros dias
+            n = sum(1 for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, "futuras"))
+            if n:
+                itens.append(ft.Container(
+                    ft.TextButton(f"{n} tarefa{'s' if n != 1 else ''} em outros dias · ver futuras  ›",
+                                  on_click=lambda e: self.escolher_estado("futuras"), key="ver_futuras"),
+                    padding=ft.Padding.only(left=6, top=4),
+                ))
 
         concluidas_categoria = [
             t for t in todas
@@ -168,12 +206,11 @@ class TarefasTela:
                 )
             )
 
-        itens.append(ft.Container(height=84))
+        itens.append(ft.Container(height=88))  # folga para o botão "+" não cobrir a última linha
         return ft.ListView(controls=itens, expand=True, spacing=0)
 
-    def trocar_estado_tarefas(self, e):
-        sel = e.control.selected
-        self.estado_tarefas = sel[0] if isinstance(sel, (list, tuple, set)) else sel
+    def escolher_estado(self, chave):
+        self.estado_tarefas = chave
         self.render()
 
     def trocar_tipo(self, e):
@@ -186,21 +223,30 @@ class TarefasTela:
         aguardando_resgate = bool(t.get("resgate_pendente"))
         feita = bool(t["concluida"]) and not aguardando_resgate
         cinza = ft.Colors.ON_SURFACE_VARIANT
+        centro = ft.CrossAxisAlignment.CENTER
+        atrasada = self._esta_atrasada(t)
         # Indicador visual compacto de dificuldade: verde=fácil, amarelo=médio, vermelho=difícil.
         cores_dificuldade = {"facil": "#43A047", "media": "#FBC02D", "dificil": "#E53935"}
         cor_dificuldade = cores_dificuldade.get(t["dificuldade"], "#FBC02D")
-        marcas = [ft.Container(
-            width=10, height=10, bgcolor=cor_dificuldade, border_radius=5,
-            tooltip=f"Dificuldade: {DIFICULDADES[t['dificuldade']]}",
-        )]
+        ponto = ft.Container(width=10, height=10, bgcolor=cor_dificuldade, border_radius=5)
+
+        # Detalhes numa linha só, em texto simples separado por "·" (antes eram etiquetas com borda que quebravam em
+        # várias linhas e deixavam cada tarefa com uma altura diferente).
+        detalhes = []
         if t["tipo"] == "diaria":
-            marcas.append(etiqueta(txt(resumo_recorrencia(t), 11, cor=cinza)))
+            detalhes.append((resumo_recorrencia(t), cinza))
             situacao = texto_proxima(t)  # tarefas por intervalo: vence hoje / atrasada / próxima data
             if situacao:
-                marcas.append(etiqueta(txt(situacao[0], 11, cor=ft.Colors.ORANGE_400 if situacao[1] else cinza)))
+                detalhes.append((situacao[0], ft.Colors.ORANGE_400 if situacao[1] else cinza))
             progresso = texto_progresso(t)  # tarefas com limite: quantas vezes já foram feitas no período
             if progresso:
-                marcas.append(etiqueta(txt(progresso, 11, cor=cinza)))
+                detalhes.append((progresso, cinza))
+        trechos = []
+        for i, (texto, cor) in enumerate(detalhes):
+            if i:
+                trechos.append(ft.TextSpan("  ·  ", style=ft.TextStyle(color=cinza)))
+            trechos.append(ft.TextSpan(texto, style=ft.TextStyle(color=cor)))
+
         com_limite = t["tipo"] == "diaria" and limite_valido(t.get("limite")) is not None
         menu_itens = []
         if com_limite and t.get("contagem"):
@@ -214,40 +260,59 @@ class TarefasTela:
             content=ft.Text("🦇 Remover" if halloween_ativo() else "Remover"),
             icon=None if halloween_ativo() else ft.Icons.DELETE_OUTLINE,
             on_click=lambda e, i=t["id"]: self.remover_tarefa(i)))
+
+        # Espaço fixo para a marcação: com larguras diferentes (caixa, "+" e botão da abóbora) os nomes não alinhavam.
         if fora:
-            marca = ft.Container(width=12)
-        elif com_limite and not feita:  # com limite em andamento: "+" registra mais uma vez (pode repetir no mesmo dia)
-            marca = ft.IconButton(icon=ft.Icons.ADD_CIRCLE_OUTLINE, tooltip="Registrar mais uma vez",
-                                  on_click=lambda e, i=t["id"]: self.registrar(i), key=f"tarefa_{t['nome']}")
+            inicio = ft.Container(width=8)
         else:
-            if halloween_ativo():
-                marca = ft.TextButton(
-                    content=ft.Text("🎃" if (feita or aguardando_resgate) else "☐", size=24,
-                                    color="#FF9F1C" if (feita or aguardando_resgate) else ft.Colors.ON_SURFACE_VARIANT),
-                    tooltip="Desmarcar tarefa" if (feita or aguardando_resgate) else "Concluir tarefa",
-                    on_click=lambda e, i=t["id"]: self.alternar(i),
-                    key=f"tarefa_{t['nome']}",
+            if com_limite and not feita:  # com limite em andamento: "+" registra mais uma vez (pode repetir no mesmo dia)
+                marca = ft.IconButton(icon=ft.Icons.ADD_CIRCLE_OUTLINE, tooltip="Registrar mais uma vez",
+                                      on_click=lambda e, i=t["id"]: self.registrar(i), key=f"tarefa_{t['nome']}")
+            elif halloween_ativo():
+                marcada = feita or aguardando_resgate
+                marca = ft.Container(
+                    content=ft.Text("🎃" if marcada else "☐", size=24,
+                                    color="#FF9F1C" if marcada else ft.Colors.ON_SURFACE_VARIANT),
+                    width=44, height=44, alignment=ft.Alignment.CENTER, border_radius=22, ink=True,
+                    tooltip="Desmarcar tarefa" if marcada else "Concluir tarefa",
+                    on_click=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}",
                 )
             else:
                 marca = ft.Checkbox(value=feita or aguardando_resgate,
                                     on_change=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
-        conteudo_linha = [
-            marca,
-            ft.Column([txt(t["nome"], 16, cor=cinza if (feita or fora) else None, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
-                       ft.Row(marcas, spacing=6, wrap=True)], spacing=3, expand=True),
-        ]
+            inicio = ft.Container(content=marca, width=48, height=48, alignment=ft.Alignment.CENTER)
+
+        titulo = ft.Row([
+            ponto,
+            txt(t["nome"], 16, cor=cinza if (feita or fora) else None, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, expand=True),
+        ], spacing=8, vertical_alignment=centro)
+        coluna = [titulo]
+        if trechos:  # alinhada com o texto do título (10 do ponto + 8 de espaço)
+            coluna.append(ft.Container(ft.Text(spans=trechos, size=12), padding=ft.Padding.only(left=18)))
+
         if aguardando_resgate and not fora:
-            conteudo_linha.append(ft.FilledButton(
+            fim = ft.FilledButton(
                 "🎃 Resgatar" if halloween_ativo() else "Resgatar",
                 on_click=lambda e, i=t["id"]: self.resgatar_tarefa(i),
+                style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=12, vertical=0)), height=34,
                 key=f"resgatar_tarefa_{t['id']}",
-            ))
+            )
         else:
-            conteudo_linha.append(etiqueta(moeda(14), txt(f"+{pts}", 12, cor=cinza if feita else None)))
-        conteudo_linha.append(ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT))
+            fim = ft.Container(
+                content=ft.Row([moeda(14), txt(f"+{pts}", 13, True, cor=cinza if feita else None)],
+                               spacing=4, tight=True, vertical_alignment=centro),
+                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, border_radius=12,
+                padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+            )
+        menu = ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT, icon_size=20)
         return ft.Container(
-            padding=ft.Padding.only(left=8, right=0, top=2, bottom=2),
-            content=ft.Row(conteudo_linha, vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
+            margin=ft.Margin.symmetric(horizontal=10, vertical=3),
+            padding=ft.Padding.only(left=4, right=2, top=6, bottom=6),
+            bgcolor=ft.Colors.SURFACE_CONTAINER, border_radius=12,
+            border=ft.Border.all(1, ft.Colors.ORANGE_400) if atrasada else None,  # como no PC: contorno nas atrasadas
+            opacity=0.7 if (feita or fora) else 1.0,
+            content=ft.Row([inicio, ft.Column(coluna, spacing=2, expand=True), fim, menu],
+                           vertical_alignment=centro, spacing=6),
         )
 
     def alternar(self, id_):

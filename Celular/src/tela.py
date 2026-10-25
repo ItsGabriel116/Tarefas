@@ -52,8 +52,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self._camadas_gesto = None
         self._aba_gesto_inicio = None
         self._largura_gesto = 1.0
-        self.tipo = "diaria"  # filtro secundário: Recorrentes / Semanais / Outras
-        self.estado_tarefas = "abertas"  # filtro principal: Em aberto / Concluídas / Futuras
+        self.tipo = "diaria"  # filtro principal: Recorrentes / Semanais / Outras
+        self.estado_tarefas = "abertas"  # filtro secundário: Em aberto / Concluídas / Futuras
         self.modo_grafico = "Semanas"
         self.cache_imagens = {}
         self.cache_miniaturas = {}

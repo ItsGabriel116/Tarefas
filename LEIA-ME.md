@@ -4,6 +4,18 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.0
+
+- **Aba Tarefas reorganizada (só a aparência; as regras e o núcleo compartilhado não mudaram).** O objetivo foi deixar o celular tão arrumado quanto o PC:
+  - **Cada tarefa é um cartão** com altura regular. A marcação (caixa, "+" ou abóbora) agora ocupa sempre o mesmo espaço, então todos os nomes começam na mesma linha (antes o "+" e o botão da abóbora eram mais largos que a caixa e desalinhavam o texto).
+  - **Detalhes em uma linha só**, em texto simples ("A cada 10 dias · Atrasada há 5 dias"), no lugar das etiquetas com borda que quebravam em várias linhas. O ponto de dificuldade ficou ao lado do nome.
+  - **Pontos em uma pílula discreta**, o menu ficou menor e o botão **Resgatar** ficou compacto, para sobrar mais espaço para o nome.
+  - **Filtros como no PC:** Recorrentes / Semanais / Outras são o filtro principal; Em aberto / Concluídas / Futuras viraram fichas pequenas embaixo e contam só a categoria escolhida (antes os dois filtros eram barras iguais e confundiam).
+  - **Atrasadas num bloco próprio no topo** (com contorno laranja nos cartões), seguido de "Em dia", e o atalho **"N tarefas em outros dias · ver futuras ›"** no fim da lista, como no PC.
+  - **Cabeçalho mais baixo:** pontos à esquerda e sequência à direita na mesma linha; a barra da meta ganhou a largura inteira (a contagem 120/732 ficou acima dela).
+  - **"Resgatar todas"** virou uma faixa colorida e o estado vazio ficou centralizado.
+- **Testes:** 105 (novo: atrasadas sobem e o filtro de estado troca). Sem mudança no núcleo compartilhado.
+
 ## 0.9.9
 
 - **Corrigido: a versão mostrada no app (e enviada ao PC) ficou em 0.9.6** nas entregas 0.9.7 e 0.9.8, embora o APK fosse mais novo. Isso fazia o botão de atualizar achar que sempre havia versão nova e o PC avisar "versão antiga". O app agora mostra a versão certa. O novo `test_versao.py` reprova a entrega se `VERSAO_APP` (em `tela_base.py`) for diferente da `version` do `pyproject.toml` ou se o LEIA-ME não começar pela versão atual; ele roda no GitHub antes de gerar o APK.
