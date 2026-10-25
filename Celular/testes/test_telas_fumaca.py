@@ -95,6 +95,21 @@ class TelasFumacaTests(unittest.TestCase):
         asyncio.run(self.tela.abrir_endereco("https://exemplo.test/y"))
         self.tela.page.launch_url.assert_called_once_with("https://exemplo.test/y")
 
+    def test_atrasadas_sobem_e_o_filtro_de_estado_troca(self):
+        from datetime import date, timedelta
+        t = self.tela
+        inicio = (date.today() - timedelta(days=5)).isoformat()
+        t.dados.adicionar_tarefa("Pneus", "diaria", "facil", [], {"cada": 10, "unidade": "dias", "inicio": inicio}, None)
+        t.dados.adicionar_tarefa("B", "diaria", "facil")
+        por_nome = {x["nome"]: x for x in t.dados.d["tarefas"]}
+        self.assertTrue(t._esta_atrasada(por_nome["Pneus"]))
+        self.assertFalse(t._esta_atrasada(por_nome["B"]))
+        t.aba, t.sub = 0, None
+        t.render()  # com atrasadas, a lista ganha os blocos "Atrasadas" e "Em dia"
+        for estado in ("futuras", "concluidas", "abertas"):
+            t.escolher_estado(estado)
+            self.assertEqual(t.estado_tarefas, estado)
+
     def test_aviso_de_sincronizacao_parada(self):
         from datetime import datetime, timedelta
         t = self.tela
