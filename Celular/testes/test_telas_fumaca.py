@@ -66,6 +66,21 @@ class TelasFumacaTests(unittest.TestCase):
         self.assertFalse(t.dados.d["tarefas"][0].get("resgate_pendente"))
         self.assertGreater(t.dados.pontos, 0)
 
+    def test_abrir_endereco_usa_o_servico_de_url(self):
+        chamadas = []
+
+        async def lancar(url):
+            chamadas.append(url)
+
+        self.tela.lancador = mock.MagicMock()
+        self.tela.lancador.launch_url = lancar
+        asyncio.run(self.tela.abrir_endereco("https://exemplo.test/x"))
+        self.assertEqual(chamadas, ["https://exemplo.test/x"])
+        self.tela.lancador = None
+        self.tela.page.launch_url = mock.MagicMock(return_value=None)
+        asyncio.run(self.tela.abrir_endereco("https://exemplo.test/y"))
+        self.tela.page.launch_url.assert_called_once_with("https://exemplo.test/y")
+
     def test_aviso_de_sincronizacao_parada(self):
         from datetime import datetime, timedelta
         t = self.tela
