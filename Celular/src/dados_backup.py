@@ -3,9 +3,7 @@
 ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois).
 """
 import backups
-from regras import (
-    CONFIG_LOCAL, PADRAO, VERSAO_DADOS, _mesclar, copy, date, datetime, json, logging, os, re, reconstruir,
-)
+from regras import CONFIG_LOCAL, PADRAO, VERSAO_DADOS, _mesclar, copy, date, datetime, json, logging, os, reconstruir
 
 # quantas cópias de cada tipo ficam (as mais antigas são apagadas): prefixo do nome -> quantas
 MANTER = {"dados.backup-manual-": 5, "dados.backup-": 5, "dados.antes-da-sinc-": 3, "dados.antes-de-restaurar-": 3}

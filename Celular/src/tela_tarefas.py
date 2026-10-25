@@ -1,27 +1,13 @@
 """Lista de tarefas para celular - cabeçalho e aba Tarefas."""
-import asyncio
-import io
-import json
-import logging
-import os
-from datetime import date, datetime
+from datetime import date
 
 import flet as ft
 
-import atualizador
-import backups
-import pacote
-import preferencias
-import wifi_cliente
 from dados import (
-    CORES, DIAS_CURTOS, DIAS_SEMANA, DIFICULDADES, MODOS, ORDENACOES, TIPOS, Dados,
-    UNIDADES, chave_nome, custo_por_preco, fmt_data_br, fmt_num, fmt_reais, intervalo_valido, limite_valido, parse_data_br,
-    parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
+    DIAS_CURTOS, DIFICULDADES, TIPOS, UNIDADES, chave_nome, fmt_data_br, intervalo_valido, limite_valido,
+    parse_data_br, resumo_recorrencia, texto_proxima, texto_progresso,
 )
-from tela_base import (
-    HALLOWEEN_COR, HALLOWEEN_FUNDO, HALLOWEEN_MES, TEMAS, VERSAO_APP, caminho_dados, chave_por_rotulo, etiqueta,
-    halloween_ativo, moeda, txt,
-)
+from tela_base import etiqueta, halloween_ativo, moeda, txt
 
 
 class TarefasTela:
@@ -133,6 +119,20 @@ class TarefasTela:
             ft.Container(tipos, padding=ft.Padding.only(left=10, right=10, top=0, bottom=8)),
         ]
 
+        aguardando = [t for t in todas if t.get("resgate_pendente") and not t.get("arquivada")]
+        if aguardando:  # para quem marca várias durante o dia e resgata tudo no fim
+            pontos = sum(self.dados.pontos_da_tarefa(t) for t in aguardando)
+            n = len(aguardando)
+            itens.append(ft.Container(
+                padding=ft.Padding.only(left=16, right=10, top=0, bottom=6),
+                content=ft.Row([
+                    ft.Row([txt(f"{n} aguardando resgate · +{pontos}", 13, cor=ft.Colors.ON_SURFACE_VARIANT), moeda(14)],
+                           spacing=4, expand=True),
+                    ft.FilledButton("🎃 Resgatar todas" if halloween_ativo() else "Resgatar todas",
+                                    on_click=lambda e: self.resgatar_todas(), key="resgatar_todas"),
+                ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ))
+
         if filtradas:
             itens.extend(self.linha_tarefa(t, fora=(self.estado_tarefas == "futuras")) for t in filtradas)
         else:
@@ -180,14 +180,6 @@ class TarefasTela:
         sel = e.control.selected
         self.tipo = sel[0] if isinstance(sel, (list, tuple, set)) else sel
         self.render()
-
-    def secao_tarefas(self, titulo, tarefas, vazio, fora=False):
-        itens = [ft.Container(txt(titulo, 12, True, cor=ft.Colors.ON_SURFACE_VARIANT), padding=ft.Padding.only(left=16, top=10, bottom=2))]
-        if not tarefas and vazio:
-            itens.append(ft.Container(txt(vazio, 13, cor=ft.Colors.ON_SURFACE_VARIANT), padding=ft.Padding.only(left=16, bottom=4)))
-        for t in tarefas:
-            itens.append(self.linha_tarefa(t, fora))
-        return itens
 
     def linha_tarefa(self, t, fora=False):
         pts = self.dados.pontos_da_tarefa(t)
@@ -270,6 +262,13 @@ class TarefasTela:
 
     def resgatar_tarefa(self, id_):
         ok, msg = self.dados.resgatar_tarefa(id_)
+        if (not ok) or msg:
+            self.aviso(msg)
+        self.render()
+
+    def resgatar_todas(self):
+        """Credita de uma vez todas as tarefas que estão aguardando resgate."""
+        ok, msg = self.dados.resgatar_todas()
         if (not ok) or msg:
             self.aviso(msg)
         self.render()

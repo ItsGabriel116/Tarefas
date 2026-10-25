@@ -3,6 +3,8 @@ celular (regras, dados, sincronização). Quem muda um deles precisa levar a mes
 
   python atualizar_nucleo.py          -> recalcula o NUCLEO.sha256 desta pasta (depois de mudar um arquivo do núcleo)
   python atualizar_nucleo.py --conferir  -> só confere (sai com erro se algum arquivo mudou)
+  python atualizar_nucleo.py --comparar PASTA  -> compara com o OUTRO projeto (PASTA = "pontos" ou "Celular" de lá);
+                                                  sai com erro se algum arquivo do núcleo for diferente
 
 No PC rode dentro de "pontos"; no celular rode dentro de "Celular" (ele usa a pasta "src").
 """
@@ -55,6 +57,18 @@ def ler(pasta):
 def main(argv):
     pasta = pasta_do_nucleo()
     atuais = calcular(pasta)
+    if "--comparar" in argv:
+        i = argv.index("--comparar")
+        if i + 1 >= len(argv):
+            print("Use: python atualizar_nucleo.py --comparar PASTA_DO_OUTRO_PROJETO")
+            return 2
+        outra = calcular(pasta_do_nucleo(os.path.abspath(argv[i + 1])))
+        diferentes = [n for n in NUCLEO if atuais.get(n) != outra.get(n)]
+        for n in diferentes:
+            print("diferente entre o PC e o celular:", n)
+        if not diferentes:
+            print("Núcleo idêntico nos dois projetos.")
+        return 1 if diferentes else 0
     if "--conferir" in argv:
         esperados = ler(pasta)
         if atuais != esperados:

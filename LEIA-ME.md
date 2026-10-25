@@ -4,6 +4,15 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.7
+
+- **Núcleo de novo igual ao do PC.** O `dados_tarefas.py` do celular estava atrás do PC (faltavam `resgatar_todas`, `quantas_aguardando_resgate` e os dois auxiliares). Os dois projetos voltaram a ter os 13 arquivos do núcleo idênticos, e o `atualizar_nucleo.py` ganhou `--comparar PASTA`, que compara com o outro projeto (rode no PC e no celular antes de entregar: `python atualizar_nucleo.py --comparar ..\Celular`).
+- **Novo: "Resgatar todas" na aba Tarefas.** Quando há tarefas marcadas aguardando resgate, aparece uma linha "N aguardando resgate · +pontos" com o botão **Resgatar todas**, como no PC (um só toque credita tudo e confere a sequência uma única vez).
+- **Código morto removido.** Do núcleo (nos dois projetos): `recalcular_custos`, `renomear_recompensa` e `renomear_tarefa`, que ninguém chamava. Só do celular: `_pagina_por_indice` (sobra do deslize entre abas), `mesclar_com`, `secao_tarefas`, `chave_por_rotulo` e as cópias soltas `src/icon.png` e `src/moeda.png` (o app usa as de `src/assets/`).
+- **Imports sem uso (cerca de 170).** Depois da divisão do `tela.py` cada módulo tinha ficado com o cabeçalho de imports inteiro. Agora cada um importa só o que usa. O novo `test_higiene.py` reprova imports sem uso, então isso não volta sem ninguém notar (e roda no GitHub antes de gerar o APK).
+- **Workflow (`gerar-apk.yml`):** novo passo que confere o `NUCLEO.sha256` e um aviso (não reprova) quando a versão do `pyproject.toml` é menor ou igual à do último Release.
+- **Testes:** 101 (eram 91): `test_resgatar_todas.py` (os mesmos do PC), `test_higiene.py` e a fumaça de "Resgatar todas" na tela.
+
 ## 0.9.6
 
 - **Corrigido: "não foi possível atualizar: 'page' object has no attribute 'launch_url'".** No Flet 1.x abrir um endereço é feito pelo serviço `UrlLauncher`; o app passou a usar esse serviço (com o jeito antigo como reserva). Afetava só o botão de atualizar o app.

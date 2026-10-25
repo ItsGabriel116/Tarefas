@@ -23,10 +23,6 @@ def caminho_dados():
     return os.path.join(base, "dados.json")
 
 
-def chave_por_rotulo(mapa, rotulo):
-    return next((k for k, v in mapa.items() if v == rotulo), None)
-
-
 def txt(valor, tam=14, negrito=False, cor=None, **kw):
     return ft.Text(str(valor), size=tam, weight=ft.FontWeight.BOLD if negrito else None, color=cor, **kw)
 

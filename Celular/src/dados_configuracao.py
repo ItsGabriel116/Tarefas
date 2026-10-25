@@ -8,10 +8,6 @@ from regras import (
 
 
 class ConfiguracaoMixin:
-    def recalcular_custos(self):
-        """Recompensas cadastradas por preço em R$ acompanham a taxa do ponto."""
-        reconstruir(self.d)
-
     def salvar_config(self, pontos, inicio_semana, sequencia=None, taxa=None):
         cfg = self.d["config"]
         cfg["pontos"] = pontos
