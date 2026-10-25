@@ -81,6 +81,10 @@ class AtualizadorTests(unittest.TestCase):
         finally:
             Falso.release = antigo
 
+    def test_pagina_do_release(self):
+        self.assertEqual(at.pagina_do_release("eu/app"), "https://github.com/eu/app/releases/latest")
+        self.assertEqual(at.pagina_do_release("eu/app", "v0.9.8"), "https://github.com/eu/app/releases/tag/v0.9.8")
+
     def test_config(self):
         import os, tempfile
         p = os.path.join(tempfile.mkdtemp(), "c.json")
