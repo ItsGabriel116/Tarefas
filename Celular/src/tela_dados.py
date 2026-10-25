@@ -6,6 +6,7 @@ import flet as ft
 
 import atualizador
 import backups
+import fundos
 import pacote
 import wifi_cliente
 from dados import CORES, DIAS_SEMANA, DIFICULDADES, MODOS, TIPOS, fmt_num, parse_reais
@@ -66,6 +67,11 @@ class DadosTela:
         cores = ft.Row([ft.Container(width=40, height=40, border_radius=20, bgcolor=hexa, key=f"cor_{nome}",
                                      border=ft.Border.all(3, ft.Colors.ON_SURFACE) if hexa.lower() == self.tema["cor"].lower() else None,
                                      on_click=lambda e, h=hexa: self.trocar_cor(h)) for nome, hexa in CORES.items()], spacing=10, wrap=True)
+        escolhido = fundos.fundo_valido(self.tema.get("fundo"))
+        amostras = ft.Row([ft.Container(width=40, height=40, border_radius=20, bgcolor=fundos.amostra(chave), key=f"fundo_{chave}",
+                                        tooltip=nome, border=ft.Border.all(3 if chave == escolhido else 1, ft.Colors.ON_SURFACE if chave == escolhido else ft.Colors.OUTLINE),
+                                        on_click=lambda e, c=chave: self.trocar_fundo(c)) for chave, (nome, _) in fundos.FUNDOS.items()],
+                          spacing=10, wrap=True)
         return ft.Column([self.barra_sub("Configurações"), ft.ListView(expand=True, padding=ft.Padding.symmetric(horizontal=16, vertical=4), spacing=10, controls=[
             txt("Pontos por dificuldade", 15, True), *grade, inicio,
             txt("Valor do ponto em reais", 15, True), taxa,
@@ -74,6 +80,7 @@ class DadosTela:
             txt("A sequência sobe 1 dia quando você conclui todas as recorrentes do dia.", 11, cor=cinza),
             ft.FilledButton("Salvar", icon=ft.Icons.SAVE, on_click=salvar, key="salvar_config"), msg,
             ft.Divider(), txt("Aparência (só neste aparelho)", 15, True), modo, txt("Cor de destaque", 12, cor=cinza), cores,
+            txt(f"Fundo (modo escuro): {fundos.FUNDOS[escolhido][0]}", 12, cor=cinza), amostras,
             ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
                       key="resgate_automatico", on_change=self.trocar_resgate_automatico),
             ft.Switch(label="Tema de Halloween em outubro", value=bool(self.tema.get("halloween", True)), key="halloween",
@@ -89,6 +96,10 @@ class DadosTela:
 
     def trocar_halloween(self, e):
         self.dados.definir_tema(halloween=bool(e.control.value))
+        self.render()
+
+    def trocar_fundo(self, chave):
+        self.dados.definir_tema(fundo=fundos.fundo_valido(chave))
         self.render()
 
     def trocar_cor(self, hexa):

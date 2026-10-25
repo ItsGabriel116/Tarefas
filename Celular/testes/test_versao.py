@@ -20,7 +20,8 @@ class VersaoTests(unittest.TestCase):
 
     def test_leia_me_comeca_pela_versao_atual(self):
         projeto = re.search(r'^version = "([^"]+)"', _ler("pyproject.toml"), re.M).group(1)
-        leia = open(os.path.join(os.path.dirname(RAIZ), "LEIA-ME.md"), encoding="utf-8").read()
+        with open(os.path.join(os.path.dirname(RAIZ), "LEIA-ME.md"), encoding="utf-8") as f:
+            leia = f.read()
         self.assertEqual(re.search(r"^## (\d+\.\d+\.\d+)", leia, re.M).group(1), projeto)
 
 

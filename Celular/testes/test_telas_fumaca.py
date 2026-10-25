@@ -79,6 +79,29 @@ class TelasFumacaTests(unittest.TestCase):
         self.assertEqual(t.dados.quantas_aguardando_resgate(), 0)
         self.assertGreater(t.dados.pontos, 0)
 
+    def test_fundo_escuro_escolhido_vira_tema_e_a_tela_de_configuracao_abre(self):
+        t = self.tela
+        for chave in ("onix", "ameixa", "padrao", "invalido"):
+            t.trocar_fundo(chave)
+            self.assertIn(t.tema["fundo"], ("onix", "ameixa", "padrao"))
+        t.trocar_fundo("onix")
+        escuro, bg = t._tema_escuro("#2f80ed", halloween=False)
+        self.assertIsNone(bg)  # com o Flet de verdade o fundo vai no esquema de cores, não na cor da página
+        t.sub, t.aba = "config", 3
+        t.render()
+        t.sub = None
+
+    def test_fundo_cai_para_a_cor_da_pagina_se_o_flet_nao_aceitar_o_esquema(self):
+        t = self.tela
+        t.trocar_fundo("onix")
+        with mock.patch.object(self.tela_mod.ft, "ColorScheme", side_effect=TypeError("campo desconhecido")), \
+                self.assertLogs(level="WARNING"):
+            t.page.theme_mode = self.tela_mod.ft.ThemeMode.DARK
+            _, bg = t._tema_escuro("#2f80ed", halloween=False)
+            self.assertEqual(bg, "#000000")
+            _, bg = t._tema_escuro("#2f80ed", halloween=True)  # Halloween tem o seu próprio fundo
+            self.assertEqual(bg, self.tela_mod.HALLOWEEN_FUNDO)
+
     def test_abrir_endereco_usa_o_servico_de_url(self):
         chamadas = []
 

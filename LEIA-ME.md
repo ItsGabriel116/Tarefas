@@ -4,6 +4,16 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.1
+
+Sem mudança no núcleo compartilhado.
+
+- **Novo: fundo do modo escuro, como no PC.** Em Mais > Configurações > Aparência, uma fileira de bolinhas escolhe o fundo: **Padrão**, **Ônix** (preto total, bom para tela OLED) e seis fundos coloridos escuros (**Meia-noite**, **Oceano**, **Floresta**, **Café**, **Vinho** e **Ameixa**). As cores das superfícies (janela, painéis, cartões, campos) seguem a mesma hierarquia nos oito; o texto, a cor de destaque e o modo claro não mudam, e em outubro o tema de Halloween continua com o fundo dele. A escolha fica em `tema["fundo"]` (a mesma chave do PC; é de cada aparelho). Novo módulo `fundos.py`, sem Flet. Se o Flet instalado recusar o esquema de cores, o app usa só a cor de fundo da página e registra um aviso, em vez de travar. **Vale conferir no aparelho** (não foi possível abrir o Flet de verdade ao montar esta entrega).
+- **`v_tarefas` dividida** (eram 121 linhas) em `_filtros_tarefas`, `_faixa_resgate`, `_blocos_tarefas` e `_rodape_tarefas`. Nada muda na tela.
+- **Testes do núcleo do PC agora rodam aqui também:** `test_dados.py` e `test_regras_tarefas.py` (33 testes sobre arquivos que são idênticos nos dois lados).
+- **`subir_versao.py`:** `python subir_versao.py 1.0.2` (dentro de `Celular`) muda a versão no `pyproject.toml`, no `VERSAO_APP` e no LEIA-ME de uma vez, e recusa versão igual ou menor. Sem argumento, só mostra se os três concordam. Novo `test_subir_versao.py`.
+- **Testes:** 147 (eram 105): `test_fundos.py`, `test_subir_versao.py`, os dois do núcleo e duas fumaças (fundo escolhido e recuo para a cor da página).
+
 ## 1.0.0
 
 - **Aba Tarefas reorganizada (só a aparência; as regras e o núcleo compartilhado não mudaram).** O objetivo foi deixar o celular tão arrumado quanto o PC:
