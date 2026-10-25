@@ -4,6 +4,13 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.4
+
+- **Histórico em arquivo próprio, como no PC.** Os eventos de pontos agora ficam em `dados.eventos.jsonl` (uma linha por evento, só com acréscimos) e o `dados.json` guarda só o estado (tarefas, recompensas, configurações). Cada ação grava poucas linhas em vez de reescrever o histórico inteiro, o que mantém o app rápido com anos de uso. Linha cortada por queda de energia é descartada sem aviso; linhas ruins no meio geram aviso.
+- **Conversão automática.** Na primeira abertura, o `dados.json` antigo (com os eventos dentro) é copiado para `dados.antes-do-historico-separado.json` e convertido. Nada muda na tela.
+- **Recuperação melhor.** Se o `dados.json` ou o arquivo de histórico estiver ilegível ou sumir, o app procura nas cópias de segurança (incluindo as diárias) antes de começar vazio, e avisa o que fez.
+- **Testes:** `test_eventos_separados.py` (12, os mesmos do PC). Total: 83. Sem mudança no núcleo compartilhado.
+
 ## 0.9.3
 
 - **Atualizar o app pelo celular (Mais > Dados e sincronização > Atualizar o app).** O botão **Buscar e baixar atualização** consulta o último Release do repositório; se a versão for maior que a instalada, pega o link temporário do APK e abre no navegador, que baixa o arquivo e mostra a instalação (o Android pede uma vez para permitir instalar do navegador). Como o repositório é privado, é preciso um token do GitHub (Settings > Developer settings > Fine-grained tokens, só neste repositório, **Contents: somente leitura**); ele fica guardado só no celular, em `atualizacao_config.json`. Os dados continuam, pois o APK é assinado com a mesma chave.
