@@ -1,0 +1,291 @@
+"""Lista de tarefas para celular - Configurações, Dados e sincronização, cópias de segurança e atualização."""
+import asyncio
+import io
+import json
+import logging
+import os
+from datetime import date, datetime
+
+import flet as ft
+
+import atualizador
+import backups
+import pacote
+import preferencias
+import wifi_cliente
+from dados import (
+    CORES, DIAS_CURTOS, DIAS_SEMANA, DIFICULDADES, MODOS, ORDENACOES, TIPOS, Dados,
+    UNIDADES, chave_nome, custo_por_preco, fmt_data_br, fmt_num, fmt_reais, intervalo_valido, limite_valido, parse_data_br,
+    parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
+)
+from tela_base import (
+    HALLOWEEN_COR, HALLOWEEN_FUNDO, HALLOWEEN_MES, TEMAS, VERSAO_APP, caminho_dados, chave_por_rotulo, etiqueta,
+    halloween_ativo, moeda, txt,
+)
+
+
+class DadosTela:
+    # ------------------------------------------------------------ configurações
+    def v_config(self):
+        cfg = self.dados.d["config"]
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        campos_pts = {}
+        grade = [ft.Row([ft.Container(width=96)] + [txt(r, 12, True, expand=True, text_align=ft.TextAlign.CENTER) for r in DIFICULDADES.values()], spacing=6)]
+        for tipo, rotulo in TIPOS.items():
+            linha = [ft.Container(txt(rotulo, 13), width=96)]
+            for dif in DIFICULDADES:
+                tf = ft.TextField(value=str(cfg["pontos"][tipo][dif]), keyboard_type=ft.KeyboardType.NUMBER, dense=True, expand=True,
+                                  text_align=ft.TextAlign.CENTER, key=f"pts_{tipo}_{dif}")
+                campos_pts[(tipo, dif)] = tf
+                linha.append(tf)
+            grade.append(ft.Row(linha, spacing=6))
+        inicio = ft.Dropdown(label="A semana começa na", value=str(cfg["inicio_semana"]), dense=True, key="inicio_semana",
+                             options=[ft.DropdownOption(key=str(i), text=n) for i, n in enumerate(DIAS_SEMANA)])
+        taxa = ft.TextField(label="1 ponto vale (R$)", value=fmt_num(cfg["taxa_ponto"]), keyboard_type=ft.KeyboardType.NUMBER, dense=True, key="taxa")
+        seq = cfg["sequencia"]
+        seq_ativa = ft.Switch(label="Bônus por sequência de dias", value=seq["ativa"], key="seq_ativa")
+        seq_bonus = ft.TextField(label="Bônus por dia (pontos)", value=str(seq["bonus_por_dia"]), keyboard_type=ft.KeyboardType.NUMBER, dense=True, expand=True, key="seq_bonus")
+        seq_teto = ft.TextField(label="Teto de dias", value=str(seq["teto_dias"]), keyboard_type=ft.KeyboardType.NUMBER, dense=True, expand=True, key="seq_teto")
+        msg = ft.Text("", size=12)
+        self.campos = {"pts": campos_pts, "inicio": inicio, "taxa": taxa, "seq_ativa": seq_ativa, "seq_bonus": seq_bonus, "seq_teto": seq_teto, "msg": msg}
+
+        def salvar(e):
+            try:
+                novos = {t: {} for t in TIPOS}
+                for (tipo, dif), tf in campos_pts.items():
+                    v = int((tf.value or "").strip())
+                    if v < 0:
+                        raise ValueError
+                    novos[tipo][dif] = v
+                bonus, teto = int((seq_bonus.value or "").strip()), int((seq_teto.value or "").strip())
+                if bonus < 0 or teto < 1:
+                    raise ValueError
+            except ValueError:
+                msg.value, msg.color = "Use apenas números inteiros (teto de dias: 1 ou mais).", ft.Colors.ERROR
+                self.page.update()
+                return
+            valor_taxa = parse_reais(taxa.value or "")
+            if not valor_taxa:
+                msg.value, msg.color = "Informe o valor do ponto em reais (por exemplo, 0,10).", ft.Colors.ERROR
+                self.page.update()
+                return
+            self.dados.salvar_config(novos, int(inicio.value), {"ativa": bool(seq_ativa.value), "bonus_por_dia": bonus, "teto_dias": teto}, valor_taxa)
+            self.render()
+            self.aviso("Configurações salvas.")
+
+        modo = ft.Dropdown(label="Modo", value=self.tema["modo"], dense=True, key="modo", on_select=self.trocar_modo,
+                           options=[ft.DropdownOption(key=k, text=v) for k, v in MODOS.items()])
+        cores = ft.Row([ft.Container(width=40, height=40, border_radius=20, bgcolor=hexa, key=f"cor_{nome}",
+                                     border=ft.Border.all(3, ft.Colors.ON_SURFACE) if hexa.lower() == self.tema["cor"].lower() else None,
+                                     on_click=lambda e, h=hexa: self.trocar_cor(h)) for nome, hexa in CORES.items()], spacing=10, wrap=True)
+        return ft.Column([self.barra_sub("Configurações"), ft.ListView(expand=True, padding=ft.Padding.symmetric(horizontal=16, vertical=4), spacing=10, controls=[
+            txt("Pontos por dificuldade", 15, True), *grade, inicio,
+            txt("Valor do ponto em reais", 15, True), taxa,
+            txt("Recompensas com preço em R$ acompanham este valor.", 11, cor=cinza),
+            txt("Bônus por sequência de dias", 15, True), seq_ativa, ft.Row([seq_bonus, seq_teto], spacing=8),
+            txt("A sequência sobe 1 dia quando você conclui todas as recorrentes do dia.", 11, cor=cinza),
+            ft.FilledButton("Salvar", icon=ft.Icons.SAVE, on_click=salvar, key="salvar_config"), msg,
+            ft.Divider(), txt("Aparência (só neste aparelho)", 15, True), modo, txt("Cor de destaque", 12, cor=cinza), cores,
+            ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
+                      key="resgate_automatico", on_change=self.trocar_resgate_automatico),
+            ft.Switch(label="Tema de Halloween em outubro", value=bool(self.tema.get("halloween", True)), key="halloween",
+                      on_change=self.trocar_halloween),
+            ft.Container(height=30)])], expand=True, spacing=0)
+
+    def trocar_modo(self, e):
+        self.dados.definir_tema(modo=e.control.value)
+        self.render()
+
+    def trocar_resgate_automatico(self, e):
+        self._guardar_pref(resgate_automatico=bool(e.control.value))
+
+    def trocar_halloween(self, e):
+        self.dados.definir_tema(halloween=bool(e.control.value))
+        self.render()
+
+    def trocar_cor(self, hexa):
+        self.dados.definir_tema(cor=hexa)
+        self.render()
+
+    # ------------------------------------------------- dados e sincronização
+    def v_dados(self):
+        d = self.dados
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        resumo = (f"Neste aparelho: {len(d.d['tarefas'])} tarefas, {len(d.d['recompensas'])} recompensas, "
+                  f"{len(d.d['eventos'])} registros de pontos.")
+        self.campos = {"resumo": ft.Text("", size=12)}
+        saida = self.campos["resumo"]
+
+        async def exportar(e):
+            destino = await self.seletor.save_file(
+                dialog_title="Salvar cópia dos dados", file_name=pacote.NOME_PADRAO, file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=["zip"], src_bytes=pacote.criar_pacote(d))
+            saida.value = "Cópia salva." if destino else "Cópia cancelada."
+            saida.color = None
+            self.page.update()
+
+        async def importar(e):
+            achados = await self.seletor.pick_files(
+                dialog_title="Escolha o arquivo de dados do outro aparelho", file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=["zip", "json"], with_data=True)
+            if not achados:
+                return
+            arq = achados[0]
+            try:
+                bruto = arq.bytes if arq.bytes else open(arq.path, "rb").read()
+                saida.value = self.mesclar_bytes(bruto)
+                saida.color = ft.Colors.GREEN_400
+            except Exception as erro:
+                saida.value = f"Não consegui usar esse arquivo: {erro}"
+                saida.color = ft.Colors.ERROR
+            self.render()
+
+        ip_field = ft.TextField(label="IP do PC (opcional: em branco, o app procura sozinho)", value=self.wifi_config.get("ip", ""))
+        token_field = ft.TextField(label="Código de pareamento", value=self.wifi_config.get("token", ""), password=True, can_reveal_password=True)
+        status_wifi = ft.Text(self.resumo_sinc(), size=12, color=cinza)
+
+        def salvar_wifi(e):
+            cfg = {"ip": ip_field.value.strip(), "token": token_field.value.strip(), "ativa": True}
+            wifi_cliente.salvar_config(self.wifi_config_path, cfg)
+            self.wifi_config = cfg
+            self._pedir_sync = True
+            status_wifi.value = "Configuração salva. Sincronizando em instantes…"
+            status_wifi.color = ft.Colors.GREEN_400
+            self.page.update()
+
+        async def sincronizar_agora(e):
+            cfg = {"ip": ip_field.value.strip(), "token": token_field.value.strip(), "ativa": True}
+            wifi_cliente.salvar_config(self.wifi_config_path, cfg)
+            self.wifi_config = cfg
+            status_wifi.value = "Conectando ao PC…"
+            status_wifi.color = None
+            self.page.update()
+            ok, msg = await self.sincronizar_uma_vez(cfg["ip"], cfg["token"])
+            if ok:
+                status_wifi.value = "Sincronização concluída."
+                status_wifi.color = ft.Colors.GREEN_400
+            else:
+                status_wifi.value = f"Não foi possível sincronizar: {msg}."
+                status_wifi.color = ft.Colors.ERROR
+            self.page.update()
+
+        repo_field = ft.TextField(label="Repositório (dono/nome)", value=self.atualizacao_config.get("repo", ""), key="atu_repo")
+        tok_atu_field = ft.TextField(label="Token do GitHub (só leitura)", value=self.atualizacao_config.get("token", ""),
+                                     password=True, can_reveal_password=True, key="atu_token")
+        status_atu = ft.Text(f"Versão instalada: {self.versao_app}", size=12, color=cinza)
+
+        async def atualizar_app(e):
+            repo = atualizador.normalizar_repo(repo_field.value)
+            token = tok_atu_field.value.strip()
+            if not repo or not token:
+                status_atu.value = "Preencha o repositório (dono/nome) e o token."
+                status_atu.color = ft.Colors.ERROR
+                self.page.update()
+                return
+            atualizador.salvar_config(self.atualizacao_config_path, {"repo": repo, "token": token})
+            self.atualizacao_config = {"repo": repo, "token": token}
+            status_atu.value = "Procurando versão nova…"
+            status_atu.color = None
+            self.page.update()
+            try:
+                info, texto = await asyncio.to_thread(atualizador.procurar_atualizacao, repo, token, self.versao_app)
+                if info:
+                    link = await asyncio.to_thread(atualizador.link_do_apk, repo, token, info["asset_id"])
+                    texto += " Baixando… quando terminar, toque no arquivo para instalar."
+                    aberto = self.page.launch_url(link)
+                    if asyncio.iscoroutine(aberto):
+                        await aberto
+                status_atu.value = texto
+                status_atu.color = ft.Colors.GREEN_400
+            except atualizador.ErroAtualizacao as erro:
+                status_atu.value = f"Não foi possível atualizar: {erro}."
+                status_atu.color = ft.Colors.ERROR
+            except Exception as erro:
+                logging.exception("Falha ao atualizar o app")
+                status_atu.value = f"Não foi possível atualizar: {erro}."
+                status_atu.color = ft.Colors.ERROR
+            self.page.update()
+
+        return ft.Column([self.barra_sub("Dados e sincronização"), ft.ListView(expand=True, padding=16, spacing=12, controls=[
+            txt(resumo, 13),
+            txt("Sincronização por Wi-Fi local. No PC, abra Configurações e copie o código de pareamento; o app acha o PC sozinho na rede "
+                "(preencha o IP só se isso não funcionar). O programa do PC precisa estar rodando. O celular continua funcionando offline "
+                "e sincroniza ao abrir, depois de cada alteração e a cada 30 segundos quando o PC estiver acessível.", 12, cor=cinza),
+            ip_field, token_field,
+            ft.Row([ft.FilledButton("Salvar configuração", icon=ft.Icons.SAVE, on_click=salvar_wifi), ft.OutlinedButton("Sincronizar agora", icon=ft.Icons.SYNC, on_click=sincronizar_agora)], wrap=True),
+            status_wifi,
+            ft.Divider(),
+            txt("Alternativa por arquivo", 13, negrito=True),
+            txt("Se necessário, também é possível exportar ou juntar uma cópia dos dados. Os registros dos dois lados se somam.", 12, cor=cinza),
+            ft.FilledButton("Exportar cópia dos dados", icon=ft.Icons.UPLOAD_FILE, on_click=exportar, key="exportar"),
+            ft.OutlinedButton("Importar e juntar dados de outro aparelho", icon=ft.Icons.DOWNLOAD, on_click=importar, key="importar"),
+            saida,
+            ft.Divider(),
+            txt("Cópias de segurança", 13, negrito=True),
+            txt("O app guarda sozinho uma cópia completa por dia (as 5 mais recentes) e outra antes de aplicar uma sincronização. "
+                "Ao restaurar, os dados atuais são guardados antes, então dá para voltar atrás. A aparência deste aparelho não muda.",
+                12, cor=cinza),
+            ft.OutlinedButton("Fazer uma cópia agora", icon=ft.Icons.BACKUP, on_click=self.fazer_copia_agora, key="copia_agora"),
+            *self._linhas_copias(cinza),
+            ft.Divider(),
+            txt("Atualizar o app", 13, negrito=True),
+            txt("Procura no repositório do GitHub uma versão mais nova e, se houver, baixa o APK e abre a instalação (o Android "
+                "pode pedir uma vez para permitir instalar do navegador). Como o repositório é privado, crie em GitHub > Settings > "
+                "Developer settings > Fine-grained tokens um token só para este repositório, com a permissão Contents: somente leitura. "
+                "Os dados são mantidos.", 12, cor=cinza),
+            repo_field, tok_atu_field,
+            ft.FilledButton("Buscar e baixar atualização", icon=ft.Icons.SYSTEM_UPDATE, on_click=atualizar_app, key="atualizar_app"),
+            status_atu])], expand=True, spacing=0)
+
+    def _linhas_copias(self, cinza):
+        """Uma linha por cópia de segurança (as mais recentes), com o botão de restaurar."""
+        copias = self.dados.listar_backups()
+        if not copias:
+            return [txt("Nenhuma cópia encontrada ainda.", 12, cor=cinza)]
+        linhas = []
+        for item in copias[:8]:
+            linhas.append(ft.Row([
+                ft.Column([txt(f"{item['quando']:%d/%m/%Y %H:%M}", 13),
+                           txt(f"{item['tipo']} · {backups.tamanho_legivel(item['tamanho'])}", 11, cor=cinza)],
+                          spacing=0, expand=True),
+                ft.OutlinedButton("Restaurar", on_click=lambda e, c=item["caminho"], r=item["tipo"], q=item["quando"]: self.restaurar_copia(c, r, q)),
+            ], vertical_alignment=ft.CrossAxisAlignment.CENTER))
+        if len(copias) > 8:
+            linhas.append(txt(f"(mostrando as 8 mais recentes de {len(copias)})", 11, cor=cinza))
+        return linhas
+
+    def fazer_copia_agora(self, e=None):
+        try:
+            self.dados.backup_manual()
+        except OSError as erro:
+            self.aviso(f"Não consegui salvar a cópia: {erro}")
+            return
+        self.aviso("Cópia guardada.")
+        self.render()
+
+    def restaurar_copia(self, caminho, rotulo, quando):
+        """Pede confirmação e troca os dados pelos da cópia (os atuais ficam guardados antes)."""
+        def executar():
+            ok, msg = self.dados.restaurar_backup(caminho)
+            self.aviso(msg)
+            if ok:
+                self.cache_imagens.clear()
+
+        self.dialogo(
+            "Restaurar esta cópia?",
+            ft.Column([
+                txt(f"Cópia de {quando:%d/%m/%Y %H:%M} ({rotulo}).", 13),
+                txt("Os dados atuais (tarefas, recompensas e pontos) serão trocados pelos da cópia. Uma cópia dos dados atuais "
+                    "é guardada antes, então dá para voltar atrás.", 12),
+                txt("Atenção: se o PC tem dados mais novos, a próxima sincronização traz de volta o que a cópia não tem. "
+                    "Para voltar mesmo no tempo, restaure também no PC.", 12, cor=ft.Colors.ORANGE_400),
+            ], tight=True, spacing=8),
+            executar, texto_ok="Restaurar",
+        )
+
+    def mesclar_bytes(self, conteudo):
+        """Junta o pacote (.zip ou .json) com os dados deste aparelho; devolve uma frase de resumo."""
+        return pacote.juntar_em(self.dados, conteudo)
+
+    def mesclar_com(self, remoto):
+        return self.mesclar_bytes(json.dumps(remoto).encode("utf-8"))

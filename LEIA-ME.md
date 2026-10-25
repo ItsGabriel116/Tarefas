@@ -4,6 +4,14 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.5
+
+- **Aviso de sincronização parada.** Se a sincronização estiver ligada e a última que deu certo tiver 3 dias ou mais, aparece uma linha discreta em vermelho no cabeçalho ("Sem sincronizar com o PC há N dias…"). O momento da última sincronização agora é guardado (`preferencias.json`), então vale também depois de fechar e abrir o app.
+- **Resgate ao marcar (opcional).** Em Mais > Configurações, o botão "Resgatar os pontos ao marcar a tarefa" faz os pontos entrarem na hora, sem o segundo toque. Desligado por padrão; vale só neste aparelho e não muda nada no PC.
+- **`tela.py` dividido em módulos:** `tela_base.py` (constantes e componentes), `tela_tarefas.py`, `tela_recompensas.py`, `tela_mais.py` (estatísticas, menu Mais, histórico), `tela_dados.py` (configurações, dados e sincronização, cópias, atualização) e `tela.py` (estado, tema e sincronização). Nada muda na tela. As miniaturas das fotos já eram guardadas em cache.
+- **Build:** o cache do Gradle passou a ser feito no mesmo cache do Flutter (o do `setup-java` nunca achava os arquivos, porque o projeto Android só existe depois do `flet build`). As actions continuam por versão (`@v4`), não por hash.
+- **Testes:** `test_preferencias.py` e `test_telas_fumaca.py` (abre todas as telas com um Flet de mentira; é pulado quando o Flet de verdade está instalado). Total: 90. Sem mudança no núcleo compartilhado.
+
 ## 0.9.4
 
 - **Histórico em arquivo próprio, como no PC.** Os eventos de pontos agora ficam em `dados.eventos.jsonl` (uma linha por evento, só com acréscimos) e o `dados.json` guarda só o estado (tarefas, recompensas, configurações). Cada ação grava poucas linhas em vez de reescrever o histórico inteiro, o que mantém o app rápido com anos de uso. Linha cortada por queda de energia é descartada sem aviso; linhas ruins no meio geram aviso.

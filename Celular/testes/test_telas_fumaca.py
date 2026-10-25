@@ -1,0 +1,89 @@
+"""Fumaça das telas do celular sem o Flet: com um Flet de mentira (que aceita qualquer chamada), abre cada tela e
+confere que não falta nenhum nome nem método depois da divisão de tela.py em módulos. Não testa a aparência."""
+import asyncio
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import flet  # noqa: F401
+    TEM_FLET = True
+except ImportError:
+    TEM_FLET = False
+
+
+class FletFalso(mock.MagicMock):
+    pass
+
+
+@unittest.skipIf(TEM_FLET, "com o Flet de verdade a fumaça é outra (rodar no aparelho)")
+class TelasFumacaTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["LT_DADOS"] = self.tmp.name
+        self.antes = {k: sys.modules.get(k) for k in ("flet", "tela", "tela_base", "tela_tarefas", "tela_recompensas", "tela_mais", "tela_dados")}
+        sys.modules["flet"] = FletFalso()
+        for k in ("tela", "tela_base", "tela_tarefas", "tela_recompensas", "tela_mais", "tela_dados"):
+            sys.modules.pop(k, None)
+        import tela
+        self.tela_mod = tela
+        pagina = mock.MagicMock()
+        pagina.services = []
+        self.tela = tela.Tela(pagina, tela.caminho_dados())
+
+    def tearDown(self):
+        for k, v in self.antes.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+        os.environ.pop("LT_DADOS", None)
+        self.tmp.cleanup()
+
+    def test_abre_todas_as_abas_e_sub_telas(self):
+        t = self.tela
+        t.dados.adicionar_tarefa("Ler", "outra", "facil")
+        for aba in range(4):
+            t.aba, t.sub = aba, None
+            t.render()
+        t.aba = 3
+        for sub in ("historico", "config", "dados"):
+            t.sub = sub
+            t.render()
+        t.sub = None
+
+    def test_marcar_com_e_sem_resgate_automatico(self):
+        t = self.tela
+        t.dados.adicionar_tarefa("Ler", "outra", "facil")
+        tid = t.dados.d["tarefas"][0]["id"]
+        t.alternar(tid)
+        self.assertTrue(t.dados.d["tarefas"][0]["resgate_pendente"])
+        t.alternar(tid)  # desmarca
+        t.prefs["resgate_automatico"] = True
+        t.alternar(tid)
+        self.assertFalse(t.dados.d["tarefas"][0].get("resgate_pendente"))
+        self.assertGreater(t.dados.pontos, 0)
+
+    def test_aviso_de_sincronizacao_parada(self):
+        from datetime import datetime, timedelta
+        t = self.tela
+        t.wifi_config = {"token": "123456", "ativa": True}
+        t.ultima_sinc = datetime.now() - timedelta(days=4)
+        self.assertIn("4 dias", t.aviso_sinc_parada())
+        t.ultima_sinc = datetime.now()
+        self.assertEqual(t.aviso_sinc_parada(), "")
+        t.wifi_config = {}
+        t.ultima_sinc = datetime.now() - timedelta(days=9)
+        self.assertEqual(t.aviso_sinc_parada(), "")
+
+    def test_ultima_sincronizacao_sobrevive_a_reabertura(self):
+        t = self.tela
+        t._guardar_pref(ultima_sinc_ok="2026-10-20T08:00:00")
+        outra = self.tela_mod.Tela(mock.MagicMock(services=[]), t.caminho)
+        self.assertEqual(outra.ultima_sinc.day, 20)
+
+
+if __name__ == "__main__":
+    unittest.main()
