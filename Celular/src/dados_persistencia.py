@@ -9,10 +9,7 @@ import time
 import backups
 
 from regras import (
-    ABAS, MUITO_ANTIGO, ORDENACOES, PADRAO, TAXA_PADRAO,
-    VERSAO_DADOS, _mesclar, copy, date, datetime,
-    json, os, pasta_app, periodo_da_tarefa, reconstruir,
-    instante, shutil, timedelta, uuid,
+    PADRAO, VERSAO_DADOS, _mesclar, copy, datetime, json, os, pasta_app, reconstruir, instante, shutil, uuid,
 )
 
 

@@ -49,14 +49,6 @@ class RecompensasMixin:
         reconstruir(self.d)
         self.salvar()
 
-    def renomear_recompensa(self, id_, nome):
-        r = self._achar("recompensas", id_)
-        nome = nome.strip()
-        if r and nome:
-            r["nome"] = nome
-            self._tocar(r)
-            self.salvar()
-
     def definir_imagem_recompensa(self, id_, imagem, original=None, recorte=None):
         r = self._achar("recompensas", id_)
         if r:

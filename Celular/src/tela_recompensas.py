@@ -1,27 +1,11 @@
 """Lista de tarefas para celular - aba Recompensas."""
-import asyncio
-import io
-import json
-import logging
 import os
-from datetime import date, datetime
+from datetime import datetime
 
 import flet as ft
 
-import atualizador
-import backups
-import pacote
-import preferencias
-import wifi_cliente
-from dados import (
-    CORES, DIAS_CURTOS, DIAS_SEMANA, DIFICULDADES, MODOS, ORDENACOES, TIPOS, Dados,
-    UNIDADES, chave_nome, custo_por_preco, fmt_data_br, fmt_num, fmt_reais, intervalo_valido, limite_valido, parse_data_br,
-    parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
-)
-from tela_base import (
-    HALLOWEEN_COR, HALLOWEEN_FUNDO, HALLOWEEN_MES, TEMAS, VERSAO_APP, caminho_dados, chave_por_rotulo, etiqueta,
-    halloween_ativo, moeda, txt,
-)
+from dados import ORDENACOES, custo_por_preco, fmt_num, fmt_reais, parse_reais
+from tela_base import etiqueta, halloween_ativo, moeda, txt
 
 
 class RecompensasTela:

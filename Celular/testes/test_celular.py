@@ -1,6 +1,5 @@
 """Testes do núcleo do app do celular (sem Flet, sem rede). Rode de dentro de Celular/:
     PYTHONPATH=src python -m unittest discover -s testes -v"""
-import json
 import os
 import tempfile
 import unittest

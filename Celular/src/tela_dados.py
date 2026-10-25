@@ -1,27 +1,15 @@
 """Lista de tarefas para celular - Configurações, Dados e sincronização, cópias de segurança e atualização."""
 import asyncio
-import io
-import json
 import logging
-import os
-from datetime import date, datetime
 
 import flet as ft
 
 import atualizador
 import backups
 import pacote
-import preferencias
 import wifi_cliente
-from dados import (
-    CORES, DIAS_CURTOS, DIAS_SEMANA, DIFICULDADES, MODOS, ORDENACOES, TIPOS, Dados,
-    UNIDADES, chave_nome, custo_por_preco, fmt_data_br, fmt_num, fmt_reais, intervalo_valido, limite_valido, parse_data_br,
-    parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
-)
-from tela_base import (
-    HALLOWEEN_COR, HALLOWEEN_FUNDO, HALLOWEEN_MES, TEMAS, VERSAO_APP, caminho_dados, chave_por_rotulo, etiqueta,
-    halloween_ativo, moeda, txt,
-)
+from dados import CORES, DIAS_SEMANA, DIFICULDADES, MODOS, TIPOS, fmt_num, parse_reais
+from tela_base import txt
 
 
 class DadosTela:
@@ -284,6 +272,3 @@ class DadosTela:
     def mesclar_bytes(self, conteudo):
         """Junta o pacote (.zip ou .json) com os dados deste aparelho; devolve uma frase de resumo."""
         return pacote.juntar_em(self.dados, conteudo)
-
-    def mesclar_com(self, remoto):
-        return self.mesclar_bytes(json.dumps(remoto).encode("utf-8"))

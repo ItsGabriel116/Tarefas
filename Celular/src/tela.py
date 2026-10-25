@@ -6,26 +6,18 @@ tela_mais e tela_dados; esta classe junta tudo e cuida do estado, do tema e da s
 """
 import asyncio
 import io
-import json
 import logging
 import os
-from datetime import date, datetime
+from datetime import datetime
 
 import flet as ft
 
 import atualizador
-import backups
-import pacote
 import preferencias
 import wifi_cliente
-from dados import (
-    CORES, DIAS_CURTOS, DIAS_SEMANA, DIFICULDADES, MODOS, ORDENACOES, TIPOS, Dados,
-    UNIDADES, chave_nome, custo_por_preco, fmt_data_br, fmt_num, fmt_reais, intervalo_valido, limite_valido, parse_data_br,
-    parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
-)
+from dados import Dados
 from tela_base import (
-    HALLOWEEN_COR, HALLOWEEN_FUNDO, HALLOWEEN_MES, TEMAS, VERSAO_APP, caminho_dados, chave_por_rotulo, etiqueta,
-    definir_halloween_permitido, halloween_ativo, moeda, txt,
+    HALLOWEEN_COR, HALLOWEEN_FUNDO, TEMAS, VERSAO_APP, caminho_dados, definir_halloween_permitido, halloween_ativo,
 )
 from tela_dados import DadosTela
 from tela_mais import MaisTela
@@ -246,11 +238,6 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.aba = int(e.control.selected_index)
         self.sub = None
         self.render()
-
-    def _pagina_por_indice(self, indice):
-        """Cria o conteúdo de uma aba vizinha sem alterar a aba selecionada."""
-        criadores = [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais]
-        return criadores[indice]()
 
     def _iniciar_deslize(self, e):
         """Prepara as duas páginas para que o conteúdo acompanhe o dedo em tempo real."""

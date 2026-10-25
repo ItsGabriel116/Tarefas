@@ -92,14 +92,6 @@ class TarefasMixin:
         reconstruir(self.d)  # mudou de tipo: o período muda e ela volta como tarefa em aberto
         self.salvar()
 
-    def renomear_tarefa(self, id_, nome):
-        t = self._achar("tarefas", id_)
-        nome = nome.strip()
-        if t and nome:
-            t["nome"] = nome
-            self._tocar(t)
-            self.salvar()
-
     def remover_tarefa(self, id_):
         self._remover("tarefas", id_)
         self.salvar()
@@ -156,6 +148,7 @@ class TarefasMixin:
             "tem_diarias": bool(hoje_lista),
             "ha_diarias": any(conta_na_sequencia(t) for t in self.d["tarefas"]),
             "faltam": sum(1 for t in hoje_lista if not t["concluida"]),
+            "total": len(hoje_lista),
             "proximo_bonus": cfg["bonus_por_dia"] * min(dias + 1, cfg["teto_dias"]),
         }
 
@@ -216,6 +209,26 @@ class TarefasMixin:
         self.salvar()
         return True, aviso
 
+    def _creditar_pendente(self, t):
+        """Credita uma tarefa pendente (sem salvar nem checar a sequência). Retorna os pontos."""
+        pts = self.pontos_da_tarefa(t)
+        self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
+                     periodo=periodo_da_tarefa(self.d, t), resgate_manual=True)
+        t["resgate_pendente"] = False
+        t.pop("resgate_pendente_em", None)
+        self._tocar(t)
+        return pts
+
+    def _aviso_sequencia(self):
+        res = self._verificar_sequencia()
+        if not res:
+            return ""
+        dias, bonus = res
+        aviso = f" Sequência de {dias} dia{'s' if dias != 1 else ''}!"
+        if bonus:
+            aviso += f" Bônus: +{bonus}."
+        return aviso
+
     def resgatar_tarefa(self, id_):
         """Credita uma tarefa pendente uma única vez e verifica a sequência das recorrentes."""
         t = self._achar("tarefas", id_)
@@ -224,23 +237,36 @@ class TarefasMixin:
         if not t.get("resgate_pendente"):
             return False, "Esta tarefa não está aguardando resgate."
         # A verificação do estado e o evento são gravados juntos; repetir a ação não duplica pontos.
-        pts = self.pontos_da_tarefa(t)
-        self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
-                     periodo=periodo_da_tarefa(self.d, t), resgate_manual=True)
-        t["resgate_pendente"] = False
-        t.pop("resgate_pendente_em", None)
-        self._tocar(t)
+        pts = self._creditar_pendente(t)
         reconstruir(self.d)
-        aviso = ""
-        if conta_na_sequencia(t):
-            res = self._verificar_sequencia()
-            if res:
-                dias, bonus = res
-                aviso = f" Sequência de {dias} dia{'s' if dias != 1 else ''}!"
-                if bonus:
-                    aviso += f" Bônus: +{bonus}."
+        aviso = self._aviso_sequencia() if conta_na_sequencia(t) else ""
         self.salvar()
         return True, f"+{pts} pontos resgatados.{aviso}"
+
+    def quantas_aguardando_resgate(self):
+        """Quantas tarefas estão marcadas e aguardando resgate (para o botão "Resgatar todas")."""
+        return sum(1 for t in self.d["tarefas"] if t.get("resgate_pendente") and not t.get("arquivada"))
+
+    def resgatar_todas(self):
+        """Resgata de uma vez todas as tarefas aguardando resgate, com uma só gravação. As de dias anteriores
+        entram como resgate automático (do dia em que foram marcadas); as de hoje valem hoje, e a sequência
+        das recorrentes é conferida uma única vez no fim. Retorna (ok, mensagem)."""
+        automaticas = self.resgatar_pendentes(salvar=False)
+        pendentes = [t for t in self.d["tarefas"] if t.get("resgate_pendente") and not t.get("arquivada")]
+        if not pendentes and not automaticas:
+            return False, "Não há tarefas aguardando resgate."
+        total = 0
+        sequencia = False
+        for t in pendentes:
+            total += self._creditar_pendente(t)
+            sequencia = sequencia or bool(conta_na_sequencia(t))
+        reconstruir(self.d)
+        aviso = self._aviso_sequencia() if sequencia else ""
+        self.salvar()
+        n = len(pendentes)
+        if not n:
+            return True, "Resgate automático dos dias anteriores concluído."
+        return True, f"{n} tarefa{'s' if n != 1 else ''} resgatada{'s' if n != 1 else ''}: +{total} pontos.{aviso}"
 
     def resgatar_pendentes(self, salvar=True):
         """Resgata sozinho as pendências de dias anteriores (seguro para chamadas repetidas). O resgate vale

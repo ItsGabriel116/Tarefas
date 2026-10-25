@@ -66,6 +66,19 @@ class TelasFumacaTests(unittest.TestCase):
         self.assertFalse(t.dados.d["tarefas"][0].get("resgate_pendente"))
         self.assertGreater(t.dados.pontos, 0)
 
+    def test_resgatar_todas_pela_tela(self):
+        t = self.tela
+        for nome in ("Ler", "Correr"):
+            t.dados.adicionar_tarefa(nome, "outra", "facil")
+        for tarefa in list(t.dados.d["tarefas"]):
+            t.alternar(tarefa["id"])
+        self.assertEqual(t.dados.quantas_aguardando_resgate(), 2)
+        t.aba, t.sub = 0, None
+        t.render()  # com tarefas aguardando, a faixa "Resgatar todas" aparece
+        t.resgatar_todas()
+        self.assertEqual(t.dados.quantas_aguardando_resgate(), 0)
+        self.assertGreater(t.dados.pontos, 0)
+
     def test_abrir_endereco_usa_o_servico_de_url(self):
         chamadas = []
 

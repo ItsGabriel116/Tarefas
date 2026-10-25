@@ -1,5 +1,4 @@
 """Resgate pendente sincronizado entre aparelhos e aviso de versões diferentes (arquivo igual no PC e no celular)."""
-import copy
 import os
 import tempfile
 import unittest

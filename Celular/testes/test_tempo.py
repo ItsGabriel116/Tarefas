@@ -3,7 +3,7 @@ import copy
 import os
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 import dados
 import sync
