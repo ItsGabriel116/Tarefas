@@ -4,6 +4,10 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.9
+
+- **Corrigido: a versão mostrada no app (e enviada ao PC) ficou em 0.9.6** nas entregas 0.9.7 e 0.9.8, embora o APK fosse mais novo. Isso fazia o botão de atualizar achar que sempre havia versão nova e o PC avisar "versão antiga". O app agora mostra a versão certa. O novo `test_versao.py` reprova a entrega se `VERSAO_APP` (em `tela_base.py`) for diferente da `version` do `pyproject.toml` ou se o LEIA-ME não começar pela versão atual; ele roda no GitHub antes de gerar o APK.
+
 ## 0.9.8
 
 - **Corrigido: o download da atualização chegava a 100% e nunca terminava.** O app abria o link na janelinha interna do navegador, onde o download do APK trava. Agora ele pede o navegador de verdade (Chrome), que baixa com notificação e abre a instalação ao tocar nela.
