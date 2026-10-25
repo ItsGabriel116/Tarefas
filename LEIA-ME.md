@@ -4,6 +4,12 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.8
+
+- **Corrigido: o download da atualização chegava a 100% e nunca terminava.** O app abria o link na janelinha interna do navegador, onde o download do APK trava. Agora ele pede o navegador de verdade (Chrome), que baixa com notificação e abre a instalação ao tocar nela.
+- **Novo botão "Abrir a página de Releases no navegador"** (em Atualizar o app): plano B que abre a página do Release no GitHub, onde você já está conectado, para baixar o APK de lá se o download direto falhar.
+- Sem mudança no núcleo compartilhado.
+
 ## 0.9.7
 
 - **Núcleo de novo igual ao do PC.** O `dados_tarefas.py` do celular estava atrás do PC (faltavam `resgatar_todas`, `quantas_aguardando_resgate` e os dois auxiliares). Os dois projetos voltaram a ter os 13 arquivos do núcleo idênticos, e o `atualizar_nucleo.py` ganhou `--comparar PASTA`, que compara com o outro projeto (rode no PC e no celular antes de entregar: `python atualizar_nucleo.py --comparar ..\Celular`).

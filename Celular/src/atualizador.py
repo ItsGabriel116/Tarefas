@@ -107,6 +107,13 @@ def link_do_apk(repo, token, asset_id, api=API, tempo=15):
         raise ErroAtualizacao(f"sem conexão com o GitHub ({getattr(erro, 'reason', erro)})")
 
 
+def pagina_do_release(repo, versao=None):
+    """Endereço da página do Release no GitHub (o último, se a versão não for dada). Abre no navegador já
+    conectado à sua conta, onde o download de um repositório privado funciona normalmente."""
+    base = f"https://github.com/{repo}/releases"
+    return f"{base}/tag/v{str(versao).lstrip('v')}" if versao else f"{base}/latest"
+
+
 def procurar_atualizacao(repo, token, versao_atual, api=API):
     """(None, texto) se está em dia; (info, texto) se há versão nova (info tem 'versao', 'asset_id'...)."""
     info = buscar_ultima(repo, token, api)

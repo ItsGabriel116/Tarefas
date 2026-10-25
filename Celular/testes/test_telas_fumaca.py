@@ -82,13 +82,14 @@ class TelasFumacaTests(unittest.TestCase):
     def test_abrir_endereco_usa_o_servico_de_url(self):
         chamadas = []
 
-        async def lancar(url):
-            chamadas.append(url)
+        async def lancar(url, mode=None):
+            chamadas.append((url, mode))
 
         self.tela.lancador = mock.MagicMock()
         self.tela.lancador.launch_url = lancar
         asyncio.run(self.tela.abrir_endereco("https://exemplo.test/x"))
-        self.assertEqual(chamadas, ["https://exemplo.test/x"])
+        self.assertEqual(chamadas[0][0], "https://exemplo.test/x")
+        self.assertIsNotNone(chamadas[0][1])  # pede o navegador de verdade, não a janela interna
         self.tela.lancador = None
         self.tela.page.launch_url = mock.MagicMock(return_value=None)
         asyncio.run(self.tela.abrir_endereco("https://exemplo.test/y"))

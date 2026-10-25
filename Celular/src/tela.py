@@ -150,9 +150,14 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         return True, ""
 
     async def abrir_endereco(self, url):
-        """Abre o endereço no navegador do celular (o download do APK começa de lá)."""
+        """Abre o endereço no navegador do celular (o download do APK começa de lá). Pede o navegador de verdade
+        (Chrome), e não a janelinha interna do app, onde o download do APK chega a 100% e nunca termina."""
         if self.lancador is not None:
-            aberto = self.lancador.launch_url(url)
+            modo = getattr(ft, "LaunchMode", None)
+            if modo is not None:
+                aberto = self.lancador.launch_url(url, mode=modo.EXTERNAL_APPLICATION)
+            else:
+                aberto = self.lancador.launch_url(url)
         else:
             aberto = self.page.launch_url(url)  # Flet antigo
         if asyncio.iscoroutine(aberto):

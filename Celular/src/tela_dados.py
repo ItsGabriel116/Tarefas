@@ -162,6 +162,15 @@ class DadosTela:
                                      password=True, can_reveal_password=True, key="atu_token")
         status_atu = ft.Text(f"Versão instalada: {self.versao_app}", size=12, color=cinza)
 
+        async def abrir_releases(e):
+            repo = atualizador.normalizar_repo(repo_field.value)
+            if not repo:
+                status_atu.value = "Preencha o repositório (dono/nome)."
+                status_atu.color = ft.Colors.ERROR
+                self.page.update()
+                return
+            await self.abrir_endereco(atualizador.pagina_do_release(repo))
+
         async def atualizar_app(e):
             repo = atualizador.normalizar_repo(repo_field.value)
             token = tok_atu_field.value.strip()
@@ -179,7 +188,8 @@ class DadosTela:
                 info, texto = await asyncio.to_thread(atualizador.procurar_atualizacao, repo, token, self.versao_app)
                 if info:
                     link = await asyncio.to_thread(atualizador.link_do_apk, repo, token, info["asset_id"])
-                    texto += " Baixando… quando terminar, toque no arquivo para instalar."
+                    texto += (" Abrindo o navegador para baixar… quando terminar, toque na notificação do download para instalar. "
+                              "Se o download não terminar, use o botão da página de Releases abaixo.")
                     await self.abrir_endereco(link)
                 status_atu.value = texto
                 status_atu.color = ft.Colors.GREEN_400
@@ -221,6 +231,7 @@ class DadosTela:
                 "Os dados são mantidos.", 12, cor=cinza),
             repo_field, tok_atu_field,
             ft.FilledButton("Buscar e baixar atualização", icon=ft.Icons.SYSTEM_UPDATE, on_click=atualizar_app, key="atualizar_app"),
+            ft.OutlinedButton("Abrir a página de Releases no navegador", icon=ft.Icons.OPEN_IN_NEW, on_click=abrir_releases, key="abrir_releases"),
             status_atu])], expand=True, spacing=0)
 
     def _linhas_copias(self, cinza):
