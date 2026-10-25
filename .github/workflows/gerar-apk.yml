@@ -55,11 +55,38 @@ jobs:
           cache: "pip"
           cache-dependency-path: Celular/pyproject.toml
 
+      # Os arquivos do núcleo (regras, dados, sincronização) precisam ser iguais aos do PC. Aqui só dá para conferir que
+      # nenhum foi mexido sem recalcular o NUCLEO.sha256; a comparação com o PC é feita lá:
+      #   python atualizar_nucleo.py --comparar <pasta Celular>
+      - name: Conferir o núcleo compartilhado
+        run: cd Celular && python atualizar_nucleo.py --conferir
+
+      # Inclui o teste de higiene (test_higiene.py), que reprova imports sem uso.
       - name: Conferir sintaxe e rodar os testes do núcleo
         run: |
           set -euo pipefail
           python -m compileall -q Celular/src
           cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v
+
+      # Só avisa (não reprova): a mesma versão pode ser recompilada de propósito, mas versão menor que a do último
+      # Release quase sempre é esquecimento de subir o "version" do pyproject.toml.
+      - name: Avisar se a versão não avançou
+        if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          ULTIMA="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
+          ULTIMA="${ULTIMA#v}"
+          if [[ -z "$ULTIMA" ]]; then
+            echo "Ainda não há Release publicado; esta será a primeira (v$VERSION)." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [[ "$VERSION" == "$ULTIMA" ]]; then
+            echo "::notice::A versão $VERSION já tem Release: o APK ficará só como artefato de teste."
+          elif [[ "$(printf '%s\n%s\n' "$ULTIMA" "$VERSION" | sort -V | tail -n 1)" == "$ULTIMA" ]]; then
+            echo "::warning::A versão $VERSION é MENOR que a do último Release ($ULTIMA). Suba o version do Celular/pyproject.toml."
+          else
+            echo "Versão nova: $ULTIMA -> $VERSION." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Configurar Java
         uses: actions/setup-java@v4
