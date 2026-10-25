@@ -4,6 +4,10 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 0.9.6
+
+- **Corrigido: "não foi possível atualizar: 'page' object has no attribute 'launch_url'".** No Flet 1.x abrir um endereço é feito pelo serviço `UrlLauncher`; o app passou a usar esse serviço (com o jeito antigo como reserva). Afetava só o botão de atualizar o app.
+
 ## 0.9.5
 
 - **Aviso de sincronização parada.** Se a sincronização estiver ligada e a última que deu certo tiver 3 dias ou mais, aparece uma linha discreta em vermelho no cabeçalho ("Sem sincronizar com o PC há N dias…"). O momento da última sincronização agora é guardado (`preferencias.json`), então vale também depois de fechar e abrir o app.

@@ -192,9 +192,7 @@ class DadosTela:
                 if info:
                     link = await asyncio.to_thread(atualizador.link_do_apk, repo, token, info["asset_id"])
                     texto += " Baixando… quando terminar, toque no arquivo para instalar."
-                    aberto = self.page.launch_url(link)
-                    if asyncio.iscoroutine(aberto):
-                        await aberto
+                    await self.abrir_endereco(link)
                 status_atu.value = texto
                 status_atu.color = ft.Colors.GREEN_400
             except atualizador.ErroAtualizacao as erro:

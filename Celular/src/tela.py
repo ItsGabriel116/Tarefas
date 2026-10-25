@@ -69,6 +69,13 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
 
         self.seletor = ft.FilePicker()
         page.services.append(self.seletor)
+        # No Flet 1.x abrir um endereço é feito pelo serviço UrlLauncher (page.launch_url não existe mais)
+        self.lancador = None
+        try:
+            self.lancador = ft.UrlLauncher()
+            page.services.append(self.lancador)
+        except Exception:
+            logging.warning("Esta versão do Flet não tem o UrlLauncher", exc_info=True)
         self.cabecalho_box = ft.Container()
         self.corpo = ft.Container(expand=True)
         self.nav = ft.NavigationBar(
@@ -149,6 +156,15 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         if mudou and not self.sub:  # chegou algo novo (dados ou fotos): redesenha a tela atual
             self.render()
         return True, ""
+
+    async def abrir_endereco(self, url):
+        """Abre o endereço no navegador do celular (o download do APK começa de lá)."""
+        if self.lancador is not None:
+            aberto = self.lancador.launch_url(url)
+        else:
+            aberto = self.page.launch_url(url)  # Flet antigo
+        if asyncio.iscoroutine(aberto):
+            await aberto
 
     def _guardar_pref(self, **valores):
         self.prefs.update(valores)
