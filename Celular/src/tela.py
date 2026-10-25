@@ -14,6 +14,7 @@ import flet as ft
 
 import atualizador
 import preferencias
+import fundos
 import wifi_cliente
 from dados import Dados
 from tela_base import (
@@ -201,11 +202,26 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         halloween = halloween_ativo()
         cor = HALLOWEEN_COR if halloween else self.tema["cor"]
         self.page.theme = ft.Theme(color_scheme_seed=cor)
-        self.page.dark_theme = ft.Theme(color_scheme_seed=cor)
         self.page.theme_mode = ft.ThemeMode.DARK if halloween else TEMAS.get(
             self.tema["modo"], ft.ThemeMode.DARK
         )
-        self.page.bgcolor = HALLOWEEN_FUNDO if halloween else None
+        self.page.dark_theme, self.page.bgcolor = self._tema_escuro(cor, halloween)
+
+    def _tema_escuro(self, cor, halloween):
+        """Tema do modo escuro e fundo da página. O fundo escolhido (Ônix, Meia-noite...) só vale no modo escuro, e
+        fica de fora no tema de Halloween (que tem o seu). Se o Flet instalado não aceitar o esquema de cores, o
+        fundo escolhido cai para a cor de fundo da página, que existe em qualquer versão."""
+        if halloween:
+            return ft.Theme(color_scheme_seed=cor), HALLOWEEN_FUNDO
+        cores = fundos.esquema(self.tema.get("fundo"))
+        if not cores:
+            return ft.Theme(color_scheme_seed=cor), None
+        try:
+            return ft.Theme(color_scheme_seed=cor, color_scheme=ft.ColorScheme(**cores)), None
+        except (TypeError, ValueError, AttributeError):
+            logging.warning("Este Flet não aceita o esquema de cores do fundo; usando só a cor de fundo", exc_info=True)
+            escuro = self.page.theme_mode == ft.ThemeMode.DARK
+            return ft.Theme(color_scheme_seed=cor), (cores["surface"] if escuro else None)
 
     def _conteudo_aba_principal(self):
         """Cria a aba atual com reconhecimento horizontal leve e responsivo."""
