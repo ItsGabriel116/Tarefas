@@ -1,17 +1,24 @@
-"""Parte da camada de dados do CELULAR: ler e gravar o dados.json (este arquivo é só do celular).
+"""Parte da camada de dados do CELULAR: ler e gravar dados.json e dados.eventos.jsonl (só do celular).
 
-O PC tem outro dados_persistencia.py (histórico em arquivo próprio); o resto da camada de dados é compartilhado.
-"""
+Mesmo modelo do PC: o histórico de eventos fica em arquivo próprio, só com acréscimos, e o dados.json guarda o
+estado (tarefas, recompensas, configurações). Salvar uma ação grava poucas linhas em vez do histórico inteiro."""
 
 import logging
+import time
+
+import backups
 
 from regras import (
-    PADRAO, VERSAO_DADOS, _mesclar, copy, date, datetime, json, os, pasta_app, re, reconstruir, shutil, uuid,
+    ABAS, MUITO_ANTIGO, ORDENACOES, PADRAO, TAXA_PADRAO,
+    VERSAO_DADOS, _mesclar, copy, date, datetime,
+    json, os, pasta_app, periodo_da_tarefa, reconstruir,
+    instante, shutil, timedelta, uuid,
 )
 
 
 class PersistenciaMixin:
     def __init__(self, caminho=None):
+        inicio = time.perf_counter()
         self.alteracoes = 0  # sobe a cada salvamento (o celular usa para sincronizar logo depois de uma ação)
         self._historico_cache_key = None
         self._historico_cache_value = None
@@ -19,39 +26,221 @@ class PersistenciaMixin:
         self._recompensas_cache_value = None
         self.caminho = caminho or os.path.join(pasta_app(), "dados.json")
         self.pasta = os.path.dirname(self.caminho)
-        self.aviso_recuperacao = ""  # texto para mostrar ao usuário quando o arquivo de dados estava ilegível
+        # O histórico de eventos fica em arquivo próprio (uma linha JSON por evento, só com acréscimos):
+        # salvar uma ação grava poucas linhas novas em vez de reescrever o histórico inteiro.
+        self.caminho_eventos = os.path.splitext(self.caminho)[0] + ".eventos.jsonl"
+        self._ids_gravados = set()  # ids de eventos que já estão no arquivo de eventos
+        self._reescrever_eventos = False  # True: o próximo salvamento reescreve o arquivo de eventos por inteiro
+        self.aviso_recuperacao = ""
         self.d, migrou = self._carregar()
         if migrou:
             self.salvar()
+        duracao = time.perf_counter() - inicio
+        if duracao >= 0.15:
+            logging.info("Desempenho: carregar dados levou %.0f ms", duracao * 1000)
+
+    @staticmethod
+    def _ler_json_dict(caminho):
+        with open(caminho, "r", encoding="utf-8") as f:
+            bruto = json.load(f)
+        if not isinstance(bruto, dict):
+            raise ValueError("O arquivo JSON não contém um objeto de dados.")
+        return bruto
+
+    def _arquivar_corrompido(self):
+        """Preserva o arquivo danificado sem sobrescrever uma corrupção anterior."""
+        destino = self.caminho + ".corrompido"
+        if os.path.exists(destino):
+            marca = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            destino = self.caminho + f".corrompido-{marca}"
+        os.replace(self.caminho, destino)
+        return destino
+
+    def _candidatos_recuperacao(self):
+        """Backups que podem conter a última versão íntegra dos dados."""
+        # as cópias completas mais novas primeiro (diárias, antes de sincronizar, manuais...), depois as antigas
+        novas = [c["caminho"] for c in backups.listar_backups(self.pasta)
+                 if c["tipo"] not in ("Arquivo ilegível guardado", "Antes de sincronizar (versão antiga)")]
+        return tuple(novas) + (
+            self.caminho + ".antes-da-sinc-wifi.json",
+            os.path.join(self.pasta, "dados.antes-de-juntar.json"),
+            os.path.join(self.pasta, "dados.antes-da-v5.json"),
+        )
+
+    def _acrescentar_aviso(self, texto):
+        self.aviso_recuperacao = f"{self.aviso_recuperacao}\n\n{texto}" if self.aviso_recuperacao else texto
+
+    @staticmethod
+    def _evento_valido(e):
+        return (isinstance(e, dict) and isinstance(e.get("id"), str)
+                and isinstance(e.get("ts"), str) and isinstance(e.get("tipo"), str))
+
+    def _ler_eventos(self):
+        """Lê o arquivo de eventos. Retorna (eventos, linhas_ilegiveis, ilegivel_no_meio, precisa_reescrever);
+        eventos é None quando o arquivo não existe. Uma última linha cortada (queda de energia no meio de
+        uma gravação) é descartada em silêncio; linhas ruins no meio do arquivo geram aviso."""
+        try:
+            with open(self.caminho_eventos, "rb") as f:
+                bruto = f.read()
+        except FileNotFoundError:
+            return None, 0, False, False
+        linhas = bruto.split(b"\n")
+        terminou_em_quebra = bruto.endswith(b"\n") or not bruto
+        # Caminho rápido: o arquivo todo é decodificado de uma vez (bem mais rápido que linha a linha).
+        # Se qualquer linha estiver estranha, cai no caminho lento, que isola as linhas ruins.
+        com_texto = [ln for ln in linhas if ln.strip()]
+        try:
+            todos = json.loads(b"[" + b",".join(com_texto) + b"]")
+            if len(todos) == len(com_texto) and all(self._evento_valido(e) for e in todos):
+                return todos, 0, False, not terminou_em_quebra
+        except (ValueError, UnicodeError):
+            pass
+        eventos, ruins, ultimo_ruim = [], 0, -1
+        ultima_com_texto = max((i for i, ln in enumerate(linhas) if ln.strip()), default=-1)
+        for i, linha in enumerate(linhas):
+            if not linha.strip():
+                continue
+            try:
+                e = json.loads(linha.decode("utf-8"))
+            except (ValueError, UnicodeError):
+                e = None
+            if self._evento_valido(e):
+                eventos.append(e)
+            else:
+                ruins += 1
+                ultimo_ruim = i
+        ruim_no_meio = ruins > 0 and not (ruins == 1 and ultimo_ruim == ultima_com_texto)
+        return eventos, ruins, ruim_no_meio, (ruins > 0 or not terminou_em_quebra)
+
+    def _eventos_de_backups(self):
+        """Eventos guardados nos backups completos (para o caso do arquivo de eventos ter sumido)."""
+        for backup in self._candidatos_recuperacao():
+            if not os.path.isfile(backup):
+                continue
+            try:
+                lista = self._ler_json_dict(backup).get("eventos")
+            except (json.JSONDecodeError, OSError, UnicodeError, ValueError):
+                continue
+            lista = [e for e in (lista or []) if self._evento_valido(e)]
+            if lista:
+                return lista, os.path.basename(backup)
+        return [], None
+
+    def _backup_antes_de_dividir(self):
+        """Guarda o dados.json completo (com os eventos dentro) antes da primeira conversão."""
+        destino = os.path.join(self.pasta, "dados.antes-do-historico-separado.json")
+        if os.path.exists(self.caminho) and not os.path.exists(destino):
+            try:
+                shutil.copyfile(self.caminho, destino)
+            except OSError:
+                pass
 
     def _carregar(self):
         d, versao = None, VERSAO_DADOS
+        migrou = False
+        eventos_json, marca_eventos, do_arquivo_principal = [], None, False
         if os.path.exists(self.caminho):
             try:
-                with open(self.caminho, "r", encoding="utf-8") as f:
-                    bruto = json.load(f)
-                versao = bruto.get("versao_dados", 1)
-                d = _mesclar(PADRAO, bruto)
-            except (json.JSONDecodeError, OSError):
-                destino = self.caminho + ".corrompido"
-                if os.path.exists(destino):  # não sobrescreve um arquivo ilegível anterior
-                    destino = f"{self.caminho}.corrompido-{datetime.now():%Y%m%d-%H%M%S}"
+                bruto = self._ler_json_dict(self.caminho)
+            except (json.JSONDecodeError, OSError, UnicodeError, ValueError) as erro:
+                # Não substitui silenciosamente os dados por um arquivo vazio: preserva o
+                # arquivo quebrado e tenta recuperar um backup conhecido.
                 try:
-                    os.replace(self.caminho, destino)
-                except OSError:
-                    destino = self.caminho
-                self.aviso_recuperacao = (
-                    "Não consegui ler o arquivo de dados deste aparelho. O app começou com dados vazios. "
-                    "Se o PC estiver pareado, a próxima sincronização traz tudo de volta. "
-                    f"Não apague o arquivo {os.path.basename(destino)}: ele pode permitir recuperação manual."
-                )
-                logging.error("dados.json ilegível; guardado em %s", destino)
+                    corrompido = self._arquivar_corrompido()
+                except OSError as erro_arquivo:
+                    corrompido = None
+                    self.aviso_recuperacao = (
+                        "O arquivo dados.json está corrompido e o sistema não permitiu preservá-lo. "
+                        "Feche o app e verifique as permissões antes de continuar.\n\n"
+                        f"Detalhe: {erro_arquivo}"
+                    )
+                else:
+                    self.aviso_recuperacao = (
+                        f"O arquivo de dados não pôde ser lido ({erro}). "
+                        f"O original foi preservado como {os.path.basename(corrompido)}."
+                    )
+
+                bruto = None
+                if corrompido:
+                    for backup in self._candidatos_recuperacao():
+                        if not os.path.isfile(backup):
+                            continue
+                        try:
+                            candidato = self._ler_json_dict(backup)
+                            # Backups completos precisam ter estrutura de dados reconhecível.
+                            if (not isinstance(candidato.get("tarefas"), list)
+                                    or not isinstance(candidato.get("recompensas"), list)
+                                    or not isinstance(candidato.get("config"), dict)):
+                                continue
+                            bruto = candidato
+                            self.aviso_recuperacao += (
+                                "\n\nUma cópia de segurança válida foi encontrada e os dados foram recuperados "
+                                f"de {os.path.basename(backup)}."
+                            )
+                            migrou = True  # regrava o arquivo principal atomicamente ao terminar a carga
+                            break
+                        except (json.JSONDecodeError, OSError, UnicodeError, ValueError):
+                            continue
+                if bruto is None:
+                    self.aviso_recuperacao += (
+                        "\n\nNão foi encontrada uma cópia de segurança válida. O app abrirá com "
+                        "dados vazios; se o PC estiver pareado, a próxima sincronização traz tudo de volta; não apague o arquivo .corrompido, pois ele pode permitir recuperação manual."
+                    )
+            else:
+                do_arquivo_principal = True
+            if bruto is not None:
+                versao = bruto.get("versao_dados", 1)
+                marca_eventos = bruto.pop("eventos_arquivo", None)
+                eventos_json = [e for e in (bruto.get("eventos") or []) if self._evento_valido(e)]
+                bruto["eventos"] = []
+                d = _mesclar(PADRAO, bruto)
         if d is None:
             d, versao = copy.deepcopy(PADRAO), VERSAO_DADOS
         if not d.get("dispositivo_id"):
             d["dispositivo_id"] = uuid.uuid4().hex
+
+        eventos_arquivo, ruins, ruim_no_meio, reescrever = self._ler_eventos()
+        por_id = {e["id"]: e for e in (eventos_arquivo or [])}
+        self._ids_gravados = set(por_id)
+        so_no_json = [e for e in eventos_json if e["id"] not in por_id]
+        if so_no_json:  # arquivo completo antigo (ou backup completo): esses eventos ainda não estão no arquivo de eventos
+            for e in so_no_json:
+                por_id[e["id"]] = e
+            reescrever = True
+        if marca_eventos and eventos_arquivo is None and not eventos_json:
+            recuperados, origem = self._eventos_de_backups()  # arquivo de eventos sumiu: tenta um backup completo
+            if recuperados:
+                for e in recuperados:
+                    por_id[e["id"]] = e
+                reescrever = True
+                self._acrescentar_aviso(
+                    f"O arquivo de histórico ({os.path.basename(self.caminho_eventos)}) não foi encontrado. "
+                    f"O histórico foi recuperado de {origem}; ações feitas depois dessa cópia podem faltar."
+                )
+            else:
+                self._acrescentar_aviso(
+                    f"O arquivo de histórico ({os.path.basename(self.caminho_eventos)}) não foi encontrado e não há "
+                    "backup com o histórico: o saldo e as tarefas concluídas podem aparecer zerados. Se o PC "
+                    "estiver pareado, a próxima sincronização traz o histórico de volta."
+                )
+        if ruim_no_meio:
+            self._acrescentar_aviso(
+                f"{ruins} linha(s) do histórico estavam ilegíveis e foram ignoradas "
+                f"(detalhes em {os.path.basename(self.caminho_eventos)})."
+            )
+        if ruins:
+            logging.warning("Arquivo de eventos: %s linha(s) ilegível(is) ignorada(s)", ruins)
+        d["eventos"] = list(por_id.values())
+        if reescrever:
+            self._reescrever_eventos = True
+        if eventos_json and not marca_eventos and do_arquivo_principal:
+            # dados.json no formato antigo (eventos dentro): guarda uma cópia completa e converte agora
+            self._backup_antes_de_dividir()
+            migrou = True
+        elif self._reescrever_eventos and (eventos_arquivo is None or so_no_json):
+            migrou = True  # grava já o arquivo de eventos completo
+
         self._normalizar(d)
-        migrou = False
         if versao < VERSAO_DADOS:
             self._backup_antes_de_migrar()
             self._migrar_v2(d)
@@ -69,13 +258,107 @@ class PersistenciaMixin:
             except OSError:
                 pass
 
+    @staticmethod
+    def _substituir(tmp, destino):
+        """os.replace tolerando bloqueios breves do arquivo."""
+        esperas = (0.10, 0.25, 0.50, 1.0, 1.5)
+        for tentativa, espera in enumerate((*esperas, None)):
+            try:
+                os.replace(tmp, destino)
+                return
+            except PermissionError:
+                if tentativa == len(esperas):
+                    raise
+                time.sleep(espera)
+
+    @staticmethod
+    def _linha_evento(e):
+        return json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+    def _gravar_eventos(self):
+        """Grava só o que falta no arquivo de eventos (acréscimo). Reescreve por inteiro apenas quando
+        necessário: primeira conversão, linha cortada, ou eventos que sumiram da memória (ex.: dados adotados
+        de outro aparelho). Retorna 'acrescimo', 'completo' ou None (nada a gravar)."""
+        atuais = self.d["eventos"]
+        novos = [e for e in atuais if e["id"] not in self._ids_gravados]
+        sumiu_algum = len(atuais) - len(novos) != len(self._ids_gravados)
+        if self._reescrever_eventos or sumiu_algum:
+            tmp = self.caminho_eventos + ".tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                    for e in sorted(atuais, key=lambda x: (instante(x["ts"]), x["id"])):
+                        f.write(self._linha_evento(e))
+                    f.flush()
+                    os.fsync(f.fileno())
+                self._substituir(tmp, self.caminho_eventos)
+            finally:
+                try:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                except OSError:
+                    pass
+            self._ids_gravados = {e["id"] for e in atuais}
+            self._reescrever_eventos = False
+            return "completo"
+        if novos:
+            with open(self.caminho_eventos, "a", encoding="utf-8", newline="\n") as f:
+                f.write("".join(self._linha_evento(e) for e in novos))
+                f.flush()
+                os.fsync(f.fileno())
+            self._ids_gravados.update(e["id"] for e in novos)
+            return "acrescimo"
+        if not os.path.exists(self.caminho_eventos):
+            # Ainda sem nenhum evento: cria o arquivo vazio mesmo assim. Sem isso, ao reabrir o app o
+            # dados.json diria "meu histórico está em outro arquivo" e o arquivo não existiria (falso alarme).
+            with open(self.caminho_eventos, "a", encoding="utf-8", newline="\n"):
+                pass
+            return "criado"
+        return None
+
     def salvar(self):
-        self.alteracoes += 1
+        """Salva de forma atômica (flush/fsync, tolerando bloqueios breves do arquivo). Os eventos vão primeiro
+        para o arquivo de eventos; depois o estado (tarefas, recompensas, configurações) para o dados.json.
+        Se o app parar entre os dois, nada se perde: o saldo é recalculado dos eventos ao abrir."""
+        inicio = time.perf_counter()
         tmp = self.caminho + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            # Compacto (sem indentação) e com json.dumps + write: json.dump direto no arquivo usa o codificador em
-            # Python puro (~5x mais lento que o codificador em C que o dumps usa). A leitura é a mesma de antes.
-            f.write(json.dumps(self.d, ensure_ascii=False, separators=(",", ":")))
-            f.flush()
-            os.fsync(f.fileno())  # sem isto, a bateria acabando na hora de salvar pode deixar o arquivo vazio
-        os.replace(tmp, self.caminho)
+        tempo_eventos = tempo_json = tempo_disco = tempo_replace = 0.0
+        modo_eventos = None
+        try:
+            t0 = time.perf_counter()
+            modo_eventos = self._gravar_eventos()
+            tempo_eventos = time.perf_counter() - t0
+
+            estado = {k: v for k, v in self.d.items() if k != "eventos"}
+            estado["eventos"] = []
+            estado["eventos_arquivo"] = os.path.basename(self.caminho_eventos)
+            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                inicio_json = time.perf_counter()
+                json.dump(estado, f, ensure_ascii=False, separators=(",", ":"))
+                tempo_json = time.perf_counter() - inicio_json
+                inicio_disco = time.perf_counter()
+                f.flush()
+                os.fsync(f.fileno())
+                tempo_disco = time.perf_counter() - inicio_disco
+
+            inicio_replace = time.perf_counter()
+            self._substituir(tmp, self.caminho)
+            tempo_replace = time.perf_counter() - inicio_replace
+            self.alteracoes += 1
+            duracao = time.perf_counter() - inicio
+            if duracao >= 0.15:
+                try:
+                    tamanho = os.path.getsize(self.caminho)
+                except OSError:
+                    tamanho = -1
+                logging.info(
+                    "Desempenho: salvar dados (%s bytes) levou %.0f ms [eventos %s %.0f ms; JSON %.0f ms; "
+                    "flush/fsync %.0f ms; replace %.0f ms]",
+                    tamanho, duracao * 1000, modo_eventos or "-", tempo_eventos * 1000, tempo_json * 1000,
+                    tempo_disco * 1000, tempo_replace * 1000,
+                )
+        finally:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass

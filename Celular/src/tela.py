@@ -22,7 +22,7 @@ from dados import (
     parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
 )
 
-VERSAO_APP = "0.9.3"
+VERSAO_APP = "0.9.4"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
