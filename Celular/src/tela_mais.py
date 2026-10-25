@@ -1,0 +1,109 @@
+"""Lista de tarefas para celular - Estatísticas, menu Mais e Histórico."""
+import asyncio
+import io
+import json
+import logging
+import os
+from datetime import date, datetime
+
+import flet as ft
+
+import atualizador
+import backups
+import pacote
+import preferencias
+import wifi_cliente
+from dados import (
+    CORES, DIAS_CURTOS, DIAS_SEMANA, DIFICULDADES, MODOS, ORDENACOES, TIPOS, Dados,
+    UNIDADES, chave_nome, custo_por_preco, fmt_data_br, fmt_num, fmt_reais, intervalo_valido, limite_valido, parse_data_br,
+    parse_reais, resumo_recorrencia, texto_proxima, texto_progresso,
+)
+from tela_base import (
+    HALLOWEEN_COR, HALLOWEEN_FUNDO, HALLOWEEN_MES, TEMAS, VERSAO_APP, caminho_dados, chave_por_rotulo, etiqueta,
+    halloween_ativo, moeda, txt,
+)
+
+
+class MaisTela:
+    # ------------------------------------------------------------- estatísticas
+    def v_stats(self):
+        d = self.dados
+        e = d.info_estatisticas()
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+
+        def cartao(titulo, valor, com_moeda=False, sub=None):
+            linha = [txt(valor, 20, True)] + ([moeda(18)] if com_moeda else [])
+            return ft.Container(
+                expand=True, padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+                content=ft.Column([txt(titulo, 11, cor=cinza), ft.Row(linha, spacing=4), txt(sub or " ", 10, cor=cinza)], spacing=2))
+
+        def dias(n):
+            return f"{n} dia{'s' if n != 1 else ''}"
+
+        grade = ft.Column([
+            ft.Row([cartao("Saldo atual", e["saldo"], True, f"≈ {fmt_reais(e['equivalente_reais'])}"), cartao("Pontos ganhos", e["total_ganho"], True)], spacing=8),
+            ft.Row([cartao("Pontos gastos", e["total_gasto"], True), cartao("Tarefas concluídas", e["tarefas"])], spacing=8),
+            ft.Row([cartao("Sequência atual", dias(e["sequencia_atual"]), False, f"Melhor: {dias(e['melhor_sequencia'])}"), cartao("Recompensas resgatadas", e["resgates"])], spacing=8),
+        ], spacing=8)
+
+        serie = d.serie_semanas(8) if self.modo_grafico == "Semanas" else d.serie_dias(14)
+        maximo = max([v for _, v in serie] + [1])
+        barras = []
+        for rotulo, valor in serie:
+            altura = max(2, int(130 * max(0, valor) / maximo)) if valor > 0 else 2
+            barras.append(ft.Column(
+                [txt(valor if valor else "", 9, cor=cinza), ft.Container(height=altura, bgcolor=ft.Colors.PRIMARY if valor else ft.Colors.OUTLINE_VARIANT,
+                                                                       border_radius=ft.BorderRadius.only(top_left=4, top_right=4), width=None, expand=False),
+                 txt(rotulo, 8 if self.modo_grafico == "Dias" else 10, cor=cinza)],
+                spacing=2, expand=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.END))
+        seg = ft.SegmentedButton(selected=[self.modo_grafico], show_selected_icon=False, key="grafico",
+                                 segments=[ft.Segment(value="Semanas", label=ft.Text("Semanas")), ft.Segment(value="Dias", label=ft.Text("Dias"))],
+                                 on_change=self.trocar_grafico)
+        titulo = "Pontos ganhos por semana (8 últimas)" if self.modo_grafico == "Semanas" else "Pontos ganhos por dia (14 últimos)"
+        grafico = ft.Container(
+            padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+            content=ft.Column([ft.Row([txt(titulo, 13, True, expand=True), seg]), ft.Container(height=6),
+                               ft.Container(ft.Row(barras, spacing=3, vertical_alignment=ft.CrossAxisAlignment.END), height=175)], spacing=4))
+        return ft.ListView(controls=[ft.Container(grade, padding=ft.Padding.only(left=12, right=12, top=12)),
+                                     ft.Container(grafico, padding=12)], expand=True)
+
+    def trocar_grafico(self, e):
+        sel = e.control.selected
+        self.modo_grafico = sel[0] if isinstance(sel, (list, tuple, set)) else sel
+        self.render()
+
+    # --------------------------------------------------------------------- mais
+    def v_mais(self):
+        def item(icone, titulo, sub, destino, chave):
+            return ft.ListTile(leading=ft.Icon(icone), title=ft.Text(titulo), subtitle=ft.Text(sub), key=chave, on_click=lambda e: self.ir(destino))
+
+        return ft.ListView(controls=[
+            item(ft.Icons.HISTORY, "Histórico", "Tudo o que você concluiu e resgatou", "historico", "ir_historico"),
+            item(ft.Icons.SETTINGS, "Configurações", "Pontos, bônus, valor do ponto e aparência", "config", "ir_config"),
+            item(ft.Icons.SYNC, "Dados e sincronização", self.resumo_sinc(), "dados", "ir_dados"),
+            ft.Container(txt(f"Lista de tarefas · celular · versão {VERSAO_APP}", 11, cor=ft.Colors.ON_SURFACE_VARIANT), padding=16),
+        ], expand=True)
+
+    def barra_sub(self, titulo):
+        return ft.Container(
+            ft.Row([ft.IconButton(icon=ft.Icons.ARROW_BACK, on_click=lambda e: self.ir(None), key="voltar"), txt(titulo, 18, True)], spacing=4),
+            padding=ft.Padding.only(left=4, top=4, bottom=2))
+
+    def v_historico(self):
+        from datetime import datetime
+        linhas = []
+        itens = self.dados.historico_exibicao()[:200]
+        if not itens:
+            linhas.append(ft.Container(txt("Sem histórico ainda.", 13, cor=ft.Colors.ON_SURFACE_VARIANT), padding=16))
+        for h in itens:
+            try:
+                quando = datetime.fromisoformat(h["data"]).astimezone().strftime("%d/%m %H:%M")
+            except ValueError:
+                quando = h["data"][:16]
+            cor = ft.Colors.GREEN_400 if h["pontos"] > 0 else ft.Colors.RED_300
+            sinal = "+" if h["pontos"] > 0 else ""
+            linhas.append(ft.Container(
+                padding=ft.Padding.symmetric(horizontal=16, vertical=5),
+                content=ft.Row([ft.Column([txt(h["descricao"], 14), txt(quando, 11, cor=ft.Colors.ON_SURFACE_VARIANT)], spacing=1, expand=True),
+                                txt(f"{sinal}{h['pontos']}", 14, True, cor=cor), moeda(14)], spacing=4)))
+        return ft.Column([self.barra_sub("Histórico"), ft.ListView(controls=linhas, expand=True)], expand=True, spacing=0)
