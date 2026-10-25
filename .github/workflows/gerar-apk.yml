@@ -61,15 +61,15 @@ jobs:
           python -m compileall -q Celular/src
           cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v
 
-      - name: Configurar Java com cache do Gradle
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-          cache: "gradle"
-          cache-dependency-path: Celular/pyproject.toml
 
-      # O que mais demora é baixar o Flutter (~1 GB), o Dart/pub e o Gradle. Tudo isso fica em cache entre os builds.
+      # O que mais demora é baixar o Flutter (~1 GB), o Dart/pub e o Gradle. Tudo isso fica em cache entre os builds
+      # (o Gradle fica aqui e não no setup-java: o projeto Android só existe depois do 'flet build', então o cache
+      # automático do setup-java nunca achava os arquivos dele).
       # A chave muda a cada execução (run_id) para o cache ser sempre regravado; o restore-keys pega o mais recente.
       - name: Restaurar cache do Flet, Flutter e Dart
         uses: actions/cache@v4
@@ -79,6 +79,8 @@ jobs:
             ~/.flet
             ~/flutter
             ~/.pub-cache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
             Celular/build/flutter/.dart_tool
           key: flet-${{ runner.os }}-1.0.4-${{ hashFiles('Celular/pyproject.toml') }}-${{ github.run_id }}
           restore-keys: |
