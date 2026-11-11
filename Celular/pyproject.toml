@@ -1,6 +1,6 @@
 [project]
 name = "lista-de-tarefas"
-version = "1.0.1"
+version = "1.0.2"
 description = "Lista de tarefas com pontos e recompensas"
 requires-python = ">=3.10"
 dependencies = [
@@ -18,6 +18,12 @@ icon_background = "#1b1b1f"
 
 [tool.flet.app]
 path = "src"
+
+# Pré-compila o app e as bibliotecas para .pyc: o Android não guarda bytecode de módulos dentro do zip, então sem
+# isso cada abertura do app recompila os .py. Confira no log do build; em versões novas do Flet já vem ligado.
+[tool.flet.compile]
+app = true
+packages = true
 
 [tool.flet.android]
 # só a arquitetura dos celulares Samsung modernos (S24 Ultra): deixa o APK bem menor
