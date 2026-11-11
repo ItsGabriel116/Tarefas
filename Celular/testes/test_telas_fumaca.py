@@ -151,6 +151,157 @@ class TelasFumacaTests(unittest.TestCase):
         outra = self.tela_mod.Tela(mock.MagicMock(services=[]), t.caminho)
         self.assertEqual(outra.ultima_sinc.day, 20)
 
+    # ---- C1: o laço de sincronização dorme até haver motivo
+    def test_laco_de_sincronizacao_dorme_e_acorda_ao_salvar(self):
+        t = self.tela
+        voltas = []
+        original = t.dados.verificar_resets
+
+        def contar():
+            voltas.append(1)
+            return original()
+
+        t.dados.verificar_resets = contar
+
+        async def cenario():
+            tarefa = asyncio.ensure_future(t._wifi_loop())
+            await asyncio.sleep(0.3)
+            sem_motivo = len(voltas)  # a 1ª volta, e nada mais enquanto não houver motivo
+            t.dados.adicionar_tarefa("Ler", "outra", "facil")  # salva: acorda o laço
+            await asyncio.sleep(0.3)
+            depois_de_salvar = len(voltas)
+            t.pedir_sincronizacao()  # pedido vindo de outra thread/serviço também acorda
+            await asyncio.sleep(0.3)
+            depois_do_pedido = len(voltas)
+            tarefa.cancel()
+            try:
+                await tarefa
+            except asyncio.CancelledError:
+                pass
+            return sem_motivo, depois_de_salvar, depois_do_pedido
+
+        sem_motivo, depois_de_salvar, depois_do_pedido = asyncio.run(cenario())
+        self.assertEqual(sem_motivo, 1)
+        self.assertGreater(depois_de_salvar, sem_motivo)
+        self.assertGreater(depois_do_pedido, depois_de_salvar)
+
+    def test_acordar_sem_laco_rodando_nao_faz_nada(self):
+        self.tela._acordar()  # sem laço: não levanta erro
+        self.assertGreater(self.tela._segundos_ate_a_virada(), 0)
+
+    # ---- C2: miniaturas em disco
+    def _foto(self, nome, cor, tamanho=(900, 1200)):
+        from PIL import Image
+        pasta = os.path.join(self.tela.dados.pasta, "imagens")
+        os.makedirs(pasta, exist_ok=True)
+        Image.new("RGB", tamanho, cor).save(os.path.join(pasta, nome), format="JPEG")
+        return f"imagens/{nome}"
+
+    def test_miniatura_e_gerada_uma_vez_e_guardada_em_disco(self):
+        t = self.tela
+        rel = self._foto("a.jpg", "red")
+        self.assertIsNotNone(t.imagem_arquivo(rel, 100, 130))
+        pasta = os.path.join(t.dados.pasta, "miniaturas")
+        arquivos = os.listdir(pasta)
+        self.assertEqual(len(arquivos), 1)
+        self.assertLess(os.path.getsize(os.path.join(pasta, arquivos[0])), os.path.getsize(t.dados.caminho_imagem(rel)))
+        # app reaberto (memória vazia): lê do disco e NÃO gera de novo
+        t.cache_imagens.clear()
+        with mock.patch.object(t, "_gerar_miniatura", side_effect=AssertionError("gerou de novo")):
+            self.assertIsNotNone(t.imagem_arquivo(rel, 100, 130))
+        # a memória guarda a miniatura, não a foto original
+        self.assertTrue(all(len(v) < 100_000 for v in t.cache_imagens.values()))
+
+    def test_foto_trocada_gera_miniatura_nova_e_apaga_a_velha(self):
+        t = self.tela
+        rel = self._foto("b.jpg", "red")
+        t.imagem_arquivo(rel, 100, 130)
+        t.cache_imagens.clear()
+        self._foto("b.jpg", "blue", (600, 800))  # mesmo nome, outro conteúdo
+        t.imagem_arquivo(rel, 100, 130)
+        self.assertEqual(len(os.listdir(os.path.join(t.dados.pasta, "miniaturas"))), 1)
+
+    def test_foto_que_nao_existe_devolve_none_e_foto_ilegivel_mostra_o_original(self):
+        t = self.tela
+        self.assertIsNone(t.imagem_arquivo("imagens/nao-existe.jpg", 100, 130))
+        pasta = os.path.join(t.dados.pasta, "imagens")
+        os.makedirs(pasta, exist_ok=True)
+        with open(os.path.join(pasta, "ruim.jpg"), "wb") as f:
+            f.write(b"isto nao e uma imagem")
+        self.assertEqual(t._miniatura("imagens/ruim.jpg", 160), b"isto nao e uma imagem")
+        self.assertFalse(os.path.exists(os.path.join(t.dados.pasta, "miniaturas")))
+
+    # ---- C3: redesenho parcial da lista de tarefas
+    def test_lista_de_tarefas_reaproveita_os_cartoes_que_nao_mudaram(self):
+        from types import SimpleNamespace
+        t = self.tela
+        t.tipo = "outra"  # o filtro principal da tela
+        for nome in ("A", "B", "C"):
+            t.dados.adicionar_tarefa(nome, "outra", "facil")
+        feitos = []
+        original = t.linha_tarefa
+
+        def contar(tarefa, fora=False):
+            feitos.append(tarefa["nome"])
+            return original(tarefa, fora)
+
+        t.linha_tarefa = contar
+        lista = t.v_tarefas()
+        self.assertEqual(sorted(feitos), ["A", "B", "C"])
+        t.corpo.content = SimpleNamespace(content=lista)  # a lista está na tela
+        feitos.clear()
+        t.v_tarefas()
+        self.assertEqual(feitos, [])  # nada mudou: nenhum cartão refeito
+        tarefa_a = next(x for x in t.dados.d["tarefas"] if x["nome"] == "A")
+        t.dados.alternar_tarefa(tarefa_a["id"])
+        feitos.clear()
+        t.v_tarefas()
+        self.assertEqual(feitos, ["A"])  # só a tarefa que mudou
+        # depois de uma ação na tela o cartão é refeito, mesmo que os dados não tenham mudado
+        feitos.clear()
+        t._esquecer_linha(tarefa_a["id"])
+        t.v_tarefas()
+        self.assertEqual(feitos, ["A"])
+        # camadas do deslize: sempre tudo de novo e sem mexer no que está na tela
+        feitos.clear()
+        t.v_tarefas(reutilizar=False)
+        self.assertEqual(sorted(feitos), ["A", "B", "C"])
+
+    def test_lista_que_nao_esta_na_tela_nao_e_reaproveitada(self):
+        from types import SimpleNamespace
+        t = self.tela
+        t.tipo = "outra"
+        t.dados.adicionar_tarefa("A", "outra", "facil")
+        feitos = []
+        original = t.linha_tarefa
+        t.linha_tarefa = lambda tarefa, fora=False: (feitos.append(1), original(tarefa, fora))[1]
+        lista = t.v_tarefas()
+        t.corpo.content = SimpleNamespace(content=object())  # outra coisa na tela (outra aba, camada do deslize...)
+        feitos.clear()
+        t.v_tarefas()
+        self.assertEqual(len(feitos), 1)
+        t.corpo.content = SimpleNamespace(content=lista)
+        t.sub = "config"  # numa sub-tela também não vale
+        feitos.clear()
+        t.v_tarefas()
+        self.assertEqual(len(feitos), 1)
+        t.sub = None
+
+    def test_redesenho_parcial_pode_ser_desligado_nas_preferencias(self):
+        from types import SimpleNamespace
+        t = self.tela
+        t.tipo = "outra"
+        t.dados.adicionar_tarefa("A", "outra", "facil")
+        t.prefs["redesenho_parcial"] = False
+        feitos = []
+        original = t.linha_tarefa
+        t.linha_tarefa = lambda tarefa, fora=False: (feitos.append(1), original(tarefa, fora))[1]
+        lista = t.v_tarefas()
+        t.corpo.content = SimpleNamespace(content=lista)
+        feitos.clear()
+        t.v_tarefas()
+        self.assertEqual(len(feitos), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

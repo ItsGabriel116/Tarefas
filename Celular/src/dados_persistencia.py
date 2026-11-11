@@ -16,6 +16,7 @@ from regras import (
 class PersistenciaMixin:
     def __init__(self, caminho=None):
         inicio = time.perf_counter()
+        self.ao_salvar = None  # opcional: a tela registra aqui uma função chamada a cada salvamento (acorda a sincronização)
         self.alteracoes = 0  # sobe a cada salvamento (o celular usa para sincronizar logo depois de uma ação)
         self._historico_cache_key = None
         self._historico_cache_value = None
@@ -341,6 +342,11 @@ class PersistenciaMixin:
             self._substituir(tmp, self.caminho)
             tempo_replace = time.perf_counter() - inicio_replace
             self.alteracoes += 1
+            if self.ao_salvar is not None:
+                try:
+                    self.ao_salvar()
+                except Exception:
+                    logging.exception("Falha ao avisar que os dados foram salvos")
             duracao = time.perf_counter() - inicio
             if duracao >= 0.15:
                 try:

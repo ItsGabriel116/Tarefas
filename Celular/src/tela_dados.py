@@ -147,7 +147,7 @@ class DadosTela:
             cfg = {"ip": ip_field.value.strip(), "token": token_field.value.strip(), "ativa": True}
             wifi_cliente.salvar_config(self.wifi_config_path, cfg)
             self.wifi_config = cfg
-            self._pedir_sync = True
+            self.pedir_sincronizacao()
             status_wifi.value = "Configuração salva. Sincronizando em instantes…"
             status_wifi.color = ft.Colors.GREEN_400
             self.page.update()

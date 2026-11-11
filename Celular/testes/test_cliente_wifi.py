@@ -8,6 +8,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import dados
+import sync
+import sync_incremental
 import wifi_cliente
 
 
@@ -111,6 +113,145 @@ class ClienteWifiTests(unittest.TestCase):
         # o texto de resumo_sinc vem da Tela (Flet); aqui só garantimos que o aviso é um texto curto e legível
         self.tela.aviso_versao = dados.texto_versao_remota(1, "0.8.8", "PC")
         self.assertTrue(self.tela.aviso_versao.startswith("o PC está com uma versão antiga (0.8.8)"))
+
+
+def servidor_incremental(pc, recusar_base=False):
+    """PC novo que sabe a troca incremental (mesma regra do servidor do PC). Devolve (servidor, porta, pedidos)."""
+    pedidos = []
+    estado = {"base": None}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def _json(self, objeto, status=200):
+            corpo = json.dumps(objeto).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", "0"))
+            pedido = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            pedidos.append((self.path, pedido))
+            if self.path == "/rev":
+                return self._json({"rev": "x:1", "gzip": False, "incremental": True, "protocolo": dados.PROTOCOLO})
+            inc = pedido["incremental"]
+            ids_pc = sync_incremental.ids_dos_eventos(pc.d)
+            if inc["n"] == 0:
+                conhecidos = frozenset()
+            elif not recusar_base and sync_incremental.base_confere(estado["base"], inc, ids_pc):
+                conhecidos = estado["base"]["ids"]
+            else:
+                return self._json({"refazer": True, "rev": "x:1"})
+            conhecidos = conhecidos | sync_incremental.ids_dos_eventos(pedido["dados"])
+            mesclado = sync.mesclar(pc.d, pedido["dados"])
+            pc.d = mesclado
+            estado["base"] = sync_incremental.nova_base(sync_incremental.ids_dos_eventos(mesclado))
+            return self._json({"dados": sync_incremental.sem_conhecidos(mesclado, conhecidos), "imagens": {},
+                               "preciso": [], "rev": "x:2", "incremental": True, "protocolo": dados.PROTOCOLO})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, srv.server_address[1], pedidos
+
+
+class SincronizacaoIncrementalTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp_pc = tempfile.TemporaryDirectory()
+        self.tela = TelaFalsa(self.tmp.name)
+        self.pc = dados.Dados(os.path.join(self.tmp_pc.name, "dados.json"))
+        self.tela.dados.adicionar_tarefa("do celular 1", "outra", "facil")
+        self.pc.adicionar_tarefa("do PC 1", "outra", "facil")
+        for modelo in (self.tela.dados, self.pc):
+            t = modelo.d["tarefas"][-1]
+            modelo.alternar_tarefa(t["id"])
+            modelo.resgatar_tarefa(t["id"])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        self.tmp_pc.cleanup()
+
+    def sincronizar(self, porta):
+        return asyncio.run(wifi_cliente.tentar_sincronizar(self.tela, "127.0.0.1", "123456", porta=porta))
+
+    def _novo_evento(self, modelo, nome):
+        modelo.adicionar_tarefa(nome, "outra", "facil")
+        t = next(x for x in modelo.d["tarefas"] if x["nome"] == nome)
+        modelo.alternar_tarefa(t["id"])
+        modelo.resgatar_tarefa(t["id"])
+
+    def _ids(self, modelo):
+        return {e["id"] for e in modelo.d["eventos"]}
+
+    def test_primeira_troca_manda_tudo_e_as_seguintes_so_o_que_e_novo(self):
+        srv, porta, pedidos = servidor_incremental(self.pc)
+        try:
+            self.sincronizar(porta)
+            self.assertEqual(self._ids(self.tela.dados), self._ids(self.pc))
+            primeiro = [p for c, p in pedidos if c == "/sync"][-1]
+            self.assertEqual(primeiro["incremental"]["n"], 0)
+            self.assertEqual(len(primeiro["dados"]["eventos"]), len(self._ids(self.tela.dados)) - 1)  # o do PC veio na resposta
+
+            self._novo_evento(self.tela.dados, "do celular 2")
+            self._novo_evento(self.pc, "do PC 2")
+            self.tela._ultima_sinc_ok = None
+            self.sincronizar(porta)
+            segundo = [p for c, p in pedidos if c == "/sync"][-1]
+            novos_celular = [e for e in self.tela.dados.d["eventos"] if e["tarefa"] in {t["id"] for t in self.tela.dados.d["tarefas"] if t["nome"] == "do celular 2"}]
+            self.assertEqual(len(segundo["dados"]["eventos"]), len(novos_celular))  # só os novos do celular
+            self.assertGreater(segundo["incremental"]["n"], 0)
+        finally:
+            srv.shutdown()
+        self.assertEqual(self._ids(self.tela.dados), self._ids(self.pc))
+        self.assertEqual(self.tela.dados.pontos, self.pc.pontos)
+
+    def test_base_que_o_pc_nao_reconhece_refaz_tudo_sem_perder_nada(self):
+        srv, porta, pedidos = servidor_incremental(self.pc, recusar_base=True)
+        try:
+            self.sincronizar(porta)
+            self._novo_evento(self.tela.dados, "do celular 2")
+            self.tela._ultima_sinc_ok = None
+            self.sincronizar(porta)
+            envios = [p for c, p in pedidos if c == "/sync"]
+        finally:
+            srv.shutdown()
+        self.assertEqual([e["incremental"]["n"] == 0 for e in envios], [True, False, True])  # 2ª recusada, 3ª completa
+        self.assertEqual(self._ids(self.tela.dados), self._ids(self.pc))
+
+    def test_dados_trocados_no_celular_descartam_a_base(self):
+        srv, porta, pedidos = servidor_incremental(self.pc)
+        try:
+            self.sincronizar(porta)
+            self.assertIsNotNone(self.tela._sinc_base)
+            self.tela.dados.d["eventos"] = self.tela.dados.d["eventos"][:1]  # ex.: cópia antiga restaurada
+            self.tela._ultima_sinc_ok = None
+            self.sincronizar(porta)
+            ultimo = [p for c, p in pedidos if c == "/sync"][-1]
+        finally:
+            srv.shutdown()
+        self.assertEqual(ultimo["incremental"]["n"], 0)
+        self.assertEqual(self._ids(self.tela.dados), self._ids(self.pc))
+
+    def test_pc_sem_incremental_continua_como_sempre(self):
+        srv, porta, pedidos = servidor(True, dados.PROTOCOLO)
+        try:
+            self.sincronizar(porta)
+        finally:
+            srv.shutdown()
+        enviado = next(p for c, p in pedidos if c == "/sync")
+        self.assertNotIn("incremental", enviado)
+        self.assertEqual(len(enviado["dados"]["eventos"]), len(self._ids(self.tela.dados)))
+        self.assertIsNone(getattr(self.tela, "_sinc_base", None))
+
+    def test_resumo_nao_depende_da_ordem_e_muda_com_o_conteudo(self):
+        a = sync_incremental.resumo(["x", "y", "z"])
+        self.assertEqual(a, sync_incremental.resumo(["z", "x", "y"]))
+        self.assertNotEqual(a, sync_incremental.resumo(["x", "y", "w"]))
+        self.assertNotEqual(a, sync_incremental.resumo(["x", "y"]))
 
 
 if __name__ == "__main__":
