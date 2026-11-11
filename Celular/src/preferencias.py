@@ -2,6 +2,7 @@
 
 - resgate_automatico: ao marcar uma tarefa, os pontos entram na hora (sem o segundo toque em "Resgatar").
 - ultima_sinc_ok: quando a última sincronização deu certo (para avisar se ficar dias sem sincronizar).
+- redesenho_parcial: False desliga o reaproveitamento dos cartões da aba Tarefas (padrão: ligado).
 """
 import json
 import os

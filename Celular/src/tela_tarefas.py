@@ -1,4 +1,5 @@
 """Lista de tarefas para celular - cabeçalho e aba Tarefas."""
+import json
 from datetime import date
 
 import flet as ft
@@ -87,7 +88,42 @@ class TarefasTela:
     def _titulo_bloco(self, texto, cor):
         return ft.Container(txt(texto, 12, True, cor=cor), padding=ft.Padding.only(left=16, right=16, top=10, bottom=2))
 
-    def v_tarefas(self):
+    def _lista_na_tela(self, lista):
+        """A lista de tarefas guardada ainda é a que está na tela (e não uma camada do deslize ou outra tela)?"""
+        return (not self.sub and not self._camadas_gesto
+                and getattr(self.corpo.content, "content", None) is lista)
+
+    def _assinatura_linha(self, t, fora):
+        """Tudo o que muda o desenho de um cartão de tarefa; igual à de antes = o cartão pode ser reaproveitado."""
+        return json.dumps([t, fora, self.dados.pontos_da_tarefa(t), halloween_ativo(), date.today().isoformat()],
+                          sort_keys=True, default=str)
+
+    def _linha_reaproveitada(self, t, fora=False):
+        """O cartão da tarefa: o mesmo controle de antes, se nada nela mudou (o Flet então não reenvia nada dele)."""
+        sig = self._assinatura_linha(t, fora)
+        antigo = self._linhas_antigas.get(t["id"])
+        controle = antigo[1] if antigo and antigo[0] == sig else self.linha_tarefa(t, fora)
+        self._linhas_novas[t["id"]] = (sig, controle)
+        return controle
+
+    def _esquecer_linha(self, id_=None):
+        """Depois de uma ação sobre uma tarefa (o controle pode ter mudado no aparelho sem os dados mudarem, ex.: caixa
+        marcada que a regra recusou): o cartão dela será refeito. Sem id, todos."""
+        vivo = self._lista_tarefas_viva
+        if vivo:
+            if id_ is None:
+                vivo["linhas"].clear()
+            else:
+                vivo["linhas"].pop(id_, None)
+
+    def v_tarefas(self, reutilizar=True):
+        """reutilizar=False (camadas do deslize): constrói tudo de novo e não mexe no que está na tela."""
+        reutilizar = reutilizar and self.prefs.get("redesenho_parcial", True)
+        vivo = self._lista_tarefas_viva if reutilizar else None
+        lista = None
+        self._linhas_antigas, self._linhas_novas = {}, {}
+        if vivo and self._lista_na_tela(vivo["lista"]):
+            lista, self._linhas_antigas = vivo["lista"], vivo["linhas"]
         todas = self.dados.d["tarefas"]
         filtradas = sorted(
             [t for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, self.estado_tarefas)],
@@ -100,7 +136,13 @@ class TarefasTela:
         itens.extend(self._blocos_tarefas(filtradas))
         itens.extend(self._rodape_tarefas(todas))
         itens.append(ft.Container(height=88))  # folga para o botão "+" não cobrir a última linha
-        return ft.ListView(controls=itens, expand=True, spacing=0)
+        if lista is None:
+            lista = ft.ListView(controls=itens, expand=True, spacing=0)
+        else:
+            lista.controls = itens  # a mesma lista da tela, só com a relação nova: os cartões iguais nem são reenviados
+        if reutilizar:
+            self._lista_tarefas_viva = {"lista": lista, "linhas": self._linhas_novas}
+        return lista
 
     def _filtros_tarefas(self, todas):
         """Os dois filtros do topo, como no PC: a categoria (principal) e o estado (fichas pequenas)."""
@@ -179,10 +221,10 @@ class TarefasTela:
         itens = []
         if atrasadas:
             itens.append(self._titulo_bloco(f"Atrasadas ({len(atrasadas)})", ft.Colors.ORANGE_400))
-            itens.extend(self.linha_tarefa(t) for t in atrasadas)
+            itens.extend(self._linha_reaproveitada(t) for t in atrasadas)
             if em_dia:
                 itens.append(self._titulo_bloco(f"Em dia ({len(em_dia)})", cinza))
-        itens.extend(self.linha_tarefa(t, fora=self.estado_tarefas == "futuras") for t in em_dia)
+        itens.extend(self._linha_reaproveitada(t, self.estado_tarefas == "futuras") for t in em_dia)
         return itens
 
     def _rodape_tarefas(self, todas):
@@ -312,6 +354,7 @@ class TarefasTela:
         )
 
     def alternar(self, id_):
+        self._esquecer_linha(id_)
         ok, msg = self.dados.alternar_tarefa(id_)
         if ok and self.prefs.get("resgate_automatico"):
             t = self.dados._achar("tarefas", id_)
@@ -322,6 +365,7 @@ class TarefasTela:
         self.render()
 
     def resgatar_tarefa(self, id_):
+        self._esquecer_linha(id_)
         ok, msg = self.dados.resgatar_tarefa(id_)
         if (not ok) or msg:
             self.aviso(msg)
@@ -329,24 +373,28 @@ class TarefasTela:
 
     def resgatar_todas(self):
         """Credita de uma vez todas as tarefas que estão aguardando resgate."""
+        self._esquecer_linha()
         ok, msg = self.dados.resgatar_todas()
         if (not ok) or msg:
             self.aviso(msg)
         self.render()
 
     def registrar(self, id_):
+        self._esquecer_linha(id_)
         ok, msg = self.dados.registrar_tarefa(id_)
         if (not ok) or msg:
             self.aviso(msg)
         self.render()
 
     def desfazer_ultima(self, id_):
+        self._esquecer_linha(id_)
         ok, msg = self.dados.desfazer_ultima(id_)
         if not ok:
             self.aviso(msg)
         self.render()
 
     def limpar_concluidas(self, e=None):
+        self._esquecer_linha()
         self.dados.limpar_concluidas()
         self.render()
 

@@ -4,6 +4,16 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.3
+
+Núcleo compartilhado: novo arquivo `sync_incremental.py` (igual ao do PC 1.3.4; `NUCLEO.sha256` agora lista 14 arquivos). **Vale conferir no aparelho** os itens de tela (não foi possível abrir o Flet de verdade ao montar esta entrega).
+
+- **Sincronização incremental.** Depois de uma sincronização completa, o app só manda os eventos novos e recebe só os que lhe faltam (com ~12 mil eventos: de ~1,5 MB para ~4 KB por troca). A base é conferida por um resumo nos dois lados; se não bater, ou se a base deixou de existir aqui (cópia restaurada), o app manda tudo como antes. Só vale com o PC 1.3.4 ou mais novo; com um PC antigo nada muda.
+- **Laço de sincronização sem acordar a cada 3 s.** Agora ele dorme até haver motivo: dados salvos, pedido de sincronização (aviso do PC, volta do segundo plano, "Sincronizar agora"), fim do prazo de 30 s ou virada do dia. Salvar uma ação sincroniza na hora, como antes.
+- **Miniaturas das fotos em disco.** Gerada uma vez (pasta `miniaturas` ao lado dos dados; nome leva tamanho e data da foto, então foto trocada = miniatura nova) e lida do disco nas próximas aberturas. A foto original não fica mais na memória. A foto em si, a sincronização e o PC não mudam.
+- **Aba Tarefas com redesenho parcial.** Ao marcar, resgatar ou desfazer, só o cartão que mudou é refeito; a lista e os cartões iguais são reaproveitados (o Flet não reenvia o que não mudou). Durante o deslize entre abas tudo é refeito, como antes. Se algo aparecer errado na lista, desligue com `"redesenho_parcial": false` em `preferencias.json`.
+- **Testes:** 160 (eram 147): laço que dorme e acorda, miniaturas (gerar uma vez, foto trocada, foto ilegível), cartões reaproveitados, e a troca incremental contra um PC falso (primeira troca, trocas seguintes, base recusada, dados restaurados, PC sem incremental).
+
 ## 1.0.2
 
 Sem mudança no núcleo compartilhado nem na tela.

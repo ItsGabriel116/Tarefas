@@ -4,6 +4,7 @@ Acha o PC sozinho (broadcast UDP) quando o IP não está preenchido ou deixou de
 import asyncio, gzip, json, os, socket, time, urllib.request, urllib.error
 
 import pacote
+import sync_incremental
 
 INTERVALO = 30
 PORTA = 8765
@@ -188,6 +189,29 @@ def _avisar_versao(tela, resposta):
     tela.aviso_versao = dados.texto_versao_remota(resposta.get("protocolo"), resposta.get("app_versao"), "PC")
 
 
+async def _trocar_dados(tela, ip, token, porta, compactar, meu, antes, tenho, incremental):
+    """Manda os dados ao PC e devolve (resposta, ids_antes). Com 'incremental', vão só os eventos que o PC ainda não
+    tem (os que não estão na base da última sincronização). Se o PC não reconhecer a base, manda tudo."""
+    ids_antes = sync_incremental.ids_dos_eventos(antes)
+    base = getattr(tela, "_sinc_base", None) if incremental else None
+    if base and not base["ids"] <= ids_antes:  # dados trocados/restaurados aqui: a base não vale mais
+        base = None
+    resposta = {}
+    for b in ([base, None] if base else [None]):
+        pedido = {"dados": antes, "tenho": tenho, **meu}
+        if incremental:
+            pedido["dados"] = sync_incremental.sem_conhecidos(antes, b["ids"] if b else frozenset())
+            pedido["incremental"] = sync_incremental.pedido_da_base(b)
+        resposta = await asyncio.to_thread(_post, ip, token, '/sync', pedido, porta, 8, compactar)
+        if incremental and isinstance(resposta, dict) and resposta.get("refazer") and b:
+            tela._sinc_base = None  # o PC não reconhece a base: manda tudo
+            continue
+        break
+    if isinstance(resposta, dict) and resposta.get("refazer"):
+        raise ValueError("o PC pediu para refazer a sincronização completa e não aceitou")
+    return resposta, ids_antes
+
+
 async def _sincronizar(tela, ip, token, porta):
     import sync
     meu = info_local(tela)
@@ -199,10 +223,11 @@ async def _sincronizar(tela, ip, token, porta):
         return False
     tela._ultima_sinc_ok = None  # só volta a valer se esta sincronização terminar inteira
     compactar = bool(info.get("gzip"))
+    incremental = bool(info.get("incremental"))  # o PC sabe trocar só os eventos novos
 
     antes = sync.copiar_dados(tela.dados.d)
     tenho = pacote.imagens_presentes(tela.dados, pacote.imagens_usadas(antes))
-    resposta = await asyncio.to_thread(_post, ip, token, '/sync', {"dados": antes, "tenho": tenho, **meu}, porta, 8, compactar)
+    resposta, ids_antes = await _trocar_dados(tela, ip, token, porta, compactar, meu, antes, tenho, incremental)
     if "dados" in resposta and "versao_dados" not in resposta:
         _avisar_versao(tela, resposta)
         remoto, imagens, preciso = resposta["dados"], resposta.get("imagens") or {}, resposta.get("preciso") or []
@@ -210,6 +235,12 @@ async def _sincronizar(tela, ip, token, porta):
         remoto, imagens, preciso = resposta, {}, []
     recebidas = await asyncio.to_thread(pacote.salvar_imagens_b64, tela.dados, imagens) if imagens else 0
     dados_mudaram = await _mesclar_fora_da_tela(tela, remoto)
+    # Troca incremental concluída: os dois lados passam a ter os mesmos eventos (os que eu tinha + os que o PC mandou).
+    if incremental and resposta.get("incremental"):
+        ids_novos = ids_antes | sync_incremental.ids_dos_eventos(remoto)
+        tela._sinc_base = await asyncio.to_thread(sync_incremental.nova_base, ids_novos)
+    else:
+        tela._sinc_base = None
     # o PC avisou quais fotos ele não tem: manda
     for lote in _lotes(pacote.codificar_imagens(tela.dados, preciso)):
         await asyncio.to_thread(_post, ip, token, '/imagens', {"imagens": lote}, porta, 8, compactar)

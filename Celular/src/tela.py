@@ -5,10 +5,11 @@ arquivos do programa do PC. A interface está dividida em tela_base (peças comu
 tela_mais e tela_dados; esta classe junta tudo e cuida do estado, do tema e da sincronização.
 """
 import asyncio
+import hashlib
 import io
 import logging
 import os
-from datetime import datetime
+from datetime import date, datetime, time as hora, timedelta
 
 import flet as ft
 
@@ -43,7 +44,12 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.aviso_versao = ""  # o PC está com versão diferente deste app? (texto para mostrar; vazio = igual)
         self._pedir_sync = False
         self._alt_sinc = -1  # valor de dados.alteracoes na última tentativa
+        self._acordar_laco = None  # laço de eventos e evento que acordam o laço de sincronização (criados dentro dele)
+        self._acordar_evento = None
+        self._lista_tarefas_viva = None  # a lista de tarefas que está na tela e seus cartões (redesenho parcial)
+        self._linhas_antigas, self._linhas_novas = {}, {}
         self.dados = Dados(caminho)
+        self.dados.ao_salvar = self._acordar  # salvar uma ação acorda o laço: sincroniza na hora, sem ficar consultando
         self.dados.verificar_resets()
         self.aba = 0
         self.sub = None  # sub-tela dentro de "Mais"
@@ -56,8 +62,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.tipo = "diaria"  # filtro principal: Recorrentes / Semanais / Outras
         self.estado_tarefas = "abertas"  # filtro secundário: Em aberto / Concluídas / Futuras
         self.modo_grafico = "Semanas"
-        self.cache_imagens = {}
-        self.cache_miniaturas = {}
+        self.cache_imagens = {}  # miniaturas já prontas na memória: (foto, tamanho) -> bytes (None = foto não existe)
         self.campos = {}  # controles do diálogo aberto (usado também pelos testes)
 
         self.seletor = ft.FilePicker()
@@ -90,7 +95,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         except Exception:
             logging.warning("Esta versão do Flet não avisa a volta do segundo plano", exc_info=True)
         # o PC avisa por Wi-Fi quando é aberto: com o app aberto, sincroniza na hora (sem esperar os 30 s)
-        self._escuta_acordar = wifi_cliente.iniciar_escuta_acordar(lambda: setattr(self, "_pedir_sync", True))
+        self._escuta_acordar = wifi_cliente.iniciar_escuta_acordar(self.pedir_sincronizacao)
         try:
             self.page.run_task(self._wifi_loop)
         except Exception:
@@ -110,14 +115,40 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
     def _ao_mudar_ciclo(self, e):
         """Voltou do segundo plano: sincroniza logo (se a versão do Flet avisar)."""
         if "resume" in str(getattr(e, "state", getattr(e, "data", ""))).lower():
-            self._pedir_sync = True
+            self.pedir_sincronizacao()
+
+    def pedir_sincronizacao(self):
+        """Pede uma sincronização já. Pode ser chamada de qualquer thread (o aviso do PC chega por uma)."""
+        self._pedir_sync = True
+        self._acordar()
+
+    def _acordar(self):
+        """Acorda o laço de sincronização, de qualquer thread. Sem laço rodando, não faz nada."""
+        laco, evento = self._acordar_laco, self._acordar_evento
+        if laco is None or evento is None:
+            return
+        try:
+            laco.call_soon_threadsafe(evento.set)
+        except RuntimeError:  # o laço de eventos já foi fechado (app encerrando)
+            pass
+
+    @staticmethod
+    def _segundos_ate_a_virada():
+        agora = datetime.now()
+        meia_noite = datetime.combine(date.today() + timedelta(days=1), hora.min)
+        return (meia_noite - agora).total_seconds() + 1
 
     async def _wifi_loop(self):
-        """Sincroniza ao abrir o app, logo depois de uma alteração, ao voltar do segundo plano e a cada 30 s."""
+        """Sincroniza ao abrir o app, logo depois de uma alteração, ao voltar do segundo plano e a cada 30 s.
+        O laço DORME até haver motivo (alteração salva, pedido de sincronização, fim do prazo ou virada do dia), em
+        vez de acordar a cada 3 s para conferir: poupa bateria e processador."""
         laco = asyncio.get_running_loop()
+        self._acordar_laco = laco
+        self._acordar_evento = evento = asyncio.Event()
         ultimo = -wifi_cliente.INTERVALO
         falhas = 0  # tentativas seguidas sem sucesso: o intervalo cresce (30 s, 60 s, 2 min, 5 min) para poupar bateria
         while True:
+            evento.clear()
             # Mantém a virada do dia ativa mesmo sem interação na interface.
             self.dados.verificar_resets()
             try:
@@ -134,7 +165,14 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
                     falhas = 0 if deu_certo else falhas + 1
                 self._alt_sinc = self.dados.alteracoes
                 ultimo = laco.time()
-            await asyncio.sleep(3)
+                espera = min(300, wifi_cliente.INTERVALO * (2 ** min(falhas, 4))) if falhas else wifi_cliente.INTERVALO
+            # Dorme até o próximo motivo: o prazo da próxima sincronização (no máximo 30 s, para a configuração
+            # nova valer logo) ou a virada do dia, o que vier primeiro; uma alteração ou um pedido acordam antes.
+            prazo = min(wifi_cliente.INTERVALO, max(1.0, ultimo + espera - laco.time()), self._segundos_ate_a_virada())
+            try:
+                await asyncio.wait_for(evento.wait(), timeout=max(1.0, prazo))
+            except asyncio.TimeoutError:
+                pass
 
     async def sincronizar_uma_vez(self, ip, token):
         """Uma tentativa de sincronização; guarda o resultado para mostrar na tela. Retorna (deu_certo, mensagem)."""
@@ -226,6 +264,9 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
     def _conteudo_aba_principal(self):
         """Cria a aba atual com reconhecimento horizontal leve e responsivo."""
         corpo = [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais][self.aba]()
+        atual = self.corpo.content
+        if getattr(atual, "content", None) is corpo:
+            return atual  # redesenho parcial: a lista que já está na tela foi só atualizada; o detector continua o mesmo
         return ft.GestureDetector(
             content=corpo,
             # Intervalo curto para reconhecer o arraste sem a sensação de atraso,
@@ -284,6 +325,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self.page.update()
 
     def _conteudo_aba_sem_gesto(self, indice):
+        if indice == 0:  # nas camadas do deslize a lista é sempre nova (um mesmo controle não pode estar em dois lugares)
+            return self.v_tarefas(reutilizar=False)
         return [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais][indice]()
 
     def _preparar_vizinha_gesto(self, direcao):
@@ -428,43 +471,86 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         )
         self.page.show_dialog(dlg)
 
+    def _caminho_miniatura(self, rel, limite, origem):
+        """Onde fica a miniatura em disco. O nome leva o tamanho e a data do arquivo original: foto trocada = miniatura nova."""
+        st = os.stat(origem)
+        radical = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16]
+        pasta = os.path.join(self.dados.pasta, "miniaturas")
+        return pasta, radical, os.path.join(pasta, f"{radical}-{limite}-{st.st_mtime_ns}-{st.st_size}.img")
+
+    def _gerar_miniatura(self, bruto, limite):
+        """Reduz a foto para caber em limite x limite. Sem a biblioteca de imagens, devolve a foto como está."""
+        from PIL import Image
+        with Image.open(io.BytesIO(bruto)) as original:
+            if original.format == "JPEG":
+                original.draft("RGB", (limite * 2, limite * 2))  # o JPEG já é decodificado em tamanho reduzido (bem mais rápido)
+            original.thumbnail((limite, limite), Image.Resampling.LANCZOS)
+            buffer = io.BytesIO()
+            formato = "PNG" if original.mode in ("RGBA", "LA") else "JPEG"
+            if formato == "JPEG" and original.mode not in ("RGB", "L"):
+                original = original.convert("RGB")
+            original.save(buffer, format=formato, optimize=True)
+            return buffer.getvalue()
+
+    def _miniatura(self, rel, limite):
+        """Bytes da miniatura (ou None se a foto não existe). Primeiro a memória, depois o disco; só gera a miniatura
+        uma vez (fica guardada em disco, também para as próximas aberturas do app) e não mantém a foto original na memória."""
+        chave = (rel, limite)
+        if chave in self.cache_imagens:
+            return self.cache_imagens[chave]
+        origem = self.dados.caminho_imagem(rel)
+        try:
+            pasta, radical, destino = self._caminho_miniatura(rel, limite, origem)
+        except OSError:
+            self.cache_imagens[chave] = None
+            return None
+        try:
+            with open(destino, "rb") as f:
+                pronta = f.read()
+            if pronta:
+                self.cache_imagens[chave] = pronta
+                return pronta
+        except OSError:
+            pass
+        try:
+            with open(origem, "rb") as f:
+                bruto = f.read()
+        except OSError:
+            self.cache_imagens[chave] = None
+            return None
+        try:
+            pronta = self._gerar_miniatura(bruto, limite)
+        except Exception:
+            # Se uma imagem não puder ser processada, mostra o arquivo original (sem guardar miniatura em disco).
+            self.cache_imagens[chave] = bruto
+            return bruto
+        try:
+            os.makedirs(pasta, exist_ok=True)
+            for antigo in os.listdir(pasta):  # miniaturas velhas desta mesma foto e tamanho
+                if antigo.startswith(f"{radical}-{limite}-") and os.path.join(pasta, antigo) != destino:
+                    try:
+                        os.remove(os.path.join(pasta, antigo))
+                    except OSError:
+                        pass
+            tmp = destino + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(pronta)
+            os.replace(tmp, destino)
+        except OSError:
+            logging.warning("Não foi possível guardar a miniatura de %s", rel, exc_info=True)
+        self.cache_imagens[chave] = pronta
+        return pronta
+
     def imagem_arquivo(self, rel, largura=None, altura=None, apagado=False):
-        """Carrega imagens em cache e usa miniaturas menores nos cartões para reduzir a decodificação."""
+        """Mostra a foto em miniatura (os cartões nunca exibem o tamanho original): menos decodificação ao abrir a aba."""
         if not rel:
             return None
-        chave = (rel, apagado)
-        if chave not in self.cache_imagens:
-            try:
-                with open(self.dados.caminho_imagem(rel), "rb") as f:
-                    self.cache_imagens[chave] = f.read()
-            except OSError:
-                self.cache_imagens[chave] = None
-        dados = self.cache_imagens[chave]
+        limite = 320 if (largura is None or largura > 96 or (altura or 0) > 96) else 160
+        dados = self._miniatura(rel, limite)
         if dados is None:
             return None
-
-        # Os cartões nunca exibem a imagem no tamanho original. Reduzir a resolução
-        # enviada ao Flutter torna a abertura da aba mais leve, sem alterar o arquivo
-        # original usado pela sincronização ou pelo PC.
-        limite = 320 if (largura is None or largura > 96 or (altura or 0) > 96) else 160
-        chave_mini = (rel, limite)
-        if chave_mini not in self.cache_miniaturas:
-            try:
-                from PIL import Image
-                with Image.open(io.BytesIO(dados)) as original:
-                    original.thumbnail((limite, limite), Image.Resampling.LANCZOS)
-                    buffer = io.BytesIO()
-                    formato = "PNG" if original.mode in ("RGBA", "LA") else "JPEG"
-                    if formato == "JPEG" and original.mode not in ("RGB", "L"):
-                        original = original.convert("RGB")
-                    original.save(buffer, format=formato, optimize=True)
-                    self.cache_miniaturas[chave_mini] = buffer.getvalue()
-            except Exception:
-                # Se uma imagem não puder ser processada, mostra o arquivo original.
-                self.cache_miniaturas[chave_mini] = dados
-
         return ft.Image(
-            src=self.cache_miniaturas[chave_mini],
+            src=dados,
             width=largura,
             height=altura,
             fit=ft.BoxFit.CONTAIN,
