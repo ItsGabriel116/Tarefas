@@ -14,6 +14,13 @@ except ImportError:
     TEM_FLET = False
 
 
+try:
+    import PIL.Image  # noqa: F401
+    TEM_PILLOW = True
+except ImportError:
+    TEM_PILLOW = False
+
+
 class FletFalso(mock.MagicMock):
     pass
 
@@ -197,6 +204,7 @@ class TelasFumacaTests(unittest.TestCase):
         Image.new("RGB", tamanho, cor).save(os.path.join(pasta, nome), format="JPEG")
         return f"imagens/{nome}"
 
+    @unittest.skipUnless(TEM_PILLOW, "Pillow não está instalado")
     def test_miniatura_e_gerada_uma_vez_e_guardada_em_disco(self):
         t = self.tela
         rel = self._foto("a.jpg", "red")
@@ -212,6 +220,7 @@ class TelasFumacaTests(unittest.TestCase):
         # a memória guarda a miniatura, não a foto original
         self.assertTrue(all(len(v) < 100_000 for v in t.cache_imagens.values()))
 
+    @unittest.skipUnless(TEM_PILLOW, "Pillow não está instalado")
     def test_foto_trocada_gera_miniatura_nova_e_apaga_a_velha(self):
         t = self.tela
         rel = self._foto("b.jpg", "red")
