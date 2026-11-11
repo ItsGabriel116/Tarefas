@@ -4,6 +4,14 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.2
+
+Sem mudança no núcleo compartilhado nem na tela.
+
+- **Build mais rápido:** o cache do Flet, Flutter e Gradle deixou de ser regravado (~1 GB) a cada build. A chave agora só muda quando mudam as dependências ou as configurações do Flet (a linha `version` não conta); para forçar um cache novo, suba o `CACHE_V` no workflow. O cache do pip também deixou de ser perdido a cada versão.
+- **Resumo da execução** mostra o tamanho do APK gerado.
+- **`pyproject.toml`:** `[tool.flet.compile]` liga a pré-compilação do app e dos pacotes para `.pyc`, para o app abrir mais rápido. Vale conferir no log do primeiro build se o Flet aceitou.
+
 ## 1.0.1
 
 Sem mudança no núcleo compartilhado.
