@@ -53,7 +53,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: Celular/pyproject.toml
+          # o pip aqui só instala flet/flet-cli (versões fixas neste arquivo): usar o próprio workflow como chave
+          # evita perder o cache a cada subida de versão do pyproject.toml
+          cache-dependency-path: .github/workflows/gerar-apk.yml
 
       # Os arquivos do núcleo (regras, dados, sincronização) precisam ser iguais aos do PC. Aqui só dá para conferir que
       # nenhum foi mexido sem recalcular o NUCLEO.sha256; a comparação com o PC é feita lá:
@@ -95,9 +97,20 @@ jobs:
           java-version: "17"
 
       # O que mais demora é baixar o Flutter (~1 GB), o Dart/pub e o Gradle. Tudo isso fica em cache entre os builds
-      # (o Gradle fica aqui e não no setup-java: o projeto Android só existe depois do 'flet build', então o cache
-      # automático do setup-java nunca achava os arquivos dele).
-      # A chave muda a cada execução (run_id) para o cache ser sempre regravado; o restore-keys pega o mais recente.
+      # (o Gradle fica aqui e não no setup-java: o projeto Android só existe depois do 'flet build').
+      # ANTES: a chave levava o run_id, então o cache era regravado (~1 GB de upload) em TODO build, e como o hash
+      # do pyproject muda a cada versão, quase nunca havia acerto exato. AGORA: a chave só muda quando mudam as
+      # dependências ou as configurações do Flet (a linha "version" fica de fora). Acerto exato = nada é regravado.
+      # Para forçar um cache novo (ex.: Gradle corrompido), suba o CACHE_V.
+      - name: Calcular a chave do cache
+        id: chave
+        env:
+          CACHE_V: "1"
+        run: |
+          set -euo pipefail
+          HASH="$(grep -v '^version = ' Celular/pyproject.toml | sha256sum | cut -c1-16)"
+          echo "valor=flet-${RUNNER_OS}-1.0.4-v${CACHE_V}-${HASH}" >> "$GITHUB_OUTPUT"
+
       - name: Restaurar cache do Flet, Flutter e Dart
         uses: actions/cache@v4
         with:
@@ -109,10 +122,9 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             Celular/build/flutter/.dart_tool
-          key: flet-${{ runner.os }}-1.0.4-${{ hashFiles('Celular/pyproject.toml') }}-${{ github.run_id }}
+          key: ${{ steps.chave.outputs.valor }}
           restore-keys: |
-            flet-${{ runner.os }}-1.0.4-${{ hashFiles('Celular/pyproject.toml') }}-
-            flet-${{ runner.os }}-1.0.4-
+            flet-${{ runner.os }}-1.0.4-v1-
 
       - name: Aceitar licenças Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -156,6 +168,8 @@ jobs:
           fi
           cp "${apks[0]}" "release/lista-de-tarefas-v$VERSION.apk"
           ls -lh release/
+          TAMANHO="$(du -h "release/lista-de-tarefas-v$VERSION.apk" | cut -f1)"
+          echo "APK v$VERSION: $TAMANHO" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Guardar APK como artefato de teste
         uses: actions/upload-artifact@v4
