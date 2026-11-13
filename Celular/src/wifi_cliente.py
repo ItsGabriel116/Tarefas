@@ -144,6 +144,8 @@ def iniciar_escuta_acordar(ao_acordar, porta=PORTA_ACORDAR):
 def descrever_erro(erro):
     """Texto curto e claro para mostrar ao usuário."""
     if isinstance(erro, urllib.error.HTTPError):
+        if erro.code == 429:
+            return "o PC bloqueou por alguns minutos depois de várias tentativas com o código errado (confira o código)"
         return "código de pareamento incorreto" if erro.code == 403 else f"o PC recusou ({erro.code})"
     if isinstance(erro, PcNaoEncontrado):
         return "PC não encontrado (ligado, com o programa aberto e na mesma rede Wi-Fi?)"

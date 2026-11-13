@@ -4,6 +4,25 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.4
+
+Sem mudança no núcleo compartilhado nem nas telas. Mexe no build (GitHub), nos testes e em duas correções pequenas do app.
+
+**Build (`.github/workflows/gerar-apk.yml`, novo `.github/dependabot.yml`)**
+- **Três jobs com permissão mínima:** `testes` (falham em ~30 s, antes de Java/cache), `apk` (só leitura) e `publicar` (único com escrita no repositório). O `apk` só começa se os testes passaram.
+- **Actions fixadas por hash** (o comentário `# v4` diz a versão) e **Dependabot** semanal para trocá-los. Mexer só em `.github/` não gera Release.
+- **Cancelamento seguro:** um envio novo cancela testes/build antigos só de **branch**; tag nunca; e o job `publicar` nunca é cancelado no meio.
+- **`--cleanup-app --cleanup-packages`** no `flet build` (APK menor). O tamanho do APK aparece no resumo da execução. Para desligar, ponha `LIMPAR: "nao"` no `env` do job `apk` do workflow.
+- **Teste de outra versão do Flet sem publicar:** Actions > Compilar Android > Run workflow, escolha a versão (ex.: 1.1.2) e "publicar = nao". Só a cópia do servidor usa a versão escolhida; o `pyproject.toml` do repositório continua com a dos Releases. Só um build com o Flet 1.0.4 pode virar Release.
+- **Job `fumaca-flet` (informativo):** monta as telas com o Flet real (`testes/test_fumaca_flet_real.py`); se falhar, o build segue.
+
+**Testes**
+- 161 testes, **sem `ResourceWarning`** (sockets e arquivos fechados). Os 3 que precisam do Pillow são pulados quando ele não existe (como no GitHub).
+
+**App**
+- `atualizador.py` fecha a resposta de erro do GitHub (antes ficava a conexão aberta até o coletor de lixo).
+- Mensagem clara quando o PC (1.3.5+) bloqueia por código errado (429).
+
 ## 1.0.3
 
 Núcleo compartilhado: novo arquivo `sync_incremental.py` (igual ao do PC 1.3.4; `NUCLEO.sha256` agora lista 14 arquivos). **Vale conferir no aparelho** os itens de tela (não foi possível abrir o Flet de verdade ao montar esta entrega).
