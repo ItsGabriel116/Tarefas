@@ -76,7 +76,10 @@ def buscar_ultima(repo, token, api=API, tempo=15):
         with urllib.request.urlopen(req, timeout=tempo) as resp:
             rel = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as erro:
-        raise _erro_http(erro)
+        try:
+            raise _erro_http(erro)
+        finally:
+            erro.close()  # a resposta de erro também segura a conexão aberta
     except (urllib.error.URLError, OSError, ValueError) as erro:
         raise ErroAtualizacao(f"sem conexão com o GitHub ({getattr(erro, 'reason', erro)})")
     versao = str(rel.get("tag_name") or "").lstrip("v")
@@ -100,9 +103,12 @@ def link_do_apk(repo, token, asset_id, api=API, tempo=15):
         with urllib.request.build_opener(_NaoSeguir).open(req, timeout=tempo):
             raise ErroAtualizacao("o GitHub não devolveu o link de download")
     except urllib.error.HTTPError as erro:
-        if erro.code in (301, 302, 303, 307, 308) and erro.headers.get("Location"):
-            return erro.headers["Location"]
-        raise _erro_http(erro)
+        try:
+            if erro.code in (301, 302, 303, 307, 308) and erro.headers.get("Location"):
+                return erro.headers["Location"]
+            raise _erro_http(erro)
+        finally:
+            erro.close()
     except (urllib.error.URLError, OSError) as erro:
         raise ErroAtualizacao(f"sem conexão com o GitHub ({getattr(erro, 'reason', erro)})")
 

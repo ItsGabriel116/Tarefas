@@ -12,7 +12,8 @@ class PreferenciasTests(unittest.TestCase):
         self.assertEqual(p.carregar(caminho), {})
         p.salvar(caminho, {"resgate_automatico": True})
         self.assertTrue(p.carregar(caminho)["resgate_automatico"])
-        open(caminho, "w").write("{quebrado")
+        with open(caminho, "w", encoding="utf-8") as f:
+            f.write("{quebrado")
         self.assertEqual(p.carregar(caminho), {})
 
     def test_aviso_so_depois_de_tres_dias(self):

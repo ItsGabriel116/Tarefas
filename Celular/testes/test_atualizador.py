@@ -36,6 +36,7 @@ class AtualizadorTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown()
+        cls.srv.server_close()
 
     def test_comparacao_de_versoes(self):
         self.assertTrue(at.versao_maior("0.10.0", "0.9.9"))

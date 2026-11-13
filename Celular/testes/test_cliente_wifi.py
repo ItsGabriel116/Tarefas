@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import threading
+import urllib.error
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -55,6 +56,8 @@ def servidor(com_rev, protocolo):
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _desligar = srv.shutdown
+    srv.shutdown = lambda: (_desligar(), srv.server_close())  # também fecha o socket (sem ResourceWarning)
     return srv, srv.server_address[1], pedidos
 
 
@@ -155,6 +158,8 @@ def servidor_incremental(pc, recusar_base=False):
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _desligar = srv.shutdown
+    srv.shutdown = lambda: (_desligar(), srv.server_close())  # também fecha o socket (sem ResourceWarning)
     return srv, srv.server_address[1], pedidos
 
 
@@ -246,6 +251,14 @@ class SincronizacaoIncrementalTests(unittest.TestCase):
         self.assertNotIn("incremental", enviado)
         self.assertEqual(len(enviado["dados"]["eventos"]), len(self._ids(self.tela.dados)))
         self.assertIsNone(getattr(self.tela, "_sinc_base", None))
+
+    def test_mensagem_clara_para_codigo_errado_e_para_bloqueio(self):
+        def erro(codigo):
+            return urllib.error.HTTPError("http://x", codigo, "x", {}, None)
+
+        self.assertIn("incorreto", wifi_cliente.descrever_erro(erro(403)))
+        self.assertIn("bloqueou", wifi_cliente.descrever_erro(erro(429)))
+        self.assertIn("500", wifi_cliente.descrever_erro(erro(500)))
 
     def test_resumo_nao_depende_da_ordem_e_muda_com_o_conteudo(self):
         a = sync_incremental.resumo(["x", "y", "z"])

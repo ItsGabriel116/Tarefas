@@ -1,0 +1,80 @@
+"""Fumaça com o Flet DE VERDADE (roda só onde o Flet está instalado: o job "fumaca-flet" do CI e o seu PC, se tiver o Flet).
+
+O teste com Flet de mentira (test_telas_fumaca.py) confere nomes e métodos, mas aceita qualquer argumento. Aqui as telas são
+montadas com os controles reais do Flet instalado: um argumento que a versão não aceita mais (o erro típico ao trocar de
+versão do Flet) aparece como TypeError/AttributeError. A página é simulada (não abre janela nem servidor).
+Não confere a aparência; só que nada quebra ao montar."""
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import flet  # noqa: F401
+    TEM_FLET = True
+except ImportError:
+    TEM_FLET = False
+
+MODULOS = ("tela", "tela_base", "tela_tarefas", "tela_recompensas", "tela_mais", "tela_dados")
+
+
+@unittest.skipUnless(TEM_FLET, "o Flet não está instalado (a fumaça com Flet de mentira cobre os nomes)")
+class FumacaFletRealTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["LT_DADOS"] = self.tmp.name
+        self.antes = {k: sys.modules.get(k) for k in MODULOS}
+        for k in MODULOS:
+            sys.modules.pop(k, None)
+        import tela
+        pagina = mock.MagicMock()
+        pagina.services = []
+        self.tela = tela.Tela(pagina, tela.caminho_dados())
+
+    def tearDown(self):
+        for k, v in self.antes.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+        os.environ.pop("LT_DADOS", None)
+        self.tmp.cleanup()
+
+    def test_monta_todas_as_abas_e_sub_telas(self):
+        t = self.tela
+        for nome, tipo in (("Ler", "diaria"), ("Correr", "semanal"), ("Pagar conta", "outra")):
+            t.dados.adicionar_tarefa(nome, tipo, "facil")
+        for aba in range(4):
+            t.aba, t.sub = aba, None
+            t.render()
+        t.aba = 3
+        for sub in ("historico", "config", "dados"):
+            t.sub = sub
+            t.render()
+        t.sub = None
+
+    def test_marcar_resgatar_e_redesenhar_a_lista_de_tarefas(self):
+        t = self.tela
+        t.tipo = "outra"
+        for nome in ("A", "B"):
+            t.dados.adicionar_tarefa(nome, "outra", "facil")
+        t.aba, t.sub = 0, None
+        t.render()
+        primeira = t.dados.d["tarefas"][0]["id"]
+        t.alternar(primeira)  # marca: só o cartão dela é refeito
+        t.render()
+        self.assertTrue(t.dados.d["tarefas"][0]["resgate_pendente"])
+        t.resgatar_todas()
+        t.render()
+        self.assertGreater(t.dados.pontos, 0)
+
+    def test_temas_e_fundos(self):
+        t = self.tela
+        for chave in ("onix", "ameixa", "padrao"):
+            t.trocar_fundo(chave)
+            t.render()
+
+
+if __name__ == "__main__":
+    unittest.main()
