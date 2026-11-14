@@ -83,6 +83,9 @@ class DadosTela:
             txt(f"Fundo (modo escuro): {fundos.FUNDOS[escolhido][0]}", 12, cor=cinza), amostras,
             ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
                       key="resgate_automatico", on_change=self.trocar_resgate_automatico),
+            ft.Switch(label="À noite, lembrar das tarefas que ainda aguardam resgate",
+                      value=self.prefs.get("lembrete_resgate") is not False, key="lembrete_resgate",
+                      on_change=self.trocar_lembrete_resgate),
             ft.Switch(label="Tema de Halloween em outubro", value=bool(self.tema.get("halloween", True)), key="halloween",
                       on_change=self.trocar_halloween),
             ft.Container(height=30)])], expand=True, spacing=0)
@@ -93,6 +96,9 @@ class DadosTela:
 
     def trocar_resgate_automatico(self, e):
         self._guardar_pref(resgate_automatico=bool(e.control.value))
+
+    def trocar_lembrete_resgate(self, e):
+        self._guardar_pref(lembrete_resgate=bool(e.control.value))
 
     def trocar_halloween(self, e):
         self.dados.definir_tema(halloween=bool(e.control.value))

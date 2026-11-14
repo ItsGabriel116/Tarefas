@@ -88,6 +88,32 @@ class FumacaFletRealTests(unittest.TestCase):
         t.resgatar_tarefa(id_)
         self.assertEqual(t.dados.pontos, 2 * t.dados.pontos_da_tarefa(tarefa))
 
+    def test_semanal_com_limite_desfazer_reativacao_estatisticas_e_lembrete(self):
+        t = self.tela
+        t.tipo = "semanal"
+        t.dados.adicionar_tarefa("Academia", "semanal", "facil", limite={"vezes": 3, "por": "semana"})
+        t.dados.adicionar_tarefa("Varrer", "semanal", "facil")
+        ids = {x["nome"]: x["id"] for x in t.dados.d["tarefas"]}
+        t.aba, t.sub = 0, None
+        t.registrar(ids["Academia"])
+        t.alternar(ids["Varrer"])
+        t.resgatar_tarefa(ids["Varrer"])
+        t.reativar_tarefa(ids["Varrer"])
+        t.render()  # Em aberto: Varrer com "Desfazer reativação" no menu, Academia com "+" e "1 de 3 na semana"
+        t.desfazer_reativacao(ids["Varrer"])
+        self.assertTrue(t.dados._achar("tarefas", ids["Varrer"])["concluida"])
+        t.dialogo_tarefa(ids["Academia"])  # formulário com "Vezes por semana"
+        self.assertEqual(t.campos["vezes_semana"].value, "3")
+        t.aba = 2  # estatísticas com o quadro das semanais
+        t.render()
+        t.dados.adicionar_tarefa("Lavar", "semanal", "facil")
+        t.dados.alternar_tarefa(t.dados.d["tarefas"][-1]["id"])  # aguardando resgate
+        import preferencias
+        with mock.patch.object(preferencias, "HORA_LEMBRETE", 0), \
+                mock.patch.object(preferencias.lembrete_resgate, "__defaults__", (None, 0)):
+            t.lembrar_resgate()
+        self.assertTrue(t.prefs.get("lembrete_resgate_dia"))
+
     def test_temas_e_fundos(self):
         t = self.tela
         for chave in ("onix", "ameixa", "padrao"):

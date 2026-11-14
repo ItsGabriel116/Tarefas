@@ -4,6 +4,17 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.6 — desfazer reativação, semanal com limite, contadores e estatística das semanais
+
+- **Desfazer reativação.** Reativou sem querer? Enquanto a nova vez ainda não foi marcada, a semanal mostra "Desfazer reativação" no menu ⋮ e volta para Concluídas. Se a mesma reativação foi feita nos dois aparelhos, desfazer num deles desfaz as duas.
+- **Semanal "até N vezes por semana".** Ao criar ou editar uma semanal dá para escolher quantas vezes por semana ela vale (padrão 1 = semanal comum, com o Reativar). Com 2 ou mais, a linha ganha o "+1"/"−1" e o contador "1/3", como as recorrentes com limite; cada vez vale os pontos e ela vai para Concluídas ao atingir o limite.
+- **Contadores dos filtros.** "Recorrentes (0 de 2)" = 0 no estado escolhido (Em aberto/Concluídas/Futuras) de 2 que existem. Quando os dois números são iguais, aparece só um.
+- **Estatísticas: quadro das semanais** (abaixo do gráfico). Quantas vezes cada semanal foi feita nesta semana e a média das 4 semanas anteriores (conta reativações e o "+1").
+- **Núcleo compartilhado alterado:** `regras.py`, `dados_tarefas.py` e `dados_estatisticas.py` (`NUCLEO.sha256` igual nos dois projetos). Use PC 1.3.7 com celular 1.0.6: um aparelho antigo não perde nem duplica pontos, mas mostra uma semanal com limite como semanal comum.
+- **Lembrete de resgate.** A partir das 19 h, ao abrir o app (ou voltar a ele), se houver tarefas marcadas e não resgatadas, aparece um aviso com o botão "Resgatar todas", no máximo uma vez por dia. Dá para desligar em Configurações. **Não é notificação do Android** (com o app fechado não aparece): isso exigiria uma extensão nativa do Flet que não dá para testar sem o aparelho.
+- **Workflow:** a versão do Flet dos Releases fica num lugar só (`env.FLET_RELEASE`) e o `restore-keys` do cache usa o `CACHE_V` (antes tinha `-v1-` fixo, então subir o `CACHE_V` ainda restaurava o cache velho). O `default` do input de execução manual não pode ler variáveis: o novo `testes/test_workflow.py` reprova se ele, o `FLET_RELEASE` e o `flet==` do `pyproject.toml` discordarem.
+- **Testes:** 187 sem Flet (como no GitHub); novos em `test_regras_tarefas.py`, `test_preferencias.py`, `test_workflow.py` e a fumaça com o Flet 1.0.4 real (`test_fumaca_flet_real.py`).
+
 ## 1.0.5 — reativar tarefa semanal na mesma semana
 
 - **Para que serve.** Uma semanal concluída só voltava para "Em aberto" quando a semana virava. Agora, em **Concluídas**, ela tem o botão **Reativar** no lugar dos pontos (também no menu ⋮): a tarefa volta para "Em aberto" e pode ser feita (e pontuar) de novo na mesma semana, quantas vezes quiser. Os pontos já ganhos continuam. Abaixo do nome aparece "2ª vez nesta semana", "3ª vez…".

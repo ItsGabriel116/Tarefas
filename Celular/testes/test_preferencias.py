@@ -31,3 +31,19 @@ class PreferenciasTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LembreteResgateTests(unittest.TestCase):
+    NOITE = datetime(2026, 11, 14, 20, 0)
+
+    def test_lembra_a_noite_uma_vez_por_dia(self):
+        texto = p.lembrete_resgate({}, 2, self.NOITE)
+        self.assertIn("2 tarefas", texto)
+        self.assertEqual(p.lembrete_resgate({"lembrete_resgate_dia": "2026-11-14"}, 2, self.NOITE), "")
+        self.assertTrue(p.lembrete_resgate({"lembrete_resgate_dia": "2026-11-13"}, 1, self.NOITE))
+        self.assertIn("1 tarefa marcada hoje ainda aguarda resgate", p.lembrete_resgate({}, 1, self.NOITE))
+
+    def test_nao_lembra_de_dia_sem_pendencia_ou_desligado(self):
+        self.assertEqual(p.lembrete_resgate({}, 2, datetime(2026, 11, 14, 15, 0)), "")
+        self.assertEqual(p.lembrete_resgate({}, 0, self.NOITE), "")
+        self.assertEqual(p.lembrete_resgate({"lembrete_resgate": False}, 2, self.NOITE), "")
