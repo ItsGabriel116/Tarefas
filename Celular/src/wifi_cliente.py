@@ -4,6 +4,7 @@ Acha o PC sozinho (broadcast UDP) quando o IP não está preenchido ou deixou de
 import asyncio, gzip, json, os, socket, time, urllib.request, urllib.error
 
 import pacote
+import sync_assinatura
 import sync_incremental
 
 INTERVALO = 30
@@ -33,25 +34,115 @@ def salvar_config(caminho, cfg):
 COMPACTAR_A_PARTIR_DE = 2048  # corpos menores que isto vão sem compactar (não compensa)
 
 
-def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8, compactar=False):
-    """compactar=True: envia o corpo em gzip. Só use com um PC que avisou aceitar (resposta de /rev com
-    "gzip": true): PCs antigos não entendem corpo compactado."""
-    url = f"http://{ip.strip()}:{porta}{caminho}"
-    corpo = json.dumps(conteudo, ensure_ascii=False).encode('utf-8')
-    cabecalhos = {
-        "Content-Type": "application/json",
-        "X-Lista-Token": token.strip(),
-        "Accept-Encoding": "gzip",
-    }
-    if compactar and len(corpo) > COMPACTAR_A_PARTIR_DE:
-        corpo = gzip.compress(corpo, compresslevel=4, mtime=0)
-        cabecalhos["Content-Encoding"] = "gzip"
+class RespostaNaoConfere(Exception):
+    """A resposta não veio assinada pelo PC pareado (ou o PC não provou conhecer o código)."""
+
+
+# Pedidos assinados (veja sync_assinatura.py). Desligado até a tela chamar usar_assinatura(): sem isso, tudo
+# segue com o código no cabeçalho, como nas versões antigas.
+_ASSINATURA = {"caminho": None, "id": None, "sem_suporte": set(), "ultimo_momento": 0}
+
+
+def usar_assinatura(caminho, id_aparelho):
+    """Liga o pareamento: `caminho` é o arquivo onde a chave deste aparelho fica guardada."""
+    _ASSINATURA.update(caminho=caminho, id=str(id_aparelho or ""), sem_suporte=set())
+
+
+def _ler_chave(token):
+    """A chave guardada, se foi criada com o código atual (trocou o código = pareia de novo)."""
+    try:
+        with open(_ASSINATURA["caminho"], "r", encoding="utf-8") as f:
+            guardado = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return None
+    if isinstance(guardado, dict) and guardado.get("marca") == sync_assinatura.marca_do_codigo(token) \
+            and guardado.get("id") == _ASSINATURA["id"] and len(str(guardado.get("chave", ""))) == 64:
+        return guardado["chave"]
+    return None
+
+
+def _esquecer_chave():
+    try:
+        os.remove(_ASSINATURA["caminho"])
+    except OSError:
+        pass
+
+
+def _enviar(url, corpo, cabecalhos, tempo, chave=None, momento=None, caminho=""):
     req = urllib.request.Request(url, data=corpo, headers=cabecalhos, method='POST')
     with urllib.request.urlopen(req, timeout=tempo) as resp:
         bruto = resp.read()
+        if chave is not None:  # confere que a resposta é do PC pareado (antes de descompactar ou interpretar)
+            esperada = sync_assinatura.assinar(chave, momento, "resposta:" + caminho, bruto)
+            if not sync_assinatura.confere(esperada, resp.headers.get("X-Lista-Assinatura")):
+                raise RespostaNaoConfere()
         if resp.headers.get("Content-Encoding", "").strip().lower() == "gzip":
             bruto = gzip.decompress(bruto)
         return json.loads(bruto.decode("utf-8"))
+
+
+def _parear(ip, porta, token, tempo=8):
+    """Combina uma chave com o PC sem enviar o código. Devolve a chave, ou None se o PC for antigo (sem pareamento).
+    Código errado: o PC responde 403 (HTTPError), como sempre."""
+    base = f"http://{ip.strip()}:{porta}"
+    json_cab = {"Content-Type": "application/json"}
+    privado, publico = sync_assinatura.novo_par()
+    pedido = json.dumps({"id": _ASSINATURA["id"], "a": publico}).encode("utf-8")
+    try:
+        resposta = _enviar(base + "/parear", pedido, json_cab, tempo)
+    except urllib.error.HTTPError as erro:
+        if erro.code == 404:
+            _ASSINATURA["sem_suporte"].add((ip, porta))
+            return None
+        raise
+    chave = sync_assinatura.chave_comum(privado, resposta.get("b"))
+    prova = json.dumps({"id": _ASSINATURA["id"],
+                        "prova": sync_assinatura.prova(chave, "celular", token)}).encode("utf-8")
+    confirmacao = _enviar(base + "/parear/confirmar", prova, json_cab, tempo)
+    if not sync_assinatura.confere(sync_assinatura.prova(chave, "pc", token), confirmacao.get("prova")):
+        raise RespostaNaoConfere()
+    salvar_config(_ASSINATURA["caminho"], {"id": _ASSINATURA["id"], "chave": chave,
+                                           "marca": sync_assinatura.marca_do_codigo(token)})
+    return chave
+
+
+def _chave_para(ip, porta, token):
+    if not _ASSINATURA["caminho"] or not _ASSINATURA["id"]:
+        return None
+    chave = _ler_chave(token)
+    if chave or (ip, porta) in _ASSINATURA["sem_suporte"]:
+        return chave
+    return _parear(ip, porta, token)
+
+
+def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8, compactar=False):
+    """compactar=True: envia o corpo em gzip. Só use com um PC que avisou aceitar (resposta de /rev com
+    "gzip": true): PCs antigos não entendem corpo compactado.
+    Com o pareamento ligado (usar_assinatura) e um PC que o conheça, o pedido vai ASSINADO e o código não trafega;
+    senão vai com o código no cabeçalho, como nas versões antigas."""
+    ip, token = ip.strip(), token.strip()
+    url = f"http://{ip}:{porta}{caminho}"
+    corpo = json.dumps(conteudo, ensure_ascii=False).encode('utf-8')
+    cabecalhos = {"Content-Type": "application/json", "Accept-Encoding": "gzip"}
+    if compactar and len(corpo) > COMPACTAR_A_PARTIR_DE:
+        corpo = gzip.compress(corpo, compresslevel=4, mtime=0)
+        cabecalhos["Content-Encoding"] = "gzip"
+    for tentativa in (1, 2):
+        chave = _chave_para(ip, porta, token)
+        if not chave:
+            break
+        momento = max(int(time.time() * 1000), _ASSINATURA["ultimo_momento"] + 1)
+        _ASSINATURA["ultimo_momento"] = momento
+        assinados = dict(cabecalhos, **{
+            "X-Lista-Id": _ASSINATURA["id"], "X-Lista-Momento": str(momento),
+            "X-Lista-Assinatura": sync_assinatura.assinar(chave, momento, caminho, corpo)})
+        try:
+            return _enviar(url, corpo, assinados, tempo, chave, str(momento), caminho)
+        except urllib.error.HTTPError as erro:
+            if erro.code != 401 or tentativa == 2:
+                raise
+            _esquecer_chave()  # o PC não reconhece mais a chave (código trocado, PC reinstalado): pareia de novo
+    return _enviar(url, corpo, dict(cabecalhos, **{"X-Lista-Token": token}), tempo)
 
 def info_local(tela):
     """O que este aparelho conta sobre si ao PC: versão do acordo (protocolo) e do app."""
@@ -146,7 +237,11 @@ def descrever_erro(erro):
     if isinstance(erro, urllib.error.HTTPError):
         if erro.code == 429:
             return "o PC bloqueou por alguns minutos depois de várias tentativas com o código errado (confira o código)"
+        if erro.code == 401:
+            return "o PC não reconheceu este aparelho; confira o código de pareamento"
         return "código de pareamento incorreto" if erro.code == 403 else f"o PC recusou ({erro.code})"
+    if isinstance(erro, RespostaNaoConfere):
+        return "a resposta não veio do PC pareado (confira o código de pareamento)"
     if isinstance(erro, PcNaoEncontrado):
         return "PC não encontrado (ligado, com o programa aberto e na mesma rede Wi-Fi?)"
     return "PC inacessível"

@@ -15,7 +15,7 @@ import sys
 NUCLEO = (
     "regras.py", "dados.py", "dados_migracao.py", "dados_nucleo.py", "dados_tarefas.py", "dados_recompensas.py",
     "dados_configuracao.py", "dados_estatisticas.py", "dados_imagens.py", "dados_backup.py", "backups.py",
-    "sync.py", "sync_incremental.py", "pacote.py",
+    "sync.py", "sync_incremental.py", "sync_assinatura.py", "pacote.py",
 )
 ARQUIVO_HASH = "NUCLEO.sha256"
 

@@ -54,6 +54,14 @@ ORDENACOES = {
     "progresso": "Mais próximas de resgatar",
 }
 
+ORDENS_TAREFAS = {
+    "nome": "Nome",
+    "pontos": "Pontos (maior primeiro)",
+    "dificuldade": "Dificuldade (fácil primeiro)",
+    "recentes": "Criação (recentes primeiro)",
+}
+_PESO_DIFICULDADE = {"facil": 0, "media": 1, "dificil": 2}
+
 PASTA_IMAGENS = "imagens"
 FOTO_PROPORCAO = 3 / 4  # largura / altura da foto de uma recompensa (formato de pôster)
 FOTO_MAX = (600, 800)  # tamanho máximo da foto já recortada
@@ -84,7 +92,8 @@ MUITO_ANTIGO = "2000-01-01T00:00:00.000"  # marca de itens criados antes do mode
 # Configurações que sincronizam entre aparelhos (o resto - tema, abas, visão - é de cada aparelho)
 CONFIG_SINC = ("pontos", "inicio_semana", "sequencia", "taxa_ponto", "meta_recompensa")
 # preferências de cada aparelho: não sincronizam (e uma cópia restaurada não as sobrescreve)
-CONFIG_LOCAL = ("tema", "ordem_abas", "abas_ocultas", "ordenacao_recompensas", "visao_recompensas")
+CONFIG_LOCAL = ("tema", "ordem_abas", "abas_ocultas", "ordenacao_recompensas", "visao_recompensas",
+                "ordenacao_tarefas")
 
 PADRAO = {
     "pontos": 0,
@@ -99,6 +108,7 @@ PADRAO = {
         "abas_ocultas": [],
         "ordenacao_recompensas": "personalizada",
         "visao_recompensas": "lista",
+        "ordenacao_tarefas": "nome",
         "sequencia": {"ativa": True, "bonus_por_dia": 5, "teto_dias": 7},
         "taxa_ponto": TAXA_PADRAO,
         "meta_recompensa": None,
@@ -174,6 +184,27 @@ def chave_nome(texto):
     O resultado só deve ser usado para comparar (não alterar a lista devolvida)."""
     base = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower().strip()
     return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", base)]
+
+
+def ordenar_tarefas(tarefas, ordem, pontos_de):
+    """Lista nova na ordem escolhida (ORDENS_TAREFAS); o nome desempata. `pontos_de(t)` dá os pontos da tarefa."""
+    nome = lambda t: chave_nome(t["nome"])
+    if ordem == "pontos":
+        chave = lambda t: (-pontos_de(t), nome(t))
+    elif ordem == "dificuldade":
+        chave = lambda t: (_PESO_DIFICULDADE.get(t.get("dificuldade"), 1), nome(t))
+    elif ordem == "recentes":
+        return sorted(sorted(tarefas, key=nome), key=lambda t: t.get("criada_em") or "", reverse=True)
+    else:
+        chave = nome
+    return sorted(tarefas, key=chave)
+
+
+def nome_contem(nome, busca):
+    """A busca (sem acentos nem maiúsculas) aparece no nome? Busca vazia = sempre."""
+    simples = lambda s: unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    alvo = simples(busca).strip()
+    return not alvo or alvo in simples(nome)
 
 
 def parse_reais(texto):
