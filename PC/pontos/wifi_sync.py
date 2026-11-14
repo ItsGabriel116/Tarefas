@@ -168,6 +168,18 @@ class LimiteTentativas:
             self._estado.pop(ip, None)
 
 
+class _ServidorHTTP(ThreadingHTTPServer):
+    """No Windows, o padrão do Python (SO_REUSEADDR) deixa DOIS programas abrirem a mesma porta sem erro: o aviso de
+    "porta já em uso" nunca aparecia e os pedidos podiam ir para o programa errado. Lá a porta é pedida com uso
+    exclusivo; nos outros sistemas o padrão já recusa a segunda abertura."""
+    allow_reuse_address = os.name != 'nt'
+
+    def server_bind(self):
+        if os.name == 'nt':
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class ServidorSinc:
     def __init__(self, app, token, porta=PORTA, limite=None, chaves=None, ao_mudar_chaves=None):
         """chaves: {id do aparelho: chave} dos celulares já pareados (sync_assinatura); ao_mudar_chaves(): chamada
@@ -494,7 +506,7 @@ class ServidorSinc:
                     self.send_error(400, 'Dados inválidos')
         self._udp = None
         self._iniciar_descoberta(porta)
-        self.server = ThreadingHTTPServer(('0.0.0.0', porta), Handler)
+        self.server = _ServidorHTTP(('0.0.0.0', porta), Handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
