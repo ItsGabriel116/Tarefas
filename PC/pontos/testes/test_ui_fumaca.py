@@ -30,6 +30,8 @@ class InterfaceFumacaTests(unittest.TestCase):
         self.app = None
         # nenhum aviso abre janela nos testes (uma janela esperando clique travava a suíte); ficam anotados aqui
         self.avisos = ui_avisos.silenciar()
+        mock.patch("ui_tarefas.TarefasMixin._linhas_em_lotes", False).start()  # lista inteira na hora
+        self.addCleanup(mock.patch.stopall)
         self.addCleanup(ui_avisos.restaurar)
 
     def tearDown(self):
@@ -301,6 +303,61 @@ class InterfaceFumacaTests(unittest.TestCase):
         app._ordem_tarefas_mudou("Pontos (maior primeiro)")
         self.assertEqual(ordem_na_tela(), ["Lavar carro", "Passear", "Lavar louça"])
         self.assertEqual(app.dados.d["config"]["ordenacao_tarefas"], "pontos")
+
+    def test_lista_grande_aparece_em_lotes_e_as_outras_categorias_ficam_prontas(self):
+        import ui_tarefas
+        self._criar_tarefas(30, "outra")
+        self._criar_tarefas(5, "semanal")
+        with mock.patch.object(ui_tarefas.TarefasMixin, "_linhas_em_lotes", True):
+            app = self._abrir()
+            app._mudar_filtro_tipo("Outras")
+            self.assertEqual(len(app._linhas_tarefas), app.LOTE_LINHAS)  # o primeiro lote já está na tela
+            self.assertIsNotNone(app._job_lotes)
+            app._concluir_lotes_de_linhas()
+            self.assertEqual(len(app._linhas_tarefas), 30)
+            ordem = [w for w in app.lista_tarefas.pack_slaves()]
+            self.assertEqual(ordem, [app._linhas_tarefas[t["id"]][1] for t in app.dados.tarefas_em_ordem(
+                x for x in app.dados.d["tarefas"] if x["tipo"] == "outra")])
+            while app._job_aquecer is not None:  # com o programa parado, prepara as linhas das semanais
+                app.after_cancel(app._job_aquecer)
+                app._aquecer_linhas()
+            self.assertEqual(len(app._linhas_guardadas), 35)
+            criadas = []
+            original = app._criar_linha_tarefa
+            app._criar_linha_tarefa = lambda *a, **k: criadas.append(1) or original(*a, **k)
+            app._mudar_filtro_tipo("Semanais")
+            self.assertEqual((len(app._linhas_tarefas), criadas), (5, []))  # trocar de categoria não criou nada
+
+    def test_marcar_uma_tarefa_nao_reposiciona_as_outras(self):
+        self._criar_tarefas(6, "outra")
+        app = self._abrir()
+        app._mudar_filtro_tipo("Outras")
+        ids = list(app._linhas_tarefas)
+        mexidas = []
+        for i in ids:
+            bloco = app._linhas_tarefas[i][1]
+            original = bloco.pack
+            bloco.pack = lambda *a, _o=original, _i=i, **k: mexidas.append(_i) or _o(*a, **k)
+        app._alternar(ids[2])
+        app._resgatar_tarefa(ids[2])
+        self.assertEqual(mexidas, [])
+        self.assertEqual(list(app._linhas_tarefas), ids[:2] + ids[3:])
+        app._mudar_filtro_estado("Concluídas")
+        self.assertEqual(list(app._linhas_tarefas), [ids[2]])
+        app._remover_tarefa(ids[0])  # removida enquanto está escondida: a linha guardada também some
+        self.assertNotIn(ids[0], app._linhas_guardadas)
+
+    def test_linha_escondida_com_o_mouse_em_cima_volta_apagada(self):
+        import ui_tarefas
+        self._criar_tarefas(2, "outra")
+        app = self._abrir()
+        app._mudar_filtro_tipo("Outras")
+        bloco = app._linhas_tarefas[next(iter(app._linhas_tarefas))][1]
+        app.update()
+        bloco._canvas.event_generate("<Enter>", when="now")  # o CTkFrame liga os eventos no canvas interno
+        self.assertEqual(bloco.cget("fg_color"), ui_tarefas.CARTAO_HOVER)
+        app._mudar_filtro_tipo("Semanais")
+        self.assertEqual(bloco.cget("fg_color"), ui_tarefas.CARTAO)
 
     def _criar_recorrentes_com_atrasada(self):
         """'Zebra' (por intervalo, atrasada há 4 dias), 'Alfa' e 'Mamão' (todos os dias, em dia)."""

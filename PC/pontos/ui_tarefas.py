@@ -136,8 +136,11 @@ class TarefasMixin:
         self.lista_tarefas.grid(row=3, column=0, sticky="nsew")
         # Linhas já desenhadas (id da tarefa -> (assinatura do que a linha mostra, widget)): marcar uma tarefa
         # só refaz a linha que mudou, em vez de apagar e recriar a lista inteira.
-        self._linhas_tarefas = {}
+        self._linhas_tarefas = {}       # as que estão na tela agora
+        self._linhas_guardadas = {}     # as de outros filtros, prontas (escondidas) para a troca ser imediata
         self._cabecalhos_tarefas = []
+        self._cabecalhos_guardados = {}  # títulos/avisos da lista, reaproveitados enquanto não mudam
+        self._job_lotes = self._job_aquecer = None
         # Compatibilidade com a rotina de atualização existente: todas as referências apontam
         # para a lista única, e a atualização é consolidada em uma única renderização.
         self.lista_diaria = self.lista_semanal = self.lista_outra = self.lista_tarefas
@@ -747,6 +750,8 @@ class TarefasMixin:
 
     def _invalidar_linha_tarefa(self, id_):
         registro = getattr(self, "_linhas_tarefas", {}).pop(id_, None)
+        guardado = getattr(self, "_linhas_guardadas", {}).pop(id_, None)
+        registro = registro if registro is not None else guardado
         if registro is not None:
             try:
                 registro[1].destroy()
@@ -806,24 +811,39 @@ class TarefasMixin:
 
         if busca:
             vazio = f"Nenhuma tarefa com “{busca}” aqui."
-        # Cabeçalho e aviso de lista vazia são leves: sempre refeitos.
-        for w in self._cabecalhos_tarefas:
-            w.destroy()
-        self._cabecalhos_tarefas = []
-
-        # Linhas: só some quem saiu da lista ou mudou; as demais são reaproveitadas.
+        # ---- Desenho. Três economias (medidas: criar uma linha custa ~20 ms; reposicionar todas, ~90 ms):
+        #  1) linhas de outros filtros ficam guardadas (escondidas) em vez de destruídas: trocar de categoria ou de
+        #     estado só mostra as que já existem;
+        #  2) só entra/sai do empacotamento quem mudou: as demais não são tocadas;
+        #  3) linhas novas são criadas em lotes (LOTE_LINHAS por vez), para a tela aparecer logo.
+        for job in ("_job_lotes", "_job_aquecer"):
+            if getattr(self, job, None) is not None:
+                try:
+                    self.after_cancel(getattr(self, job))
+                except Exception:
+                    logging.debug("Ignorado em _render_tarefas_interno (ui_tarefas.py)", exc_info=True)
+                setattr(self, job, None)
         todas = atrasadas + lista
         desejadas = {t["id"]: self._assinatura_tarefa(t, variante) for t in todas}
-        for id_, (assinatura, bloco) in list(self._linhas_tarefas.items()):
-            if desejadas.get(id_) != assinatura:
-                bloco.destroy()
-                del self._linhas_tarefas[id_]
-            else:
-                bloco.pack_forget()  # reempacotada abaixo, na ordem certa
+        guardadas = self._linhas_guardadas
+        guardadas.update(self._linhas_tarefas)
+        existentes = {t["id"] for t in self.dados.d["tarefas"] if not t.get("arquivada")}
+        for id_ in [i for i in guardadas if i not in existentes]:  # tarefa removida ou arquivada: a linha some
+            guardadas.pop(id_)[1].destroy()
+
+        plano = []  # de cima para baixo: (widget, opções do pack)
+        cabecalhos_usados = {}
+
+        def cabecalho(chave, criar, **opcoes):
+            widget = self._cabecalhos_guardados.get(chave)
+            if widget is None:
+                widget = criar()
+            cabecalhos_usados[chave] = widget
+            plano.append((widget, opcoes))
 
         def avisar_vazio(texto):
             # Estado vazio amigável: frase de destaque e uma linha de apoio, centralizadas.
-            if variante == "futura":
+            if variante == "futura" or busca:
                 principal, apoio = texto, ""
             elif estado == "Concluídas":
                 principal, apoio = "Nada concluído ainda", "Marque uma tarefa e resgate os pontos para ela aparecer aqui."
@@ -831,32 +851,40 @@ class TarefasMixin:
                 principal, apoio = "Nenhuma tarefa aqui ainda", "Use o campo acima para adicionar a primeira."
             else:
                 principal, apoio = "Tudo em dia!", "Não há nada em aberto nesta aba."
-            caixa = ctk.CTkFrame(frame, fg_color="transparent")
-            caixa.pack(fill="x", pady=(28, 8))
-            ctk.CTkLabel(caixa, text=principal, text_color=TEXTO,
-                         font=ctk.CTkFont(family="Roboto", size=17, weight="bold")).pack()
-            if apoio:
-                ctk.CTkLabel(caixa, text=apoio, text_color=TEXTO_SUAVE,
-                             font=ctk.CTkFont(family="Roboto", size=13)).pack(pady=(2, 0))
-            self._cabecalhos_tarefas.append(caixa)
+
+            def criar():
+                caixa = ctk.CTkFrame(frame, fg_color="transparent")
+                ctk.CTkLabel(caixa, text=principal, text_color=TEXTO,
+                             font=ctk.CTkFont(family="Roboto", size=17, weight="bold")).pack()
+                if apoio:
+                    ctk.CTkLabel(caixa, text=apoio, text_color=TEXTO_SUAVE,
+                                 font=ctk.CTkFont(family="Roboto", size=13)).pack(pady=(2, 0))
+                return caixa
+            cabecalho(("vazio", principal, apoio), criar, fill="x", pady=(28, 8))
 
         def titulo_bloco(texto, cor, topo):
-            cabecalho = ctk.CTkLabel(
+            cabecalho(("titulo", texto, str(cor)), lambda: ctk.CTkLabel(
                 frame, text=texto, anchor="w", text_color=cor,
-                font=ctk.CTkFont(family="Roboto", size=12, weight="bold"),
-            )
-            cabecalho.pack(fill="x", padx=4, pady=(topo, 4))
-            self._cabecalhos_tarefas.append(cabecalho)
+                font=ctk.CTkFont(family="Roboto", size=12, weight="bold")), fill="x", padx=4, pady=(topo, 4))
+
+        orcamento = [self.LOTE_LINHAS if self._linhas_em_lotes else 10 ** 9]
+        faltam = [0]
 
         def desenhar(grupo):
+            entre = self._dens()["entre"]
             for t in grupo:
-                registro = self._linhas_tarefas.get(t["id"])
+                registro = guardadas.get(t["id"])
+                if registro is not None and registro[0] != desejadas[t["id"]]:
+                    guardadas.pop(t["id"])[1].destroy()  # a tarefa mudou: a linha é refeita
+                    registro = None
                 if registro is None:
+                    if orcamento[0] <= 0:
+                        faltam[0] += 1  # fica para o próximo lote
+                        continue
+                    orcamento[0] -= 1
                     bloco = (self._criar_linha_futura if variante == "futura" else self._criar_linha_tarefa)(frame, t)
-                    self._linhas_tarefas[t["id"]] = (desejadas[t["id"]], bloco)
-                else:
-                    bloco = registro[1]
-                bloco.pack(fill="x", pady=self._dens()["entre"])
+                    registro = guardadas[t["id"]] = (desejadas[t["id"]], bloco)
+                plano.append((registro[1], dict(fill="x", pady=entre)))
 
         if variante == "futura":
             # Só aqui o título explica algo; nos demais filtros ele repetia o botão selecionado acima.
@@ -873,8 +901,88 @@ class TarefasMixin:
             elif not lista:
                 avisar_vazio(vazio)
         desenhar(lista)
-        if estado == "Em aberto":
-            self._extras_lista_em_aberto(frame, todas, outros_dias)
+        if estado == "Em aberto" and not faltam[0]:
+            self._extras_lista_em_aberto(frame, todas, outros_dias, cabecalho)
+
+        for chave, widget in list(self._cabecalhos_guardados.items()):
+            if chave not in cabecalhos_usados:
+                widget.destroy()
+        self._cabecalhos_guardados = cabecalhos_usados
+        self._cabecalhos_tarefas = list(cabecalhos_usados.values())
+        self._empacotar_plano(frame, plano)
+        visiveis = {w for w, _ in plano}
+        self._linhas_tarefas = {i: r for i, r in guardadas.items() if r[1] in visiveis}
+        if faltam[0]:
+            self._job_lotes = self.after(1, self._proximo_lote_de_linhas)
+        elif self._linhas_em_lotes:
+            self._job_aquecer = self.after(self.ESPERA_AQUECER_MS, self._aquecer_linhas)
+
+    LOTE_LINHAS = 12          # linhas novas criadas por vez (o resto vem logo em seguida, sem travar a janela)
+    LOTE_AQUECER = 3          # linhas de outros filtros preparadas por vez, com o programa parado
+    ESPERA_AQUECER_MS = 400
+    _linhas_em_lotes = True   # os testes desligam para ter a lista inteira na hora
+
+    @staticmethod
+    def _empacotar_plano(frame, plano):
+        """Deixa empacotados em `frame` exatamente os widgets do plano, nessa ordem, mexendo só em quem entra ou sai.
+        Se a ordem dos que ficam mudou (ex.: outra ordenação), reempacota tudo."""
+        desejados = [w for w, _ in plano]
+        conjunto = set(desejados)
+        atuais = frame.pack_slaves()
+        for w in atuais:
+            if w not in conjunto:
+                w.pack_forget()
+                ao_esconder = getattr(w, "_ao_esconder", None)
+                if ao_esconder:  # sai escondida com o mouse em cima: não volta "acesa" quando reaparecer
+                    ao_esconder()
+        ficam = [w for w in atuais if w in conjunto]
+        ja = set(ficam)
+        if ficam != [w for w in desejados if w in ja]:
+            for w in ficam:
+                w.pack_forget()
+            ficam, ja = [], set()
+        anterior = None
+        for w, opcoes in plano:
+            if w not in ja:
+                if anterior is not None:
+                    w.pack(after=anterior, **opcoes)
+                elif ficam:
+                    w.pack(before=ficam[0], **opcoes)
+                else:
+                    w.pack(**opcoes)
+            anterior = w
+
+    def _proximo_lote_de_linhas(self):
+        self._job_lotes = None
+        self._render_tarefas(self.lista_tarefas, self._filtro_tipo_tarefas)
+
+    def _concluir_lotes_de_linhas(self):
+        """Cria de uma vez o que ainda estava para vir em lotes (usado pelos testes)."""
+        while self._job_lotes is not None:
+            self.after_cancel(self._job_lotes)
+            self._proximo_lote_de_linhas()
+
+    def _aquecer_linhas(self):
+        """Com o programa parado, prepara (escondidas) as linhas das tarefas que ainda não têm uma, algumas por vez:
+        a primeira troca de categoria ou de estado já encontra tudo pronto."""
+        self._job_aquecer = None
+        try:
+            if self.abas.get() != "Tarefas":
+                return
+            feitas = 0
+            for t in self.dados.d["tarefas"]:
+                if t.get("arquivada") or t["id"] in self._linhas_guardadas:
+                    continue
+                futura = t["tipo"] == "diaria" and not t["concluida"] and not self.dados.tarefa_visivel_hoje(t)
+                variante = "futura" if futura else "normal"
+                criar = self._criar_linha_futura if futura else self._criar_linha_tarefa
+                self._linhas_guardadas[t["id"]] = (self._assinatura_tarefa(t, variante), criar(self.lista_tarefas, t))
+                feitas += 1
+                if feitas >= self.LOTE_AQUECER:
+                    self._job_aquecer = self.after(80, self._aquecer_linhas)
+                    return
+        except Exception:
+            logging.debug("Ignorado em _aquecer_linhas (ui_tarefas.py)", exc_info=True)
 
     @staticmethod
     def _esta_atrasada(t):
@@ -884,27 +992,23 @@ class TarefasMixin:
         situacao = texto_proxima(t)
         return bool(situacao and situacao[1])
 
-    def _extras_lista_em_aberto(self, frame, lista, outros_dias):
+    def _extras_lista_em_aberto(self, frame, lista, outros_dias, cabecalho):
         """Preenche o fim de uma lista curta: atalho para as tarefas de outros dias e uma dica do resgate."""
         fonte = ctk.CTkFont(family="Roboto", size=12)
         if outros_dias:
             n = len(outros_dias)
             cor = self.dados.d["config"]["tema"]["cor"]
-            link = ctk.CTkButton(
+            cabecalho(("link", n, cor), lambda: ctk.CTkButton(
                 frame, text=f"{n} tarefa{'s' if n != 1 else ''} em outros dias · ver futuras  ›", anchor="w",
                 fg_color="transparent", hover_color=CARTAO_HOVER, height=28, cursor="hand2",
                 text_color=(self._misturar(cor, 0, 0.35), self._misturar(cor, 255, 0.45)),
                 font=ctk.CTkFont(family="Roboto", size=13, weight="bold"), command=self._ir_para_futuras,
-            )
-            link.pack(fill="x", padx=4, pady=(10, 0))
-            self._cabecalhos_tarefas.append(link)
+            ), fill="x", padx=4, pady=(10, 0))
         if lista and len(lista) <= 4 and not self._tarefas_aguardando_resgate():
-            dica = ctk.CTkLabel(
+            cabecalho(("dica",), lambda: ctk.CTkLabel(
                 frame, anchor="w", justify="left", wraplength=640, text_color=TEXTO_SUAVE, font=fonte,
                 text="Dica: marque as tarefas ao longo do dia e use “Resgatar todas” no fim para receber os pontos de uma vez.",
-            )
-            dica.pack(fill="x", padx=10, pady=(8, 0))
-            self._cabecalhos_tarefas.append(dica)
+            ), fill="x", padx=10, pady=(8, 0))
 
     def _ir_para_futuras(self):
         self.filtro_estado.set("Futuras")
@@ -1041,10 +1145,12 @@ class TarefasMixin:
         quadro = ctk.CTkFrame(linha, width=LARGURA_ACOES, height=28, fg_color="transparent")
         quadro.pack_propagate(False)
         quadro.pack(side="right")
-        botoes = [self._botao_tarefa(quadro, texto, comando, hover=hover, empacotar=False)
-                  for texto, comando, hover in especificacao]
+        botoes = []  # criados só na primeira vez que o mouse chega à linha (cada botão custa ~3 ms)
 
         def mostrar():
+            if not botoes:
+                botoes.extend(self._botao_tarefa(quadro, texto, comando, hover=hover, empacotar=False)
+                              for texto, comando, hover in especificacao)
             for botao in botoes:
                 botao.pack(side="right")
 
@@ -1115,6 +1221,12 @@ class TarefasMixin:
                 bloco.after(40, conferir)
             except Exception:
                 logging.debug("Ignorado em conferir (ui_tarefas.py)", exc_info=True)
+
+        def ao_esconder():
+            if estado["dentro"]:
+                estado["dentro"] = False
+                ao_sair()
+        bloco._ao_esconder = ao_esconder
 
         def ligar(widget):
             try:

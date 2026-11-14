@@ -47,3 +47,16 @@ class LembreteResgateTests(unittest.TestCase):
         self.assertEqual(p.lembrete_resgate({}, 2, datetime(2026, 11, 14, 15, 0)), "")
         self.assertEqual(p.lembrete_resgate({}, 0, self.NOITE), "")
         self.assertEqual(p.lembrete_resgate({"lembrete_resgate": False}, 2, self.NOITE), "")
+
+
+class ResumoDesempenhoTests(unittest.TestCase):
+    def test_sem_medidas(self):
+        self.assertIn("ainda sem medidas", p.resumo_desempenho([]))
+
+    def test_mediana_pior_caso_e_por_tela(self):
+        texto = p.resumo_desempenho([("tarefas", 10, 30), ("tarefas", 12, 200), ("dados", 5, 20)])
+        self.assertIn("últimas 3 telas", texto)
+        self.assertIn("montar: 10 ms (pior: 12 ms)", texto)
+        self.assertIn("enviar ao aparelho: 30 ms (pior: 200 ms)", texto)
+        self.assertIn("tarefas: 212 ms (pior: 212 ms) em 2x", texto)
+        self.assertIn("dados: 25 ms (pior: 25 ms) em 1x", texto)
