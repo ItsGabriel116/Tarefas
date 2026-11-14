@@ -3,8 +3,8 @@
 ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
 from regras import (
-    _NO_PERIODO, _POR, agora, conta_na_sequencia, data_proxima, fim_do_dia,
-    date, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, periodo_da_tarefa, reconstruir,
+    ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, conta_na_sequencia, data_proxima, fim_do_dia,
+    date, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, reconstruir,
     timedelta, uuid,
 )
 
@@ -102,8 +102,37 @@ class TarefasMixin:
         self.salvar()
 
     def remover_tarefa(self, id_):
+        t = self._achar("tarefas", id_)
+        self._ultima_removida = dict(t) if t else None  # para "Desfazer" (só nesta execução do programa)
         self._remover("tarefas", id_)
         self.salvar()
+
+    def restaurar_tarefa(self, id_=None):
+        """Desfaz a última remoção de tarefa. Volta com um carimbo novo: na sincronização, "alterada depois de
+        removida" vence a remoção, mesmo que o outro aparelho já a tenha recebido. Retorna (ok, mensagem)."""
+        t = getattr(self, "_ultima_removida", None)
+        if not t or (id_ is not None and t["id"] != id_):
+            return False, "Não há remoção para desfazer."
+        if self._achar("tarefas", t["id"]):
+            self._ultima_removida = None
+            return False, "A tarefa já está na lista."
+        self.d["tarefas"].append(t)
+        removida_em = self.d["removidos"]["tarefas"].pop(t["id"], None)
+        if removida_em and instante(removida_em) > instante(t.get("modificado_em", "")):
+            t["modificado_em"] = removida_em  # o carimbo novo (abaixo) fica estritamente depois da remoção
+        self._tocar(t)
+        self._ultima_removida = None
+        reconstruir(self.d)
+        self.salvar()
+        return True, f"“{t['nome']}” voltou para a lista."
+
+    def definir_ordenacao_tarefas(self, ordem):
+        if ordem in ORDENS_TAREFAS and self.d["config"].get("ordenacao_tarefas") != ordem:
+            self.d["config"]["ordenacao_tarefas"] = ordem
+            self.salvar()
+
+    def tarefas_em_ordem(self, tarefas):
+        return ordenar_tarefas(tarefas, self.d["config"].get("ordenacao_tarefas", "nome"), self.pontos_da_tarefa)
 
     def limpar_concluidas(self):
         """'Outras' concluídas são removidas; recorrentes/semanais concluídas são só arquivadas

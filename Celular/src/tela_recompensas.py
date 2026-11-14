@@ -83,7 +83,7 @@ class RecompensasTela:
             if i < total - 1:
                 itens.append(ft.PopupMenuItem(content=ft.Text("⬇️ Mover para baixo" if halloween_ativo() else "Mover para baixo"), icon=None if halloween_ativo() else ft.Icons.ARROW_DOWNWARD, on_click=lambda e: self.mover(id_, +1)))
         itens.append(ft.PopupMenuItem(content=ft.Text("🦇 Remover" if halloween_ativo() else "Remover"), icon=None if halloween_ativo() else ft.Icons.DELETE_OUTLINE, on_click=lambda e: self.remover_recompensa(id_)))
-        return ft.PopupMenuButton(items=itens, icon=ft.Icons.MORE_VERT)
+        return ft.PopupMenuButton(items=itens, icon=ft.Icons.MORE_VERT, tooltip="Mais opções")
 
     def botao_resgatar(self, r, pode, largura=None):
         falta = r["custo"] - self.dados.pontos
@@ -143,7 +143,8 @@ class RecompensasTela:
                                        ft.Row([etiqueta(moeda(12), txt(r["custo_pago"], 11, cor=cinza)), txt(f"resgatada em {quando}", 11, cor=cinza)], spacing=6)],
                                       spacing=2, expand=True),
                             ft.TextButton("Desfazer", on_click=lambda e, i=r["id"]: self.desfazer_resgate(i), key=f"desfazer_{r['nome']}"),
-                            ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, on_click=lambda e, i=r["id"]: self.remover_recompensa(i))],
+                            ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, tooltip="Remover recompensa",
+                                          on_click=lambda e, i=r["id"]: self.remover_recompensa(i))],
                            vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
     def resgatar(self, id_):

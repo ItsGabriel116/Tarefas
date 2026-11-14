@@ -114,6 +114,29 @@ class FumacaFletRealTests(unittest.TestCase):
             t.lembrar_resgate()
         self.assertTrue(t.prefs.get("lembrete_resgate_dia"))
 
+    def test_busca_ordem_e_desfazer_remocao(self):
+        t = self.tela
+        t.tipo = "outra"
+        for nome, dif in (("Lavar louça", "facil"), ("Lavar carro", "dificil"), ("Passear", "media")):
+            t.dados.adicionar_tarefa(nome, "outra", dif)
+        t.aba, t.sub = 0, None
+        t.alternar_busca()
+        campo = mock.MagicMock(value="LOUCA")
+        t.aplicar_busca(campo=campo)
+        lista = t.v_tarefas(reutilizar=False)
+        self.assertEqual(len(t._linhas_novas), 1)
+        t.alternar_busca()  # fecha e limpa
+        t.escolher_ordem("pontos")
+        t.render()
+        self.assertEqual(t.dados.d["config"]["ordenacao_tarefas"], "pontos")
+        id_ = t.dados.d["tarefas"][0]["id"]
+        t.remover_tarefa(id_)
+        self.assertEqual(len(t.dados.d["tarefas"]), 2)
+        barra = t.page.show_dialog.call_args[0][0]
+        barra.action.on_click(None)  # toca em "Desfazer"
+        self.assertEqual(len(t.dados.d["tarefas"]), 3)
+        self.assertIsNotNone(lista)
+
     def test_temas_e_fundos(self):
         t = self.tela
         for chave in ("onix", "ameixa", "padrao"):

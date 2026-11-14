@@ -6,7 +6,7 @@ on:
     # só compila quando muda algo do app ou do próprio workflow (README e afins não geram build)
     paths:
       - "Celular/**"
-      - ".github/workflows/**"
+      - ".github/workflows/gerar-apk.yml"  # (o workflow do PC, testes-pc.yml, não gera APK)
     # tags: o filtro de pastas não vale para tags, então criar uma tag vX.Y.Z continua funcionando como antes
     tags: ["v*"]
   # Execução manual (aba Actions > Compilar Android > Run workflow). Serve também para TESTAR outra versão do Flet
@@ -107,7 +107,11 @@ jobs:
       # nenhum foi mexido sem recalcular o NUCLEO.sha256; a comparação com o PC é feita lá:
       #   python atualizar_nucleo.py --comparar <pasta Celular>
       - name: Conferir o núcleo compartilhado
-        run: cd Celular && python atualizar_nucleo.py --conferir
+        run: |
+          set -euo pipefail
+          cd Celular && python atualizar_nucleo.py --conferir
+          # o programa do PC mora no mesmo repositório (PC/pontos): o núcleo tem de ser idêntico nos dois
+          if [[ -d ../PC/pontos ]]; then python atualizar_nucleo.py --comparar ../PC/pontos; fi
 
       # Inclui o teste de higiene (test_higiene.py), que reprova imports sem uso.
       - name: Conferir sintaxe e rodar os testes do núcleo
@@ -280,6 +284,8 @@ jobs:
             exit 1
           fi
           cp "${apks[0]}" "release/lista-de-tarefas-v$VERSION.apk"
+          # resumo SHA-256 do APK, publicado junto no Release (para quem quiser conferir o arquivo baixado)
+          (cd release && sha256sum "lista-de-tarefas-v$VERSION.apk" > "lista-de-tarefas-v$VERSION.apk.sha256")
           ls -lh release/
           TAMANHO="$(du -h "release/lista-de-tarefas-v$VERSION.apk" | cut -f1)"
           echo "APK v$VERSION: $TAMANHO (Flet $FLET_VERSAO, limpeza: $LIMPAR)" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -288,7 +294,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lista-de-tarefas-v${{ needs.testes.outputs.version }}
-          path: release/*.apk
+          path: release/*
           if-no-files-found: error
           retention-days: 14
 
@@ -325,7 +331,7 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "O Release $TAG já existe; nada a publicar (o APK ficou só como artefato de teste)." | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            gh release create "$TAG" release/*.apk \
+            gh release create "$TAG" release/* \
               --target "$GITHUB_SHA" \
               --title "Lista de Tarefas $TAG" \
               --generate-notes
@@ -339,5 +345,5 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Lista de Tarefas ${{ github.ref_name }}
           generate_release_notes: true
-          files: release/*.apk
+          files: release/*
           fail_on_unmatched_files: true
