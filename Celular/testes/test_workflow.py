@@ -28,6 +28,26 @@ class WorkflowTests(unittest.TestCase):
         corpo = self.wf.split("jobs:", 1)[1]
         self.assertNotRegex(corpo, r"'\d+\.\d+\.\d+'|== \"\d+\.\d+\.\d+\"")
 
+    def test_env_de_job_nao_le_o_env_do_workflow(self):
+        """No "env:" de um job o GitHub só aceita github/inputs/vars/needs/secrets/matrix/strategy: usar ${{ env.X }}
+        ali invalida o arquivo inteiro (a execução falha em 0 s com "workflow file issue")."""
+        problemas = []
+        linhas = self.wf.split("jobs:", 1)[1].splitlines()
+        dentro = False
+        for n, linha in enumerate(linhas):
+            if re.match(r"^    env:\s*$", linha):  # env do job (4 espaços); o dos passos tem mais recuo
+                dentro = True
+                continue
+            if dentro:
+                if linha.strip() and not linha.startswith("      "):
+                    dentro = False
+                elif re.search(r"\$\{\{[^}]*\benv\.", linha):
+                    problemas.append(linha.strip())
+        self.assertEqual(problemas, [])
+
+    def test_versao_do_flet_resolvida_antes_de_usar(self):
+        self.assertEqual(self.wf.count('FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}'), 2)  # fumaça e apk
+
     def test_restore_keys_usa_cache_v(self):
         self.assertIn("-v${{ env.CACHE_V }}-", self.wf)
         self.assertNotRegex(self.wf, r"-v1-\s*$")

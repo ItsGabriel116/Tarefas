@@ -124,9 +124,14 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
-    env:
-      FLET_VERSAO: ${{ inputs.flet_versao || env.FLET_RELEASE }}
     steps:
+      # Versão do Flet deste build: a escolhida na execução manual ou, se nenhuma, a dos Releases (FLET_RELEASE).
+      # (Fica num passo porque o "env:" de um job não pode ler o "env:" do workflow.)
+      - name: Escolher a versão do Flet
+        env:
+          FLET_ENTRADA: ${{ inputs.flet_versao }}
+        run: echo "FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}" >> "$GITHUB_ENV"
+
       - name: Baixar o código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -156,9 +161,15 @@ jobs:
       cancel-in-progress: ${{ github.ref_type == 'branch' }}
     env:
       VERSION: ${{ needs.testes.outputs.version }}
-      FLET_VERSAO: ${{ inputs.flet_versao || env.FLET_RELEASE }}
       LIMPAR: ${{ inputs.limpar || 'sim' }}
     steps:
+      # Versão do Flet deste build: a escolhida na execução manual ou, se nenhuma, a dos Releases (FLET_RELEASE).
+      # (Fica num passo porque o "env:" de um job não pode ler o "env:" do workflow.)
+      - name: Escolher a versão do Flet
+        env:
+          FLET_ENTRADA: ${{ inputs.flet_versao }}
+        run: echo "FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}" >> "$GITHUB_ENV"
+
       - name: Baixar o código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
