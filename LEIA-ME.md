@@ -4,6 +4,15 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.5 — reativar tarefa semanal na mesma semana
+
+- **Para que serve.** Uma semanal concluída só voltava para "Em aberto" quando a semana virava. Agora, em **Concluídas**, ela tem o botão **Reativar** no lugar dos pontos (também no menu ⋮): a tarefa volta para "Em aberto" e pode ser feita (e pontuar) de novo na mesma semana, quantas vezes quiser. Os pontos já ganhos continuam. Abaixo do nome aparece "2ª vez nesta semana", "3ª vez…".
+- **Regras.** Só semanais, só concluídas e já resgatadas (se estiver aguardando resgate, resgate antes). Desmarcar a 2ª vez tira só os pontos dela. Na semana seguinte tudo volta ao normal. Uma semanal arquivada por "Limpar concluídas" também volta ao ser reativada.
+- **Como funciona.** A reativação é um evento (oculto no histórico, 0 pontos) que abre uma nova "rodada" da semana (período `s:AAAA-MM-DD#2`). Por ser evento, sincroniza como os outros: a mesma reativação, ou a mesma 2ª conclusão feita no PC e no celular, conta uma vez só.
+- **Compatibilidade.** Use PC 1.3.6 com celular 1.0.5. Um aparelho antigo não perde nem duplica pontos (soma as conclusões normalmente), mas continua mostrando a tarefa como concluída nessa semana.
+- **Núcleo compartilhado alterado:** `regras.py` e `dados_tarefas.py` (`NUCLEO.sha256` atualizado, igual nos dois projetos).
+- **Testes:** `ReativarSemanalTests` em `test_regras_tarefas.py` (7 novos) e um de fumaça com o Flet real (`test_fumaca_flet_real.py`), que passou com o Flet 1.0.4.
+
 ## 1.0.4
 
 Sem mudança no núcleo compartilhado nem nas telas. Mexe no build (GitHub), nos testes e em duas correções pequenas do app.

@@ -6,7 +6,7 @@ import flet as ft
 
 from dados import (
     DIAS_CURTOS, DIFICULDADES, TIPOS, UNIDADES, chave_nome, fmt_data_br, intervalo_valido, limite_valido,
-    parse_data_br, resumo_recorrencia, texto_proxima, texto_progresso,
+    parse_data_br, resumo_recorrencia, rodada_da_semana, texto_proxima, texto_progresso,
 )
 from tela_base import halloween_ativo, moeda, txt
 
@@ -279,6 +279,10 @@ class TarefasTela:
             progresso = texto_progresso(t)  # tarefas com limite: quantas vezes já foram feitas no período
             if progresso:
                 detalhes.append((progresso, cinza))
+        rodada = rodada_da_semana(self.dados.d, t)
+        if rodada > 1:  # semanal reativada: mais uma vez na mesma semana
+            detalhes.append((f"{rodada}ª vez nesta semana", cinza))
+        reativavel = t["tipo"] == "semanal" and feita and not fora
         trechos = []
         for i, (texto, cor) in enumerate(detalhes):
             if i:
@@ -289,6 +293,9 @@ class TarefasTela:
         menu_itens = []
         if com_limite and t.get("contagem"):
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Desfazer a última vez"), icon=ft.Icons.UNDO, on_click=lambda e, i=t["id"]: self.desfazer_ultima(i)))
+        if reativavel:
+            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Reativar (fazer de novo)"), icon=ft.Icons.REPLAY,
+                                               on_click=lambda e, i=t["id"]: self.reativar_tarefa(i)))
         if not feita and not aguardando_resgate:
             menu_itens.append(ft.PopupMenuItem(
                 content=ft.Text("🖋️ Editar" if halloween_ativo() else "Editar"),
@@ -335,6 +342,14 @@ class TarefasTela:
                 style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=12, vertical=0)), height=34,
                 key=f"resgatar_tarefa_{t['id']}",
             )
+        elif reativavel:  # semanal concluída: dá para abrir de novo nesta semana sem esperar a semana virar
+            fim = ft.OutlinedButton(
+                "Reativar", icon=ft.Icons.REPLAY,
+                on_click=lambda e, i=t["id"]: self.reativar_tarefa(i),
+                style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=10, vertical=0)), height=34,
+                tooltip="Fazer de novo nesta semana (os pontos já ganhos continuam)",
+                key=f"reativar_tarefa_{t['id']}",
+            )
         else:
             fim = ft.Container(
                 content=ft.Row([moeda(14), txt(f"+{pts}", 13, True, cor=cinza if feita else None)],
@@ -367,6 +382,13 @@ class TarefasTela:
     def resgatar_tarefa(self, id_):
         self._esquecer_linha(id_)
         ok, msg = self.dados.resgatar_tarefa(id_)
+        if (not ok) or msg:
+            self.aviso(msg)
+        self.render()
+
+    def reativar_tarefa(self, id_):
+        self._esquecer_linha(id_)
+        ok, msg = self.dados.reativar_tarefa(id_)
         if (not ok) or msg:
             self.aviso(msg)
         self.render()

@@ -253,3 +253,118 @@ class DesfazerComGastoTests(BaseTests):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReativarSemanalTests(BaseTests):
+    """Semanal concluída pode ser reativada para ser feita de novo na mesma semana (e pontuar de novo)."""
+
+    def atual(self, t):
+        return self.m._achar("tarefas", t["id"])
+
+    def test_reativar_abre_de_novo_e_pontua_outra_vez(self):
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        self.assertTrue(self.atual(t)["concluida"])
+        ok, msg = self.m.reativar_tarefa(t["id"])
+        self.assertTrue(ok, msg)
+        self.assertIn("2ª vez", msg)
+        self.assertFalse(self.atual(t)["concluida"])
+        self.assertEqual(dados.rodada_da_semana(self.m.d, self.atual(t)), 2)
+        self.assertEqual(self.m.pontos, self.pts(t))  # os pontos da primeira vez continuam
+        self.alternar(t)
+        self.assertTrue(self.atual(t)["concluida"])
+        self.assertEqual(self.m.pontos, 2 * self.pts(t))
+        self.assertTrue(self.m.reativar_tarefa(t["id"])[0])  # pode repetir quantas vezes quiser
+        self.alternar(t)
+        self.assertEqual(self.m.pontos, 3 * self.pts(t))
+        self.assertEqual(dados.rodada_da_semana(self.m.d, self.atual(t)), 3)
+        # o histórico mostra as conclusões, não as reativações (eventos ocultos, sem pontos)
+        descricoes = [h["descricao"] for h in self.m.historico_exibicao()]
+        self.assertEqual(sum(1 for x in descricoes if x.startswith("Concluiu: Varrer")), 3)
+        self.assertFalse(any(x.startswith("Reativou") for x in descricoes))
+
+    def test_desfazer_a_segunda_vez_tira_so_os_pontos_dela(self):
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        self.m.reativar_tarefa(t["id"])
+        self.alternar(t)
+        self.alternar(t)  # desmarca a 2ª vez
+        self.assertFalse(self.atual(t)["concluida"])
+        self.assertEqual(self.m.pontos, self.pts(t))
+
+    def test_so_semanal_concluida_e_resgatada_pode_ser_reativada(self):
+        s = self.tarefa("Semanal", "semanal")
+        self.assertFalse(self.m.reativar_tarefa(s["id"])[0])  # ainda em aberto
+        self.m.alternar_tarefa(s["id"])  # marcada, aguardando resgate
+        ok, msg = self.m.reativar_tarefa(s["id"])
+        self.assertFalse(ok)
+        self.assertIn("Resgate", msg)
+        for tipo in ("diaria", "outra"):
+            x = self.tarefa(tipo, tipo)
+            self.alternar(x)
+            self.assertFalse(self.m.reativar_tarefa(x["id"])[0])
+        self.assertFalse(self.m.reativar_tarefa("nao-existe")[0])
+
+    def test_reativada_arquivada_volta_para_em_aberto(self):
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        self.m.limpar_concluidas()
+        self.assertTrue(self.atual(t)["arquivada"])
+        self.m.reativar_tarefa(t["id"])
+        self.assertFalse(self.atual(t)["arquivada"])
+
+    def test_semana_seguinte_volta_ao_normal(self):
+        t = self.tarefa("Varrer", "semanal")
+        semana_passada = date.today() - timedelta(days=7)
+        base = dados.periodo_da_tarefa(self.m.d, t, semana_passada)
+        for i, (tipo, extra) in enumerate((
+            ("concluir", {"periodo": base}),
+            ("reativar", {"periodo": base, "rodada": 2}),
+            ("concluir", {"periodo": base + "#2"}),
+        )):
+            self.m.d["eventos"].append({
+                "id": f"ev{i}", "ts": semana_passada.isoformat() + f"T1{i}:00:00.000", "dispositivo": "x",
+                "tipo": tipo, "descricao": tipo, "pontos": 0 if tipo == "reativar" else 25, "tarefa": t["id"], **extra,
+            })
+        dados.reconstruir(self.m.d)
+        t = self.atual(t)
+        self.assertFalse(t["concluida"])
+        self.assertEqual(dados.rodada_da_semana(self.m.d, t), 1)
+        self.assertNotIn("#", dados.periodo_da_tarefa(self.m.d, t))
+        self.assertEqual(self.m.pontos, 50)
+
+    def test_pendencia_da_segunda_vez_resgatada_no_dia_seguinte_nao_se_perde(self):
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        self.m.reativar_tarefa(t["id"])
+        self.m.alternar_tarefa(t["id"])  # marcada (2ª vez), mas sem resgatar
+        ontem = (date.today() - timedelta(days=1)).isoformat()
+        if dados.inicio_da_semana(self.m.d, date.today()) == date.today():
+            self.skipTest("hoje é o início da semana: ontem é outra semana")
+        # simula que a marcação foi ontem (mesma semana): o resgate automático usa o período da 2ª vez
+        for e in self.m.d["eventos"]:
+            e["ts"] = ontem + e["ts"][10:]
+        self.atual(t)["resgate_pendente_em"] = ontem
+        dados.reconstruir(self.m.d)
+        self.assertTrue(self.m.resgatar_pendentes())
+        self.assertTrue(self.atual(t)["concluida"])
+        self.assertEqual(self.m.pontos, 2 * self.pts(t))
+
+    def test_reativar_nos_dois_aparelhos_vale_uma_vez(self):
+        import copy
+        import sync
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        outro = dados.Dados(os.path.join(self.tmp.name, "outro.json"))
+        outro.d = copy.deepcopy(self.m.d)
+        outro.d["dispositivo_id"] = "celular"
+        # os dois reativam e concluem a 2ª vez sem sincronizar entre si
+        for m in (self.m, outro):
+            self.assertTrue(m.reativar_tarefa(t["id"])[0])
+            ok, _ = m.alternar_tarefa(t["id"])
+            m.resgatar_tarefa(t["id"])
+        junto = sync.mesclar(self.m.d, outro.d)
+        tj = next(x for x in junto["tarefas"] if x["id"] == t["id"])
+        self.assertTrue(tj["concluida"])
+        self.assertEqual(dados.rodada_da_semana(junto, tj), 2)
+        self.assertEqual(junto["pontos"], 2 * self.pts(t))  # a 2ª vez feita nos dois aparelhos conta uma só

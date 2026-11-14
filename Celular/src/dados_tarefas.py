@@ -296,6 +296,26 @@ class TarefasMixin:
             self.salvar()
         return True
 
+    def reativar_tarefa(self, id_):
+        """Semanal já concluída nesta semana: abre mais uma rodada para fazer de novo (e ganhar os pontos de novo)
+        sem esperar a semana virar. Os pontos já ganhos ficam. Retorna (ok, mensagem)."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if t["tipo"] != "semanal":
+            return False, "Só tarefas semanais podem ser reativadas."
+        if t.get("resgate_pendente"):
+            return False, "Resgate os pontos desta tarefa antes de reativá-la."
+        if not t["concluida"]:
+            return False, "Esta tarefa já está em aberto."
+        base = periodo_da_tarefa(self.d, t).split("#")[0]
+        rodada = (t.get("rodadas") or {}).get(base, 1) + 1
+        self._evento("reativar", f"Reativou: {t['nome']}", 0, tarefa=t["id"], periodo=base, rodada=rodada,
+                     oculto=True)
+        reconstruir(self.d)
+        self.salvar()
+        return True, f"Tarefa reativada: pode ser concluída de novo nesta semana ({rodada}ª vez)."
+
     def registrar_tarefa(self, id_):
         """Tarefa com limite: registra mais uma vez (vale os pontos da tarefa) até o limite do período."""
         t = self._achar("tarefas", id_)

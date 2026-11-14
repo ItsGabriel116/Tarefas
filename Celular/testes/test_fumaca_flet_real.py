@@ -69,6 +69,25 @@ class FumacaFletRealTests(unittest.TestCase):
         t.render()
         self.assertGreater(t.dados.pontos, 0)
 
+    def test_semanal_concluida_reativar_e_concluir_de_novo(self):
+        t = self.tela
+        t.tipo = "semanal"
+        t.dados.adicionar_tarefa("Varrer", "semanal", "facil")
+        id_ = t.dados.d["tarefas"][0]["id"]
+        t.aba, t.sub = 0, None
+        t.alternar(id_)
+        t.resgatar_tarefa(id_)
+        for estado in ("concluidas", "abertas"):  # cartão com o botão Reativar e, depois, com "2ª vez nesta semana"
+            t.estado_tarefas = estado
+            t.render()
+            if estado == "concluidas":
+                t.reativar_tarefa(id_)
+        tarefa = t.dados.d["tarefas"][0]
+        self.assertFalse(tarefa["concluida"])
+        t.alternar(id_)
+        t.resgatar_tarefa(id_)
+        self.assertEqual(t.dados.pontos, 2 * t.dados.pontos_da_tarefa(tarefa))
+
     def test_temas_e_fundos(self):
         t = self.tela
         for chave in ("onix", "ameixa", "padrao"):
