@@ -14,6 +14,7 @@ A partir da versão 0.9.0, a numeração segue a regra de progressão combinada:
 - **Interface reorganizada (sem mudança de comportamento).** `from ui_base import *` saiu dos seis arquivos de interface: cada um importa pelo nome o que usa. Os diálogos foram para `ui_dialogos.py` (o `ui_base.py` caiu de 1257 para ~680 linhas) e a `Dica` foi para o `ui_base.py`.
 - **Avisos num lugar só (`ui_avisos.py`).** Todo aviso/pergunta passa por ele e fica no `log.txt`; os testes os silenciam (uma janela esperando clique travava a suíte).
 - **Erros ignorados agora deixam rastro.** Os 24 `except Exception: pass` registram o erro em nível DEBUG. Para vê-los no `log.txt`, abra o programa com a variável de ambiente `LISTA_TAREFAS_DEBUG=1`.
+- **Porta em uso no Windows (achado pelos testes no GitHub).** O Windows deixava dois programas abrirem a porta 8765 ao mesmo tempo sem erro, então o aviso "a porta já está em uso" nunca aparecia. O servidor agora pede a porta com uso exclusivo.
 - **Testes no GitHub.** O programa do PC passa a morar no mesmo repositório do celular (`PC/pontos`); `.github/workflows/testes-pc.yml` roda os testes no Windows e confere que o núcleo é idêntico ao do celular.
 - **Testes:** novos `test_sync_assinado.py` (servidor do PC contra o cliente do celular de verdade), `test_assinatura.py`, `test_higiene_ui.py` (sem `import *`, sem `messagebox` direto, sem nome inexistente) e casos em `test_regras_tarefas.py` e `test_ui_fumaca.py`.
 
