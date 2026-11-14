@@ -8,6 +8,7 @@ import atualizador
 import backups
 import fundos
 import pacote
+import preferencias
 import wifi_cliente
 from dados import CORES, DIAS_SEMANA, DIFICULDADES, MODOS, TIPOS, fmt_num, parse_reais
 from tela_base import txt
@@ -83,6 +84,9 @@ class DadosTela:
             txt(f"Fundo (modo escuro): {fundos.FUNDOS[escolhido][0]}", 12, cor=cinza), amostras,
             ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
                       key="resgate_automatico", on_change=self.trocar_resgate_automatico),
+            ft.Switch(label="Buscar tarefas enquanto digito (desligado: só ao confirmar no teclado)",
+                      value=self.prefs.get("busca_ao_digitar") is not False, key="busca_ao_digitar",
+                      on_change=self.trocar_busca_ao_digitar),
             ft.Switch(label="À noite, lembrar das tarefas que ainda aguardam resgate",
                       value=self.prefs.get("lembrete_resgate") is not False, key="lembrete_resgate",
                       on_change=self.trocar_lembrete_resgate),
@@ -96,6 +100,10 @@ class DadosTela:
 
     def trocar_resgate_automatico(self, e):
         self._guardar_pref(resgate_automatico=bool(e.control.value))
+
+    def trocar_busca_ao_digitar(self, e):
+        self._guardar_pref(busca_ao_digitar=bool(e.control.value))
+        self._busca_viva = None
 
     def trocar_lembrete_resgate(self, e):
         self._guardar_pref(lembrete_resgate=bool(e.control.value))
@@ -249,7 +257,10 @@ class DadosTela:
             repo_field, tok_atu_field,
             ft.FilledButton("Buscar e baixar atualização", icon=ft.Icons.SYSTEM_UPDATE, on_click=atualizar_app, key="atualizar_app"),
             ft.OutlinedButton("Abrir a página de Releases no navegador", icon=ft.Icons.OPEN_IN_NEW, on_click=abrir_releases, key="abrir_releases"),
-            status_atu])], expand=True, spacing=0)
+            status_atu,
+            ft.Divider(),
+            ft.Text(preferencias.resumo_desempenho(self.tempos_de_tela), size=11, selectable=True,
+                    color=ft.Colors.ON_SURFACE_VARIANT, key="desempenho")])], expand=True, spacing=0)
 
     def _linhas_copias(self, cinza):
         """Uma linha por cópia de segurança (as mais recentes), com o botão de restaurar."""

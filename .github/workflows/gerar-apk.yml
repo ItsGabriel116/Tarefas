@@ -22,6 +22,15 @@ on:
         default: "sim"
         type: choice
         options: ["sim", "nao"]
+      opcoes_extras:
+        description: "TESTE: opções a mais para o 'flet build' (ex.: --android-legacy-packaging). Com isto o build não é publicado"
+        default: ""
+        type: string
+      cache:
+        description: "TESTE: usar o cache do Flutter/Gradle ('nao' mede o build sem ele; não é publicado)"
+        default: "sim"
+        type: choice
+        options: ["sim", "nao"]
       publicar:
         description: "Publicar Release se a versão for nova (só vale na main e só com o Flet dos Releases)"
         default: "sim"
@@ -83,10 +92,13 @@ jobs:
         env:
           FLET_ESCOLHIDO: ${{ inputs.flet_versao || env.FLET_RELEASE }}
           PUBLICAR: ${{ inputs.publicar || 'sim' }}
+          OPCOES_EXTRAS: ${{ inputs.opcoes_extras }}
+          USAR_CACHE: ${{ inputs.cache || 'sim' }}
         run: |
           set -euo pipefail
           PODE=false
-          if [[ "$PUBLICAR" == "sim" && "$FLET_ESCOLHIDO" == "$FLET_RELEASE" ]]; then
+          # builds de teste (opções extras ou sem cache) nunca viram Release
+          if [[ "$PUBLICAR" == "sim" && "$FLET_ESCOLHIDO" == "$FLET_RELEASE" && -z "$OPCOES_EXTRAS" && "$USAR_CACHE" == "sim" ]]; then
             if [[ "${GITHUB_REF_TYPE}" == "tag" || "${GITHUB_REF_NAME}" == "main" ]]; then PODE=true; fi
           fi
           echo "publicar=$PODE" >> "$GITHUB_OUTPUT"
@@ -166,6 +178,7 @@ jobs:
     env:
       VERSION: ${{ needs.testes.outputs.version }}
       LIMPAR: ${{ inputs.limpar || 'sim' }}
+      OPCOES_EXTRAS: ${{ inputs.opcoes_extras }}
     steps:
       # Versão do Flet deste build: a escolhida na execução manual ou, se nenhuma, a dos Releases (FLET_RELEASE).
       # (Fica num passo porque o "env:" de um job não pode ler o "env:" do workflow.)
@@ -218,6 +231,7 @@ jobs:
           echo "valor=flet-${RUNNER_OS}-${FLET_VERSAO}-v${CACHE_V}-${HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Restaurar cache do Flet, Flutter e Dart
+        if: inputs.cache != 'nao'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -269,8 +283,21 @@ jobs:
           set -euo pipefail
           EXTRA=()
           if [[ "$LIMPAR" == "sim" ]]; then EXTRA+=(--cleanup-app --cleanup-packages); fi
-          echo "Flet $FLET_VERSAO; limpeza do APK: $LIMPAR"
+          if [[ -n "$OPCOES_EXTRAS" ]]; then read -r -a MAIS <<< "$OPCOES_EXTRAS"; EXTRA+=("${MAIS[@]}"); fi
+          echo "Flet $FLET_VERSAO; limpeza do APK: $LIMPAR; opções extras: ${OPCOES_EXTRAS:-nenhuma}"
+          INICIO=$SECONDS
           cd Celular && flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
+          echo "Gerar o APK levou $((SECONDS - INICIO)) s." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Só informa: quanto pesa cada pasta guardada no cache (para decidir o que vale a pena guardar).
+      - name: Medir as pastas do cache
+        if: always()
+        run: |
+          {
+            echo "Pastas do cache:"
+            du -sh ~/.cache/flet ~/.flet ~/flutter ~/.pub-cache ~/.gradle/caches ~/.gradle/wrapper \
+              Celular/build/flutter/.dart_tool 2>/dev/null | sed 's/^/  /' || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Preparar APK
         run: |
