@@ -23,7 +23,7 @@ on:
         type: choice
         options: ["sim", "nao"]
       publicar:
-        description: "Publicar Release se a versão for nova (só vale na main e só com o Flet 1.0.4)"
+        description: "Publicar Release se a versão for nova (só vale na main e só com o Flet dos Releases)"
         default: "sim"
         type: choice
         options: ["sim", "nao"]
@@ -31,6 +31,12 @@ on:
 # Permissão mínima para tudo; só o job "publicar" (no fim) recebe escrita.
 permissions:
   contents: read
+
+# Versões num lugar só. FLET_RELEASE: a versão do Flet dos Releases (ao trocar, mude também o "default" do input
+# flet_versao acima e o "flet==" do Celular/pyproject.toml). CACHE_V: suba para forçar um cache novo do Flutter/Gradle.
+env:
+  FLET_RELEASE: "1.0.4"
+  CACHE_V: "1"
 
 jobs:
   # 1) Testes: falham em ~30 s, sem subir Java nem restaurar cache de 1 GB.
@@ -75,12 +81,12 @@ jobs:
       - name: Decidir se este build pode virar Release
         id: decidir
         env:
-          FLET_ESCOLHIDO: ${{ inputs.flet_versao || '1.0.4' }}
+          FLET_ESCOLHIDO: ${{ inputs.flet_versao || env.FLET_RELEASE }}
           PUBLICAR: ${{ inputs.publicar || 'sim' }}
         run: |
           set -euo pipefail
           PODE=false
-          if [[ "$PUBLICAR" == "sim" && "$FLET_ESCOLHIDO" == "1.0.4" ]]; then
+          if [[ "$PUBLICAR" == "sim" && "$FLET_ESCOLHIDO" == "$FLET_RELEASE" ]]; then
             if [[ "${GITHUB_REF_TYPE}" == "tag" || "${GITHUB_REF_NAME}" == "main" ]]; then PODE=true; fi
           fi
           echo "publicar=$PODE" >> "$GITHUB_OUTPUT"
@@ -119,7 +125,7 @@ jobs:
     permissions:
       contents: read
     env:
-      FLET_VERSAO: ${{ inputs.flet_versao || '1.0.4' }}
+      FLET_VERSAO: ${{ inputs.flet_versao || env.FLET_RELEASE }}
     steps:
       - name: Baixar o código
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -150,7 +156,7 @@ jobs:
       cancel-in-progress: ${{ github.ref_type == 'branch' }}
     env:
       VERSION: ${{ needs.testes.outputs.version }}
-      FLET_VERSAO: ${{ inputs.flet_versao || '1.0.4' }}
+      FLET_VERSAO: ${{ inputs.flet_versao || env.FLET_RELEASE }}
       LIMPAR: ${{ inputs.limpar || 'sim' }}
     steps:
       - name: Baixar o código
@@ -191,8 +197,6 @@ jobs:
       # versão do Flet; acerto exato = nada é regravado. Para forçar um cache novo, suba o CACHE_V.
       - name: Calcular a chave do cache
         id: chave
-        env:
-          CACHE_V: "1"
         run: |
           set -euo pipefail
           HASH="$(grep -v '^version = ' Celular/pyproject.toml | sha256sum | cut -c1-16)"
@@ -211,7 +215,7 @@ jobs:
             Celular/build/flutter/.dart_tool
           key: ${{ steps.chave.outputs.valor }}
           restore-keys: |
-            flet-${{ runner.os }}-${{ env.FLET_VERSAO }}-v1-
+            flet-${{ runner.os }}-${{ env.FLET_VERSAO }}-v${{ env.CACHE_V }}-
 
       - name: Aceitar licenças Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
