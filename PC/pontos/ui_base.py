@@ -466,10 +466,17 @@ class CartaoSuave(ctk.CTkFrame):
                 self._retas.append(reta)
         posicoes = {"se": dict(x=0, y=0), "sd": dict(relx=1.0, x=-raio, y=0),
                     "ie": dict(x=0, rely=1.0, y=-raio), "id": dict(relx=1.0, x=-raio, rely=1.0, y=-raio)}
+        # guardados na janela principal: imagens do Tk só valem dentro do programa (da janela) em que nasceram
+        prontos = self.winfo_toplevel().__dict__.setdefault("_cantos_prontos", {})
         for canto, pos in posicoes.items():
-            claro = desenhar_canto(canto, raio, fundos[0], cor_borda[0] if cor_borda else None)
-            escuro = desenhar_canto(canto, raio, fundos[1], cor_borda[1] if cor_borda else None)
-            imagem = ctk.CTkImage(light_image=claro, dark_image=escuro, size=(raio, raio))
+            # os quatro cantos são iguais em todos os cartões da mesma cor: desenhados uma vez e compartilhados
+            chave = (canto, raio, tuple(fundos[0]), tuple(fundos[1]),
+                     tuple(cor_borda[0]) if cor_borda else None, tuple(cor_borda[1]) if cor_borda else None)
+            imagem = prontos.get(chave)
+            if imagem is None:
+                claro = desenhar_canto(canto, raio, fundos[0], cor_borda[0] if cor_borda else None)
+                escuro = desenhar_canto(canto, raio, fundos[1], cor_borda[1] if cor_borda else None)
+                imagem = prontos[chave] = ctk.CTkImage(light_image=claro, dark_image=escuro, size=(raio, raio))
             rotulo = ctk.CTkLabel(self, text="", image=imagem, width=raio, height=raio, fg_color="transparent")
             rotulo.place(**pos)
             self._cantos.append(rotulo)
