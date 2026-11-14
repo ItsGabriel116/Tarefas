@@ -4,6 +4,16 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.8 — medidas no aparelho, busca ao digitar, testes de build
+
+- **Medidas de desempenho no aparelho.** Em Mais → Dados e sincronização, no fim da tela, aparece quanto tempo as últimas telas levaram: para montar (Python) e para enviar ao aparelho (Flet). É o que faltava para saber onde o celular gasta tempo; a parte de montar, medida fora do aparelho, já era rápida (12 ms para 40 cartões).
+- **Busca enquanto digita.** A lista filtra a cada letra; o campo de busca é o mesmo controle a cada redesenho, para o teclado não fechar. Se no seu aparelho o teclado fechar ao digitar, desligue em Configurações ("Buscar tarefas enquanto digito") e a busca volta a valer só ao confirmar.
+- **Workflow (só execução manual, nunca publica):** `opcoes_extras` passa opções ao `flet build` e `cache = nao` mede o build sem o cache. O resumo do build mostra o tempo do `flet build` e o tamanho de cada pasta do cache.
+- **O que as medições mostraram (build de teste em 14/11):**
+  - `--android-legacy-packaging` gera um APK de **29 MB** em vez de 57,7 MB (as bibliotecas vão compactadas). Em troca, o Android as extrai ao instalar, então o app ocupa mais espaço instalado. **Não está ligado**; para ligar, acrescente a opção em "Gerar APK" no workflow.
+  - O cache de 3,4 GB economiza cerca de 1 minuto num build de 9: sem ele o job levou 561 s, com ele 502 s. Ficou como está.
+- **Testes:** `ResumoDesempenhoTests` em `test_preferencias.py` e a fumaça com o Flet real cobrindo a busca ao digitar.
+
 ## 1.0.7 — desfazer remoção, busca e ordem, sincronização assinada
 
 - **Desfazer ao remover tarefa.** Remover não pergunta mais: a tarefa some e aparece embaixo "removida — Desfazer" por 8 segundos. Desfazer traz a tarefa de volta com as conclusões dela, mesmo que a remoção já tenha chegado ao outro aparelho.

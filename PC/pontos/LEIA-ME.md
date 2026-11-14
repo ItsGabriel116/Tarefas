@@ -1,9 +1,18 @@
-# Lista de tarefas — PC 1.3.8
+# Lista de tarefas — PC 1.3.9
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
 ## Regra de numeração das versões
 A partir da versão 0.9.0, a numeração segue a regra de progressão combinada: o último componente avança de 0 até 9. Ao chegar em 9, ele volta a 0 e incrementa o componente anterior; se este também estiver em 9, o incremento continua para o primeiro componente. Exemplos: `0.9.0` → `0.9.1` → … → `0.9.9` → `1.0.0`; e `0.8.9` → `0.9.0`. Assim, não será criada uma versão `0.9.10` segundo essa convenção.
+
+## PC 1.3.9 — lista de tarefas mais rápida
+
+- **Trocar de categoria ou de estado ficou quase imediato.** As linhas de outros filtros ficam guardadas (escondidas) em vez de serem destruídas e recriadas; com o programa parado, as das outras categorias são preparadas de antemão. Medido com 40 recorrentes e 20 semanais: ida e volta entre categorias caiu de ~1600 ms para ~70 ms.
+- **Abertura mais rápida.** A lista aparece em lotes de 12 linhas (o resto vem logo em seguida). Montar a interface caiu de ~1290 ms para ~450 ms na mesma medição.
+- **Marcar uma tarefa** só mexe na linha que mudou, sem reposicionar as outras: de ~220 ms para ~50 ms.
+- **Linha mais leve.** Os botões de editar/remover só são criados quando o mouse chega à linha, e os cantos arredondados dos cartões são desenhados uma vez e compartilhados.
+- Os tempos são de uma máquina de teste com tela virtual: no seu PC os valores mudam, a proporção deve se manter. O `log.txt` continua registrando "Desempenho UI" para comparar.
+- **Testes:** três novos em `test_ui_fumaca.py` (lotes e linhas prontas, marcar sem reposicionar, linha escondida com o mouse em cima).
 
 ## PC 1.3.8 — desfazer remoção, busca e ordem, sincronização assinada
 
