@@ -83,7 +83,7 @@ class MaisTela:
 
     def barra_sub(self, titulo):
         return ft.Container(
-            ft.Row([ft.IconButton(icon=ft.Icons.ARROW_BACK, on_click=lambda e: self.ir(None), key="voltar"), txt(titulo, 18, True)], spacing=4),
+            ft.Row([ft.IconButton(icon=ft.Icons.ARROW_BACK, tooltip="Voltar", on_click=lambda e: self.ir(None), key="voltar"), txt(titulo, 18, True)], spacing=4),
             padding=ft.Padding.only(left=4, top=4, bottom=2))
 
     def v_historico(self):

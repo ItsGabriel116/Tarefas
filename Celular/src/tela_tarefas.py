@@ -5,7 +5,7 @@ from datetime import date
 import flet as ft
 
 from dados import (
-    DIAS_CURTOS, DIFICULDADES, TIPOS, UNIDADES, chave_nome, fmt_data_br, intervalo_valido, limite_valido,
+    DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, nome_contem, intervalo_valido, limite_valido,
     limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, texto_proxima,
     texto_progresso,
 )
@@ -126,10 +126,9 @@ class TarefasTela:
         if vivo and self._lista_na_tela(vivo["lista"]):
             lista, self._linhas_antigas = vivo["lista"], vivo["linhas"]
         todas = self.dados.d["tarefas"]
-        filtradas = sorted(
-            [t for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, self.estado_tarefas)],
-            key=lambda t: chave_nome(t["nome"]),
-        )
+        filtradas = self.dados.tarefas_em_ordem(
+            t for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, self.estado_tarefas)
+            and nome_contem(t["nome"], self.busca_tarefas))
         itens = self._filtros_tarefas(todas)
         faixa = self._faixa_resgate(todas)
         if faixa:
@@ -177,12 +176,32 @@ class TarefasTela:
 
         estados = ft.Row(
             [ficha_estado("abertas", "Em aberto"), ficha_estado("concluidas", "Concluídas"), ficha_estado("futuras", "Futuras")],
-            spacing=6, run_spacing=4, wrap=True,
+            spacing=6, run_spacing=4, wrap=True, expand=True,
         )
-        return [
+        ordem_atual = self.dados.d["config"].get("ordenacao_tarefas", "nome")
+        ferramentas = ft.Row([
+            ft.IconButton(icon=ft.Icons.SEARCH_OFF if self.busca_aberta else ft.Icons.SEARCH, icon_size=20,
+                          tooltip="Fechar a busca" if self.busca_aberta else "Buscar tarefa pelo nome",
+                          on_click=self.alternar_busca, key="buscar"),
+            ft.PopupMenuButton(
+                icon=ft.Icons.SORT, icon_size=20, tooltip="Ordem da lista", key="ordem",
+                items=[ft.PopupMenuItem(content=ft.Text(("✓ " if chave == ordem_atual else "    ") + rotulo),
+                                        on_click=lambda e, k=chave: self.escolher_ordem(k))
+                       for chave, rotulo in ORDENS_TAREFAS.items()]),
+        ], spacing=0, tight=True)
+        itens = [
             ft.Container(tipos, padding=ft.Padding.only(left=10, right=10, top=10, bottom=6)),
-            ft.Container(estados, padding=ft.Padding.only(left=12, right=10, top=0, bottom=4)),
+            ft.Container(ft.Row([estados, ferramentas], vertical_alignment=ft.CrossAxisAlignment.START, spacing=0),
+                         padding=ft.Padding.only(left=12, right=2, top=0, bottom=4)),
         ]
+        if self.busca_aberta:  # a busca vale ao tocar em "ir" no teclado (ou na lupa do campo)
+            campo = ft.TextField(
+                value=self.busca_tarefas, hint_text="Nome da tarefa", dense=True, autofocus=not self.busca_tarefas,
+                prefix_icon=ft.Icons.SEARCH, key="campo_busca", on_submit=self.aplicar_busca,
+                suffix=ft.IconButton(icon=ft.Icons.CHECK, icon_size=18, tooltip="Buscar",
+                                     on_click=lambda e: self.aplicar_busca(campo=campo)))
+            itens.append(ft.Container(campo, padding=ft.Padding.only(left=12, right=12, bottom=6)))
+        return itens
 
     def _faixa_resgate(self, todas):
         """Faixa "N aguardando resgate" com o botão "Resgatar todas" (para quem marca várias e resgata no fim)."""
@@ -212,6 +231,8 @@ class TarefasTela:
                 "concluidas": "Nenhuma tarefa concluída nesta categoria.",
                 "futuras": "Nenhuma tarefa futura nesta categoria.",
             }
+            if self.busca_tarefas:
+                mensagens = {self.estado_tarefas: f"Nenhuma tarefa com “{self.busca_tarefas}” aqui."}
             return [ft.Container(
                 txt(mensagens.get(self.estado_tarefas, "Nenhuma tarefa para mostrar."), 14, cor=cinza,
                     text_align=ft.TextAlign.CENTER),
@@ -249,6 +270,22 @@ class TarefasTela:
                     alignment=ft.MainAxisAlignment.END,
                 ))
         return itens
+
+    def alternar_busca(self, e=None):
+        self.busca_aberta = not self.busca_aberta
+        if not self.busca_aberta:
+            self.busca_tarefas = ""
+        self.render()
+
+    def aplicar_busca(self, e=None, campo=None):
+        controle = campo if campo is not None else getattr(e, "control", None)
+        self.busca_tarefas = (getattr(controle, "value", "") or "").strip()
+        self.render()
+
+    def escolher_ordem(self, chave):
+        self.dados.definir_ordenacao_tarefas(chave)
+        self._esquecer_linha()
+        self.render()
 
     def escolher_estado(self, chave):
         self.estado_tarefas = chave
@@ -366,7 +403,7 @@ class TarefasTela:
                 bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, border_radius=12,
                 padding=ft.Padding.symmetric(horizontal=8, vertical=3),
             )
-        menu = ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT, icon_size=20)
+        menu = ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT, icon_size=20, tooltip="Mais opções")
         return ft.Container(
             margin=ft.Margin.symmetric(horizontal=10, vertical=3),
             padding=ft.Padding.only(left=4, right=2, top=6, bottom=6),
@@ -440,7 +477,19 @@ class TarefasTela:
         t = next((x for x in self.dados.d["tarefas"] if x["id"] == id_), None)
         if not t:
             return
-        self.dialogo("Remover tarefa", ft.Text(f"Remover “{t['nome']}”?"), lambda: self.dados.remover_tarefa(id_), "Remover")
+        # Remove na hora e oferece "Desfazer" por alguns segundos (em vez de perguntar antes).
+        self._esquecer_linha(id_)
+        self.dados.remover_tarefa(id_)
+        self.render()
+
+        def desfazer(e):
+            ok, msg = self.dados.restaurar_tarefa(id_)
+            if not ok:
+                self.aviso(msg)
+            self.render()
+
+        self.page.show_dialog(ft.SnackBar(ft.Text(f"“{t['nome']}” removida."), duration=8000,
+                                          action=ft.SnackBarAction("Desfazer", on_click=desfazer)))
 
     def dialogo_tarefa(self, id_=None):
         t = next((x for x in self.dados.d["tarefas"] if x["id"] == id_), None)

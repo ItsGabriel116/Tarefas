@@ -484,3 +484,54 @@ class FrequenciaSemanaisTests(BaseTests):
 
     def test_sem_semanais_lista_vazia(self):
         self.assertEqual(self.m.frequencia_semanais(), [])
+
+
+class RemoverEDesfazerTests(BaseTests):
+    def test_restaurar_traz_a_tarefa_de_volta_com_os_pontos_dela(self):
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        self.m.remover_tarefa(t["id"])
+        self.assertIsNone(self.m._achar("tarefas", t["id"]))
+        ok, msg = self.m.restaurar_tarefa()
+        self.assertTrue(ok, msg)
+        volta = self.m._achar("tarefas", t["id"])
+        self.assertTrue(volta["concluida"])  # a conclusão desta semana continua valendo
+        self.assertNotIn(t["id"], self.m.d["removidos"]["tarefas"])
+        self.assertFalse(self.m.restaurar_tarefa()[0])  # só uma vez
+
+    def test_restaurar_vence_a_remocao_que_ja_chegou_ao_outro_aparelho(self):
+        import copy
+        import sync
+        t = self.tarefa("Varrer", "outra")
+        outro = copy.deepcopy(self.m.d)
+        outro["dispositivo_id"] = "celular"
+        self.m.remover_tarefa(t["id"])
+        outro = sync.mesclar(outro, self.m.d)  # o celular recebe a remoção
+        self.assertEqual(outro["tarefas"], [])
+        self.m.restaurar_tarefa()
+        outro = sync.mesclar(outro, self.m.d)
+        self.assertEqual([x["nome"] for x in outro["tarefas"]], ["Varrer"])
+        self.assertEqual([x["nome"] for x in sync.mesclar(self.m.d, outro)["tarefas"]], ["Varrer"])
+
+
+class OrdemEBuscaTests(BaseTests):
+    def test_ordens(self):
+        for nome, dif in (("Bola", "facil"), ("abacate", "dificil"), ("Casa", "media")):
+            self.tarefa(nome, "outra", dif)
+        nomes = lambda: [t["nome"] for t in self.m.tarefas_em_ordem(self.m.d["tarefas"])]
+        self.assertEqual(nomes(), ["abacate", "Bola", "Casa"])
+        self.m.definir_ordenacao_tarefas("pontos")
+        self.assertEqual(nomes(), ["abacate", "Casa", "Bola"])
+        self.m.definir_ordenacao_tarefas("dificuldade")
+        self.assertEqual(nomes(), ["Bola", "Casa", "abacate"])
+        for i, t in enumerate(self.m.d["tarefas"]):  # datas de criação distintas (no mesmo milissegundo empatariam)
+            t["criada_em"] = f"2026-01-0{i + 1}T10:00:00.000"
+        self.m.definir_ordenacao_tarefas("recentes")
+        self.assertEqual(nomes(), ["Casa", "abacate", "Bola"])
+        self.m.definir_ordenacao_tarefas("inexistente")
+        self.assertEqual(self.m.d["config"]["ordenacao_tarefas"], "recentes")
+
+    def test_busca_ignora_acentos_e_maiusculas(self):
+        self.assertTrue(dados.nome_contem("Lavar louça", "LOUCA"))
+        self.assertTrue(dados.nome_contem("Lavar louça", "  "))
+        self.assertFalse(dados.nome_contem("Lavar louça", "carro"))

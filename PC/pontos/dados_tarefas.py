@@ -1,0 +1,421 @@
+"""Parte da camada de dados: tarefas.
+
+ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
+
+from regras import (
+    ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, conta_na_sequencia, data_proxima, fim_do_dia,
+    date, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, reconstruir,
+    timedelta, uuid,
+)
+
+
+class TarefasMixin:
+    def verificar_resets(self):
+        """Detecta virada de dia/semana (as marcas de concluída são recalculadas dos eventos).
+        Retorna True se algo mudou."""
+        hoje = date.today()
+        r = self.d["ultimo_reset"]
+        mudou = False
+        # Resgata automaticamente pendências de dias anteriores, inclusive depois do programa ficar fechado.
+        if self.resgatar_pendentes(salvar=False):
+            mudou = True
+        if r["dia"] != hoje.isoformat():
+            r["dia"] = hoje.isoformat()
+            if self.d["sequencia"]["atual"] and not self._continua(hoje):
+                # a sequência quebrou: fica registrado (não depende de como as tarefas estiverem depois)
+                self._evento("quebra", "Sequência zerada", 0, dia=hoje.isoformat(), oculto=True)
+            mudou = True
+        semana = self._inicio_semana_de(hoje).isoformat()
+        if r["semana"] != semana:
+            r["semana"] = semana
+            mudou = True
+        if mudou:
+            reconstruir(self.d)
+            self.salvar()
+        return mudou
+
+    def pontos_da_tarefa(self, tarefa):
+        return self.d["config"]["pontos"][tarefa["tipo"]][tarefa["dificuldade"]]
+
+    @staticmethod
+    def _visivel_em(tarefa, dia_semana):
+        """Recorrentes podem ter dias específicos (lista vazia = todos os dias). Outros tipos sempre aparecem."""
+        if tarefa["tipo"] != "diaria":
+            return True
+        dias = tarefa.get("dias") or []
+        return not dias or dia_semana in dias
+
+    def tarefa_visivel_hoje(self, tarefa):
+        if tarefa["tipo"] == "diaria" and limite_valido(tarefa.get("limite")):
+            return True  # com limite: pode ser feita em qualquer dia
+        prox = data_proxima(tarefa)
+        if prox is not None:  # por intervalo: aparece quando vence (e fica, atrasada, até ser feita) ou se foi feita hoje
+            return bool(tarefa.get("concluida")) or date.today() >= prox
+        return self._visivel_em(tarefa, date.today().weekday())
+
+    @staticmethod
+    def _limite_para(tipo, limite):
+        """Recorrente: até N vezes por dia/semana/mês. Semanal: até N (2+) vezes por semana. Outra: sem limite."""
+        if tipo == "diaria":
+            return limite_valido(limite)
+        if tipo == "semanal":
+            return limite_semanal(limite)
+        return None
+
+    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None):
+        limite = self._limite_para(tipo, limite)
+        intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
+        t = {
+            "id": uuid.uuid4().hex[:8],
+            "nome": nome,
+            "tipo": tipo,
+            "dificuldade": dificuldade,
+            "dias": sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo and not limite) else [],
+            "intervalo": intervalo,
+            "limite": limite,
+            "criada_em": agora(),
+            "concluida": False,
+            "concluida_em": None,
+            "arquivada": False,
+            "pontos_ganhos": 0,
+        }
+        self._tocar(t)
+        self.d["tarefas"].append(t)
+        reconstruir(self.d)
+        self.salvar()
+
+    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None):
+        t = self._achar("tarefas", id_)
+        nome = nome.strip()
+        if not t or not nome:
+            return
+        t["nome"] = nome
+        t["tipo"] = tipo
+        t["dificuldade"] = dificuldade
+        limite = self._limite_para(tipo, limite)
+        intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
+        t["limite"] = limite
+        t["intervalo"] = intervalo
+        t["dias"] = sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo and not limite) else []
+        self._tocar(t)
+        reconstruir(self.d)  # mudou de tipo: o período muda e ela volta como tarefa em aberto
+        self.salvar()
+
+    def remover_tarefa(self, id_):
+        t = self._achar("tarefas", id_)
+        self._ultima_removida = dict(t) if t else None  # para "Desfazer" (só nesta execução do programa)
+        self._remover("tarefas", id_)
+        self.salvar()
+
+    def restaurar_tarefa(self, id_=None):
+        """Desfaz a última remoção de tarefa. Volta com um carimbo novo: na sincronização, "alterada depois de
+        removida" vence a remoção, mesmo que o outro aparelho já a tenha recebido. Retorna (ok, mensagem)."""
+        t = getattr(self, "_ultima_removida", None)
+        if not t or (id_ is not None and t["id"] != id_):
+            return False, "Não há remoção para desfazer."
+        if self._achar("tarefas", t["id"]):
+            self._ultima_removida = None
+            return False, "A tarefa já está na lista."
+        self.d["tarefas"].append(t)
+        removida_em = self.d["removidos"]["tarefas"].pop(t["id"], None)
+        if removida_em and instante(removida_em) > instante(t.get("modificado_em", "")):
+            t["modificado_em"] = removida_em  # o carimbo novo (abaixo) fica estritamente depois da remoção
+        self._tocar(t)
+        self._ultima_removida = None
+        reconstruir(self.d)
+        self.salvar()
+        return True, f"“{t['nome']}” voltou para a lista."
+
+    def definir_ordenacao_tarefas(self, ordem):
+        if ordem in ORDENS_TAREFAS and self.d["config"].get("ordenacao_tarefas") != ordem:
+            self.d["config"]["ordenacao_tarefas"] = ordem
+            self.salvar()
+
+    def tarefas_em_ordem(self, tarefas):
+        return ordenar_tarefas(tarefas, self.d["config"].get("ordenacao_tarefas", "nome"), self.pontos_da_tarefa)
+
+    def limpar_concluidas(self):
+        """'Outras' concluídas são removidas; recorrentes/semanais concluídas são só arquivadas
+        (somem da lista e voltam para 'Em aberto' no próximo reset). O histórico é mantido.
+        Retorna (removidas, arquivadas)."""
+        removidas = arquivadas = 0
+        for t in list(self.d["tarefas"]):
+            if t["concluida"] and not t.get("arquivada"):
+                if t["tipo"] == "outra":
+                    self._remover("tarefas", t["id"])
+                    removidas += 1
+                else:
+                    t["arquivada"] = True
+                    arquivadas += 1
+        if removidas or arquivadas:
+            self.salvar()
+        return removidas, arquivadas
+
+    def _diarias_do_dia(self, dia):
+        return [
+            t for t in self.d["tarefas"]
+            if conta_na_sequencia(t) and self._visivel_em(t, dia.weekday())
+        ]
+
+    def _continua(self, hoje):
+        """A sequência segue valendo se nenhum dia 'com recorrentes' ficou em branco desde o último dia contado.
+        Dias sem nenhuma recorrente agendada são neutros: não quebram nem contam."""
+        ultimo = self.d["sequencia"]["ultimo_dia"]
+        if not ultimo:
+            return False
+        u = date.fromisoformat(ultimo)
+        intervalo = (hoje - u).days - 1  # dias entre o último contado e hoje (sem contar hoje)
+        d_ = u + timedelta(days=1)
+        for _ in range(min(max(intervalo, 0), 7)):
+            if self._diarias_do_dia(d_):
+                return False
+            d_ += timedelta(days=1)
+        return True
+
+    def sequencia_atual(self):
+        return self.d["sequencia"]["atual"] if self._continua(date.today()) else 0
+
+    def info_sequencia(self):
+        cfg = self.d["config"]["sequencia"]
+        hoje_lista = self._diarias_do_dia(date.today())
+        dias = self.sequencia_atual()
+        return {
+            "ativa": cfg["ativa"],
+            "dias": dias,
+            "hoje_ok": self.d["sequencia"]["ultimo_dia"] == date.today().isoformat(),
+            "tem_diarias": bool(hoje_lista),
+            "ha_diarias": any(conta_na_sequencia(t) for t in self.d["tarefas"]),
+            "faltam": sum(1 for t in hoje_lista if not t["concluida"]),
+            "total": len(hoje_lista),
+            "proximo_bonus": cfg["bonus_por_dia"] * min(dias + 1, cfg["teto_dias"]),
+        }
+
+    def _verificar_sequencia(self):
+        """Chamado ao concluir uma recorrente. Se todas as de hoje estão feitas e o dia ainda não foi
+        contado, avança a sequência e paga o bônus. Retorna (dias, bônus) ou None."""
+        cfg = self.d["config"]["sequencia"]
+        if not cfg["ativa"]:
+            return None
+        hoje = date.today()
+        diarias = self._diarias_do_dia(hoje)
+        if not diarias or not all(t["concluida"] for t in diarias):
+            return None
+        s = self.d["sequencia"]
+        if s["ultimo_dia"] == hoje.isoformat():
+            return None
+        novo = (s["atual"] if self._continua(hoje) else 0) + 1
+        bonus = cfg["bonus_por_dia"] * min(novo, cfg["teto_dias"])
+        self._evento("bonus", f"Bônus de sequência ({novo} dia{'s' if novo != 1 else ''})", bonus,
+                     dia=hoje.isoformat(), dias=novo)
+        reconstruir(self.d)
+        return novo, bonus
+
+    def alternar_tarefa(self, id_):
+        """Marca ou desmarca uma tarefa. Retorna (ok, mensagem).
+
+        Tarefas comuns não pontuam ao marcar: ficam "aguardando resgate" (campo local `resgate_pendente`) e os
+        pontos só entram em `resgatar_tarefa`. Desmarcar uma pendente só tira a marca; desmarcar uma já resgatada
+        desfaz os pontos (e o bônus de sequência que ela tenha fechado). Tarefas com limite registram direto."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if limite_da_tarefa(t):
+            return self.desfazer_ultima(id_) if t["concluida"] else self.registrar_tarefa(id_)
+        if t.get("resgate_pendente"):
+            t["resgate_pendente"] = False
+            t.pop("resgate_pendente_em", None)
+            self._tocar(t)
+            self.salvar()
+            return True, "Conclusão desmarcada."
+        if not t["concluida"]:
+            t["resgate_pendente"] = True
+            t["resgate_pendente_em"] = date.today().isoformat()
+            self._tocar(t)
+            self.salvar()
+            return True, "Tarefa concluída. Resgate os pontos para finalizar."
+        aviso = ""
+        pts = t["pontos_ganhos"]
+        bh = self.d["sequencia"]["bonus_hoje"]
+        reverter = bool(conta_na_sequencia(t) and bh)
+        if self.d["pontos"] - pts - (bh["pontos"] if reverter else 0) < 0:
+            return False, "Não dá para desfazer: os pontos já foram gastos em recompensas."
+        self._evento("desfazer", f"Desfez: {t['nome']}", -pts, ref=t["evento_conclusao"])
+        if reverter:  # a recorrente desfeita invalida o dia da sequência que ela fechou
+            self._evento("desfazer", "Desfez bônus de sequência", -bh["pontos"], ref=bh["evento"])
+            aviso = "Bônus de sequência de hoje desfeito"
+        reconstruir(self.d)
+        self.salvar()
+        return True, aviso
+
+    def _creditar_pendente(self, t):
+        """Credita uma tarefa pendente (sem salvar nem checar a sequência). Retorna os pontos."""
+        pts = self.pontos_da_tarefa(t)
+        self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
+                     periodo=periodo_da_tarefa(self.d, t), resgate_manual=True)
+        t["resgate_pendente"] = False
+        t.pop("resgate_pendente_em", None)
+        self._tocar(t)
+        return pts
+
+    def _aviso_sequencia(self):
+        res = self._verificar_sequencia()
+        if not res:
+            return ""
+        dias, bonus = res
+        aviso = f" Sequência de {dias} dia{'s' if dias != 1 else ''}!"
+        if bonus:
+            aviso += f" Bônus: +{bonus}."
+        return aviso
+
+    def resgatar_tarefa(self, id_):
+        """Credita uma tarefa pendente uma única vez e verifica a sequência das recorrentes."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if not t.get("resgate_pendente"):
+            return False, "Esta tarefa não está aguardando resgate."
+        # A verificação do estado e o evento são gravados juntos; repetir a ação não duplica pontos.
+        pts = self._creditar_pendente(t)
+        reconstruir(self.d)
+        aviso = self._aviso_sequencia() if conta_na_sequencia(t) else ""
+        self.salvar()
+        return True, f"+{pts} pontos resgatados.{aviso}"
+
+    def quantas_aguardando_resgate(self):
+        """Quantas tarefas estão marcadas e aguardando resgate (para o botão "Resgatar todas")."""
+        return sum(1 for t in self.d["tarefas"] if t.get("resgate_pendente") and not t.get("arquivada"))
+
+    def resgatar_todas(self):
+        """Resgata de uma vez todas as tarefas aguardando resgate, com uma só gravação. As de dias anteriores
+        entram como resgate automático (do dia em que foram marcadas); as de hoje valem hoje, e a sequência
+        das recorrentes é conferida uma única vez no fim. Retorna (ok, mensagem)."""
+        automaticas = self.resgatar_pendentes(salvar=False)
+        pendentes = [t for t in self.d["tarefas"] if t.get("resgate_pendente") and not t.get("arquivada")]
+        if not pendentes and not automaticas:
+            return False, "Não há tarefas aguardando resgate."
+        total = 0
+        sequencia = False
+        for t in pendentes:
+            total += self._creditar_pendente(t)
+            sequencia = sequencia or bool(conta_na_sequencia(t))
+        reconstruir(self.d)
+        aviso = self._aviso_sequencia() if sequencia else ""
+        self.salvar()
+        n = len(pendentes)
+        if not n:
+            return True, "Resgate automático dos dias anteriores concluído."
+        return True, f"{n} tarefa{'s' if n != 1 else ''} resgatada{'s' if n != 1 else ''}: +{total} pontos.{aviso}"
+
+    def resgatar_pendentes(self, salvar=True):
+        """Resgata sozinho as pendências de dias anteriores (seguro para chamadas repetidas). O resgate vale
+        para o dia em que a tarefa foi marcada: o período e a hora do evento são os desse dia, para não
+        marcar como feita a ocorrência de hoje nem jogar os pontos nas estatísticas de hoje."""
+        hoje = date.today().isoformat()
+        pendentes = [t for t in self.d["tarefas"]
+                     if t.get("resgate_pendente")
+                     and t.get("resgate_pendente_em") and t["resgate_pendente_em"] < hoje]
+        if not pendentes:
+            return False
+        for t in pendentes:
+            dia = t["resgate_pendente_em"]
+            e = self._evento("concluir", f"Concluiu: {t['nome']} (resgate automático)", self.pontos_da_tarefa(t),
+                             tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t, date.fromisoformat(dia)),
+                             resgate_automatico=True)
+            e["ts"] = fim_do_dia(date.fromisoformat(dia))
+            # mesmo id nos dois aparelhos: se os dois resgatam sozinhos, o evento é um só depois da sincronização
+            id_fixo = f"auto-{t['id']}-{dia}"
+            if all(x["id"] != id_fixo for x in self.d["eventos"]):
+                e["id"] = id_fixo
+            t["resgate_pendente"] = False
+            t.pop("resgate_pendente_em", None)
+            self._tocar(t)
+        reconstruir(self.d)
+        if salvar:
+            self.salvar()
+        return True
+
+    def reativar_tarefa(self, id_):
+        """Semanal já concluída nesta semana: abre mais uma rodada para fazer de novo (e ganhar os pontos de novo)
+        sem esperar a semana virar. Os pontos já ganhos ficam. Retorna (ok, mensagem)."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if t["tipo"] != "semanal":
+            return False, "Só tarefas semanais podem ser reativadas."
+        if limite_da_tarefa(t):
+            return False, "Esta semanal já pode ser feita várias vezes na semana (use o +1)."
+        if t.get("resgate_pendente"):
+            return False, "Resgate os pontos desta tarefa antes de reativá-la."
+        if not t["concluida"]:
+            return False, "Esta tarefa já está em aberto."
+        base = periodo_da_tarefa(self.d, t).split("#")[0]
+        rodada = (t.get("rodadas") or {}).get(base, 1) + 1
+        self._evento("reativar", f"Reativou: {t['nome']}", 0, tarefa=t["id"], periodo=base, rodada=rodada,
+                     oculto=True)
+        reconstruir(self.d)
+        self.salvar()
+        return True, f"Tarefa reativada: pode ser concluída de novo nesta semana ({rodada}ª vez)."
+
+    def _reativacoes_atuais(self, t):
+        """Eventos de reativação que abriram a rodada atual da semana (mais de um se feita nos dois aparelhos)."""
+        base, _, n = periodo_da_tarefa(self.d, t).partition("#")
+        if not n:
+            return []
+        cancelados = {e["ref"] for e in self.d["eventos"] if e["tipo"] == "desfazer"}
+        return [e for e in self.d["eventos"]
+                if e["tipo"] == "reativar" and e.get("tarefa") == t["id"] and e.get("periodo") == base
+                and e.get("rodada") == int(n) and e["id"] not in cancelados]
+
+    def pode_desfazer_reativacao(self, id_):
+        t = self._achar("tarefas", id_)
+        return bool(t and t["tipo"] == "semanal" and not t["concluida"] and not t.get("resgate_pendente")
+                    and "#" in periodo_da_tarefa(self.d, t))
+
+    def desfazer_reativacao(self, id_):
+        """Reativou sem querer: volta a tarefa para concluída (enquanto a nova vez ainda não foi marcada)."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if not self.pode_desfazer_reativacao(id_):
+            if t.get("resgate_pendente") or t.get("concluida"):
+                return False, "Desmarque a tarefa antes de desfazer a reativação."
+            return False, "Esta tarefa não foi reativada nesta semana."
+        for e in self._reativacoes_atuais(t):
+            self._evento("desfazer", f"Desfez reativação: {t['nome']}", 0, ref=e["id"], oculto=True)
+        reconstruir(self.d)
+        self.salvar()
+        return True, "Reativação desfeita: a tarefa voltou para Concluídas."
+
+    def registrar_tarefa(self, id_):
+        """Tarefa com limite: registra mais uma vez (vale os pontos da tarefa) até o limite do período."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        lim = limite_da_tarefa(t)
+        if not lim:
+            return self.alternar_tarefa(id_)
+        if t["contagem"] >= lim["vezes"]:
+            return False, f"Limite de {lim['vezes']}x {_POR[lim['por']]} já atingido."
+        n = t["contagem"] + 1
+        self._evento(
+            "concluir", f"Concluiu: {t['nome']} ({n}/{lim['vezes']} {_NO_PERIODO[lim['por']]})",
+            self.pontos_da_tarefa(t), tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t), multi=True, limite=lim["vezes"],
+        )
+        reconstruir(self.d)
+        self.salvar()
+        return True, ""
+
+    def desfazer_ultima(self, id_):
+        """Tarefa com limite: desfaz a última vez registrada no período atual."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if t.get("contagem", 0) <= 0 or not t.get("evento_conclusao"):
+            return False, "Nada para desfazer neste período."
+        pts = t["pontos_ganhos"]
+        if self.d["pontos"] - pts < 0:
+            return False, "Não dá para desfazer: os pontos já foram gastos em recompensas."
+        self._evento("desfazer", f"Desfez: {t['nome']}", -pts, ref=t["evento_conclusao"])
+        reconstruir(self.d)
+        self.salvar()
+        return True, ""
