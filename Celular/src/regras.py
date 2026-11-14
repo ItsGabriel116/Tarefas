@@ -395,8 +395,18 @@ def periodo_da_tarefa(d, t, hoje=None):
             return f"l:m:{hoje:%Y-%m}"
         return "d:" + hoje.isoformat()
     if t["tipo"] == "semanal":
-        return "s:" + inicio_da_semana(d, hoje).isoformat()
+        base = "s:" + inicio_da_semana(d, hoje).isoformat()
+        n = (t.get("rodadas") or {}).get(base, 1)
+        return base if n <= 1 else f"{base}#{n}"  # reativada na mesma semana: cada rodada é um período próprio
     return "unico"
+
+
+def rodada_da_semana(d, t, hoje=None):
+    """Quantas vezes a tarefa semanal foi aberta nesta semana (1 = normal; 2 em diante = reativada)."""
+    if t.get("tipo") != "semanal":
+        return 1
+    hoje = hoje or date.today()
+    return (t.get("rodadas") or {}).get("s:" + inicio_da_semana(d, hoje).isoformat(), 1)
 
 
 # ---------- cálculo do estado a partir dos eventos ----------
@@ -437,6 +447,8 @@ def _analisar(d, ordenados=False):
                 chave = ("r", e["recompensa"])
         elif tipo == "quebra":
             chave = ("q", e["dia"])
+        elif tipo == "reativar":  # a mesma reativação feita nos dois aparelhos vale uma vez
+            chave = ("a", e["tarefa"], e["periodo"], e["rodada"])
         if chave is not None:
             if chave in vistos:
                 duplicados.add(e["id"])
@@ -490,6 +502,7 @@ def reconstruir(d):
     resgates = {}
     bonus = []
     ultima_quebra = ""
+    rodadas = {}  # tarefa -> {semana: rodada}, das reativações que valem
     for e in efetivos:
         tipo = e["tipo"]
         pontos += e["pontos"]
@@ -522,9 +535,17 @@ def reconstruir(d):
         elif tipo == "quebra":
             if e["dia"] > ultima_quebra:
                 ultima_quebra = e["dia"]
+        elif tipo == "reativar":
+            r_t = rodadas.setdefault(e["tarefa"], {})
+            if e["rodada"] > r_t.get(e["periodo"], 1):
+                r_t[e["periodo"]] = e["rodada"]
     d["pontos"] = pontos
 
     for t in d["tarefas"]:
+        if t["id"] in rodadas:  # campo derivado (não sincroniza): vem só dos eventos de reativação
+            t["rodadas"] = rodadas[t["id"]]
+        else:
+            t.pop("rodadas", None)
         periodo = periodo_da_tarefa(d, t, hoje)
         lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
         if lim:  # várias conclusões no período: 'concluída' = limite atingido; o evento é o último (o que o ↶ desfaz)
