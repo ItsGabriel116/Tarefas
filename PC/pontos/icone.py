@@ -1,0 +1,88 @@
+"""Desenho da moeda de pontos: usado no cabecalho, no icone da janela e no icone do .exe.
+
+Rodar `python icone.py` gera o arquivo icone.ico (o atualização.bat já faz isso).
+"""
+import math
+import os
+
+from PIL import Image, ImageDraw
+
+
+def desenhar_moeda(tamanho=256):
+    """Moeda dourada com estrela, desenhada em alta resolução e reduzida (bordas suaves)."""
+    S = 1024
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    c = S / 2
+
+    d.ellipse((24, 24, S - 24, S - 24), fill=(176, 112, 16, 255))        # aro escuro
+    d.ellipse((60, 60, S - 60, S - 60), fill=(250, 200, 52, 255))        # face dourada
+    d.ellipse((124, 124, S - 124, S - 124), outline=(214, 152, 24, 255), width=26)  # anel interno
+
+    pontos = []
+    for i in range(10):  # estrela de 5 pontas
+        ang = -math.pi / 2 + i * math.pi / 5
+        r = 250 if i % 2 == 0 else 108
+        pontos.append((c + r * math.cos(ang), c + r * math.sin(ang) + 10))
+    d.polygon(pontos, fill=(255, 244, 190, 255))
+    d.line(pontos + [pontos[0]], fill=(214, 152, 24, 255), width=14, joint="curve")
+
+    d.arc((92, 92, S - 92, S - 92), start=200, end=262, fill=(255, 250, 225, 255), width=26)  # brilho
+    return img.resize((tamanho, tamanho), Image.LANCZOS)
+
+
+def desenhar_chama(tamanho=64):
+    """Chama laranja com núcleo amarelo: marca a sequência de dias em andamento."""
+    S = 512
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    externa = [(256, 30), (330, 130), (410, 230), (430, 330), (390, 430), (320, 485), (256, 500), (192, 485),
+               (122, 430), (82, 330), (102, 235), (160, 175), (190, 230), (226, 150)]
+    d.polygon(externa, fill=(240, 120, 28, 255))
+    d.line(externa + [externa[0]], fill=(240, 120, 28, 255), width=28, joint="curve")
+    interna = [(256, 210), (316, 300), (340, 385), (305, 450), (256, 468), (207, 450), (172, 385), (196, 300)]
+    d.polygon(interna, fill=(255, 205, 60, 255))
+    d.line(interna + [interna[0]], fill=(255, 205, 60, 255), width=24, joint="curve")
+    return img.resize((tamanho, tamanho), Image.LANCZOS)
+
+
+def desenhar_icone_aba(nome, cor_hex, tamanho=64):
+    """Quadrado arredondado na cor de destaque com um símbolo branco (uma aba = um desenho)."""
+    S = 256
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((0, 0, S - 1, S - 1), radius=58, fill=cor_hex)
+    branco, w = (255, 255, 255, 255), 16
+
+    if nome == "Tarefas":  # caixa de seleção com marca de verificação
+        d.rounded_rectangle((60, 60, 196, 196), radius=28, outline=branco, width=w)
+        d.line([(96, 130), (120, 156), (168, 100)], fill=branco, width=w, joint="curve")
+    elif nome == "Recompensas":  # presente
+        d.rounded_rectangle((66, 112, 190, 198), radius=14, outline=branco, width=w)
+        d.rounded_rectangle((52, 86, 204, 114), radius=10, outline=branco, width=w)
+        d.line([(128, 86), (128, 198)], fill=branco, width=w)
+        d.ellipse((88, 46, 128, 88), outline=branco, width=12)
+        d.ellipse((128, 46, 168, 88), outline=branco, width=12)
+    elif nome == "Estatísticas":  # eixos e linha de crescimento
+        d.line([(62, 62), (62, 194), (196, 194)], fill=branco, width=w, joint="curve")
+        d.line([(88, 164), (120, 126), (148, 148), (192, 94)], fill=branco, width=w, joint="curve")
+        d.line([(166, 94), (192, 94), (192, 120)], fill=branco, width=w, joint="curve")
+    elif nome == "Histórico":  # relógio
+        d.ellipse((58, 58, 198, 198), outline=branco, width=w)
+        d.line([(128, 90), (128, 130), (158, 150)], fill=branco, width=w, joint="curve")
+    elif nome == "Configurações":  # controles deslizantes
+        for y, x in ((84, 100), (128, 156), (172, 116)):
+            d.line([(60, y), (196, y)], fill=branco, width=12)
+            d.ellipse((x - 20, y - 20, x + 20, y + 20), fill=branco)
+            d.ellipse((x - 9, y - 9, x + 9, y + 9), fill=cor_hex)
+    return img.resize((tamanho, tamanho), Image.LANCZOS)
+
+
+def salvar_ico(caminho):
+    tamanhos = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+    desenhar_moeda(256).save(caminho, format="ICO", sizes=tamanhos)
+
+
+if __name__ == "__main__":
+    salvar_ico(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icone.ico"))
+    print("icone.ico gerado")

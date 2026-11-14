@@ -1,0 +1,1257 @@
+"""TarefasMixin: métodos da interface separados por responsabilidade."""
+
+import math
+import time
+
+import customtkinter as ctk
+import logging
+import ui_avisos as avisos
+from PIL import Image, ImageOps
+from dados import (
+    DIFICULDADES, nome_contem, ORDENS_TAREFAS, limite_da_tarefa, resumo_dias, resumo_intervalo, resumo_limite,
+    resumo_recorrencia, rodada_da_semana, texto_progresso, texto_proxima, TIPOS,
+)
+from ui_base import (
+    CaixaMarcacao, CartaoSuave, chave_por_rotulo, desenhar_caixa, desenhar_etiqueta, desenhar_ponto, Dica,
+    medir_tempo_ui, misturar_cor, plural_dias, rgb_de, TEXTO, TITULO,
+)
+from ui_dialogos import DialogoDias, DialogoTarefa, DialogoVezesSemana
+
+# Paleta neutra da aba: o destaque (cor do tema) fica só para a ação principal e o item selecionado.
+CARTAO = ("gray93", "gray24")  # fundo das linhas e do campo de nova tarefa
+CARTAO_HOVER = ("gray88", "gray29")
+NEUTRO = ("gray82", "gray25")  # menus e filtros secundários
+NEUTRO_BOTAO = ("gray74", "gray32")
+NEUTRO_HOVER = ("gray66", "gray38")
+TEXTO_SUAVE = ("gray30", "gray70")  # texto secundário, com contraste legível nos dois modos
+EFEITO_HOVER_NAS_LINHAS = True  # False: editar/remover sempre visíveis e sem mudar a cor da linha
+LARGURA_ACOES = 64  # espaço reservado, na direita da linha, para editar/remover (aparecem ao passar o mouse)
+BORDA_ETIQUETA = ("gray60", "gray40")  # borda das etiquetas e da etiqueta de pontos
+COR_ATRASO = "#e0a030"  # tarefas atrasadas: título do bloco, contorno do cartão e texto da etiqueta
+LARGURA_PONTOS = 72  # largura fixa da etiqueta de pontos: assim ela forma uma coluna alinhada em todas as linhas
+COR_CHAMA = ("#c2610c", "#f0883a")  # texto da sequência quando há dias seguidos (claro, escuro)
+ANIMAR_MOEDA = True  # False: desliga a moedinha que voa até o contador de pontos
+DENSIDADE = {  # medidas da linha da tarefa: normal e compacto (ligado em Configurações > Aparência)
+    False: dict(topo=7, base_com_etiqueta=3, base=7, fonte=15, entre=2, etiqueta_base=7, etiqueta_fonte=11,
+                etiqueta_altura=18, pontos_altura=26, pontos_fonte=14),
+    True: dict(topo=4, base_com_etiqueta=2, base=4, fonte=13, entre=1, etiqueta_base=4, etiqueta_fonte=10,
+               etiqueta_altura=15, pontos_altura=22, pontos_fonte=12),
+}
+# Espaçamento horizontal da linha da tarefa: caixa, bolinha e nome ficam à mesma distância uns dos outros, e as
+# etiquetas de baixo começam alinhadas com o nome.
+LADO_CAIXA, LADO_BOLINHA, ESPACO_ITENS, RECUO_LINHA = 24, 14, 8, 10
+RECUO_ETIQUETAS = RECUO_LINHA + LADO_CAIXA + ESPACO_ITENS + LADO_BOLINHA + ESPACO_ITENS
+ROTULOS_DIFICULDADE = {"facil": "Fácil", "media": "Média", "dificil": "Difícil"}
+
+
+class TarefasMixin:
+    def _montar_aba_tarefas(self, aba):
+        # Ao reconstruir a interface (ex.: trocar o tema) a faixa antiga já foi destruída: esquece-a antes de os
+        # contadores tentarem mostrá-la/escondê-la (dava "bad window path name").
+        self.faixa_resgate = None
+        aba.grid_columnconfigure(0, weight=1)
+        aba.grid_rowconfigure(3, weight=1)
+
+        barra = ctk.CTkFrame(aba, fg_color="transparent")
+        barra.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        self.ent_tarefa = ctk.CTkEntry(barra, placeholder_text="Nova tarefa...", border_width=0, fg_color=CARTAO)
+        self.ent_tarefa.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.ent_tarefa.bind("<Return>", lambda e: self._add_tarefa())
+        menu_neutro = dict(fg_color=NEUTRO_BOTAO, button_color=NEUTRO_HOVER, button_hover_color=("gray58", "gray42"),
+                           text_color=TEXTO)
+        self.menu_tipo = ctk.CTkOptionMenu(barra, values=list(TIPOS.values()), width=100, command=self._tipo_nova_mudou,
+                                           **menu_neutro)
+        self.menu_tipo.pack(side="left", padx=3)
+        self.menu_dif = ctk.CTkOptionMenu(barra, values=list(DIFICULDADES.values()), width=100, **menu_neutro)
+        self.menu_dif.pack(side="left", padx=3)
+        self.btn_dias = ctk.CTkButton(barra, text="Todos os dias", width=130, fg_color="transparent", border_width=1,
+                                      text_color=TEXTO, command=self._escolher_dias_nova)
+        self.btn_dias.pack(side="left", padx=3)
+        self.btn_adicionar = ctk.CTkButton(barra, text="Adicionar", width=90, command=self._add_tarefa)
+        self.btn_adicionar.pack(side="left", padx=(3, 0))
+        # Como o campo de nome não tem rótulo, os menus explicam o que escolhem ao parar o mouse sobre eles.
+        Dica(self.menu_tipo, "Tipo da tarefa: recorrente, semanal ou outra")
+        Dica(self.menu_dif, "Dificuldade: define os pontos da tarefa")
+        self._dica_dias = Dica(self.btn_dias, "Em que dias a tarefa recorrente aparece")
+
+        self._ligar_atalhos_filtros()
+
+        filtros = ctk.CTkFrame(aba, fg_color="transparent")
+        filtros.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        filtros.grid_columnconfigure(0, weight=1)
+        self._filtro_estado = "Em aberto"
+        self._filtro_tipo_tarefas = "Recorrentes"
+        # Hierarquia: o tipo é o filtro principal (cor de destaque, largura toda, maior); o estado é secundário:
+        # uma linha própria logo abaixo, alinhada à esquerda, menor e em tons neutros.
+        self._filtro_tipo_valores = ("Recorrentes", "Semanais", "Outras")
+        self.filtro_tipo_tarefas = ctk.CTkSegmentedButton(
+            filtros, values=list(self._filtro_tipo_valores), command=self._mudar_filtro_tipo, height=32,
+            font=ctk.CTkFont(family="Roboto", size=14, weight="bold"),
+        )
+        self.filtro_tipo_tarefas.grid(row=0, column=0, sticky="ew")
+        self.filtro_tipo_tarefas.set(self._filtro_tipo_tarefas)
+        self._filtro_estado_valores = ("Em aberto", "Concluídas", "Futuras")
+        self.filtro_estado = ctk.CTkSegmentedButton(
+            filtros, values=list(self._filtro_estado_valores), command=self._mudar_filtro_estado, height=24,
+            font=ctk.CTkFont(family="Roboto", size=12), fg_color=NEUTRO, unselected_color=NEUTRO,
+            unselected_hover_color=("gray76", "gray30"), selected_color=NEUTRO_HOVER,
+            selected_hover_color=NEUTRO_HOVER, text_color=TEXTO,
+        )
+        self.filtro_estado.grid(row=1, column=0, sticky="w", pady=(6, 0))
+        self.filtro_estado.set(self._filtro_estado)
+        # À direita do estado: busca por nome e ordem da lista (preferência deste aparelho).
+        ferramentas = ctk.CTkFrame(filtros, fg_color="transparent")
+        ferramentas.grid(row=1, column=0, sticky="e", pady=(6, 0))
+        self._busca_tarefas = ""
+        self.ent_busca = ctk.CTkEntry(ferramentas, placeholder_text="Buscar…", width=150, height=24, border_width=0,
+                                      fg_color=CARTAO)
+        self.ent_busca.pack(side="left", padx=(0, 6))
+        self.ent_busca.bind("<KeyRelease>", lambda e: self._busca_mudou())
+        self.ent_busca.bind("<Escape>", lambda e: self._limpar_busca())
+        self.menu_ordem_tarefas = ctk.CTkOptionMenu(
+            ferramentas, values=list(ORDENS_TAREFAS.values()), width=190, height=24, command=self._ordem_tarefas_mudou,
+            fg_color=NEUTRO_BOTAO, button_color=NEUTRO_HOVER, button_hover_color=("gray58", "gray42"), text_color=TEXTO,
+        )
+        self.menu_ordem_tarefas.set(ORDENS_TAREFAS.get(self.dados.d["config"].get("ordenacao_tarefas"), "Nome"))
+        self.menu_ordem_tarefas.pack(side="left")
+        Dica(self.ent_busca, "Filtra a lista pelo nome (Ctrl+F; Esc limpa)")
+        Dica(self.menu_ordem_tarefas, "Ordem das tarefas na lista")
+        self._atualizar_contadores_filtros()
+
+        # Faixa fixa acima da lista: aparece só quando há tarefas marcadas aguardando resgate, com o ganho total.
+        self.faixa_resgate = ctk.CTkFrame(aba, corner_radius=10, fg_color=("gray88", "gray22"))
+        self.faixa_resgate.grid(row=2, column=0, sticky="ew", pady=(0, 6))
+        self.lbl_resgate_info = ctk.CTkLabel(
+            self.faixa_resgate, text="", anchor="w", font=ctk.CTkFont(family="Roboto", size=13, weight="bold"),
+            image=self.moeda(16), compound="right",
+        )
+        self.lbl_resgate_info.pack(side="left", padx=(14, 0), pady=8)
+        # Para quem marca várias durante o dia e resgata tudo no fim.
+        self.btn_resgatar_todas = ctk.CTkButton(self.faixa_resgate, text="Resgatar todas", width=140,
+                                                command=self._resgatar_todas)
+        self.btn_resgatar_todas.pack(side="right", padx=10, pady=6)
+        self.faixa_resgate.grid_remove()
+
+        self.lista_tarefas = ctk.CTkScrollableFrame(aba)
+        self.lista_tarefas.grid(row=3, column=0, sticky="nsew")
+        # Linhas já desenhadas (id da tarefa -> (assinatura do que a linha mostra, widget)): marcar uma tarefa
+        # só refaz a linha que mudou, em vez de apagar e recriar a lista inteira.
+        self._linhas_tarefas = {}
+        self._cabecalhos_tarefas = []
+        # Compatibilidade com a rotina de atualização existente: todas as referências apontam
+        # para a lista única, e a atualização é consolidada em uma única renderização.
+        self.lista_diaria = self.lista_semanal = self.lista_outra = self.lista_tarefas
+        self.lista_tarefas.grid_columnconfigure(0, weight=1)
+        rodape = ctk.CTkFrame(aba, fg_color="transparent")
+        rodape.grid(row=4, column=0, sticky="ew", pady=(6, 0))
+        ctk.CTkButton(rodape, text="Limpar concluídas", width=140, fg_color="transparent", border_width=1,
+                      text_color=TEXTO, command=self._limpar_concluidas).pack(side="right")
+        # Aviso de "tarefa removida" com o botão Desfazer (some sozinho depois de alguns segundos).
+        self.faixa_desfazer = ctk.CTkFrame(rodape, corner_radius=8, fg_color=("gray85", "gray25"))
+        self.lbl_desfazer = ctk.CTkLabel(self.faixa_desfazer, text="", anchor="w")
+        self.lbl_desfazer.pack(side="left", padx=(10, 8), pady=3)
+        ctk.CTkButton(self.faixa_desfazer, text="Desfazer", width=80, height=24,
+                      command=self._desfazer_remocao).pack(side="left", padx=(0, 6), pady=3)
+        self._job_desfazer = None
+
+    def _compacto(self):
+        """Modo compacto (preferência deste aparelho, guardada junto da configuração local)."""
+        return bool(getattr(self, "_wifi_cfg", {}).get("compacto"))
+
+    def _dens(self):
+        return DENSIDADE[self._compacto()]
+
+    @staticmethod
+    def _misturar(cor_hex, alvo, fracao):
+        return misturar_cor(cor_hex, alvo, fracao)
+
+    @staticmethod
+    def _valor_filtro_com_contagem(valor):
+        # Os botões exibem contagens, mas a lógica interna usa rótulos estáveis.
+        return valor.split(" (", 1)[0]
+
+    def _ligar_atalhos_filtros(self):
+        """Ctrl+1/2/3: Recorrentes, Semanais, Outras. Alt+1/2/3: Em aberto, Concluídas, Futuras.
+        Ctrl+N: vai para o campo de nova tarefa."""
+        for i in range(3):
+            self.bind_all(f"<Control-Key-{i + 1}>", lambda e, i=i: self._atalho_filtro("tipo", i))
+            self.bind_all(f"<Alt-Key-{i + 1}>", lambda e, i=i: self._atalho_filtro("estado", i))
+        self.bind_all("<Control-n>", lambda e: self._atalho_nova_tarefa())
+        self.bind_all("<Control-f>", lambda e: self._atalho_busca())
+
+    def _atalho_filtro(self, nivel, indice):
+        if self.abas.get() != "Tarefas":
+            self._selecionar_aba_navegacao("Tarefas")
+        if nivel == "tipo":
+            valor = self._filtro_tipo_valores[indice]
+            self._mudar_filtro_tipo(valor)
+            widget = self.filtro_tipo_tarefas
+        else:
+            valor = self._filtro_estado_valores[indice]
+            self._mudar_filtro_estado(valor)
+            widget = self.filtro_estado
+        try:  # destaca o botão escolhido (o texto exibido tem a contagem)
+            botoes = getattr(widget, "_buttons_dict", {})
+            texto = botoes[valor].cget("text") if valor in botoes else valor
+            widget.set(valor if valor in botoes else texto)
+        except Exception:
+            logging.debug("Ignorado em _atalho_filtro (ui_tarefas.py)", exc_info=True)
+        return "break"
+
+    def _atalho_busca(self):
+        if self.abas.get() != "Tarefas":
+            self._selecionar_aba_navegacao("Tarefas")
+        self.ent_busca.focus_set()
+        return "break"
+
+    def _atalho_nova_tarefa(self):
+        if self.abas.get() != "Tarefas":
+            self._selecionar_aba_navegacao("Tarefas")
+        self.ent_tarefa.focus_set()
+        return "break"
+
+    def _mudar_filtro_estado(self, valor):
+        self._filtro_estado = self._valor_filtro_com_contagem(valor)
+        self._render_tarefas(self.lista_tarefas, self._filtro_tipo_tarefas)
+
+    def _mudar_filtro_tipo(self, valor):
+        self._filtro_tipo_tarefas = self._valor_filtro_com_contagem(valor)
+        self._render_tarefas(self.lista_tarefas, self._filtro_tipo_tarefas)
+
+    def _visivel_hoje(self, tarefa):
+        """tarefa_visivel_hoje com resultado guardado durante um redesenho (cada tarefa era consultada 2 a 3 vezes)."""
+        guardado = getattr(self, "_visivel_hoje_cache", None)
+        if guardado is None:
+            return self.dados.tarefa_visivel_hoje(tarefa)
+        resultado = guardado.get(tarefa["id"])
+        if resultado is None:
+            resultado = guardado[tarefa["id"]] = self.dados.tarefa_visivel_hoje(tarefa)
+        return resultado
+
+    def _atualizar_contadores_filtros(self):
+        """Atualiza as quantidades dos dois níveis de filtros sem alterar a seleção."""
+        self._atualizar_botao_resgatar_todas()
+        tarefas = [
+            t for t in self.dados.d["tarefas"]
+            if not t.get("arquivada")
+        ]
+        por_estado = {"Em aberto": 0, "Concluídas": 0, "Futuras": 0}
+        por_tipo = {"Recorrentes": 0, "Semanais": 0, "Outras": 0}
+        total_tipo = {"Recorrentes": 0, "Semanais": 0, "Outras": 0}
+        mapa_tipo = {"diaria": "Recorrentes", "semanal": "Semanais", "outra": "Outras"}
+
+        for tarefa in tarefas:
+            concluida = bool(tarefa.get("concluida"))
+            futura = (
+                tarefa.get("tipo") == "diaria"
+                and not concluida
+                and not self._visivel_hoje(tarefa)
+            )
+            if concluida:
+                estado = "Concluídas"
+            elif futura:
+                estado = "Futuras"
+            else:
+                estado = "Em aberto"
+            tipo = mapa_tipo.get(tarefa.get("tipo"))
+            if tipo == self._filtro_tipo_tarefas:  # os números do estado valem só para a aba de tipo selecionada
+                por_estado[estado] += 1
+            if tipo:
+                total_tipo[tipo] += 1
+                # Os contadores de categoria acompanham o estado selecionado.
+                if self._filtro_estado == "Concluídas":
+                    incluir = concluida
+                elif self._filtro_estado == "Futuras":
+                    incluir = futura
+                else:
+                    incluir = estado == "Em aberto"
+                if incluir:
+                    por_tipo[tipo] += 1
+
+        valores_estado = [f"{nome} ({por_estado[nome]})" for nome in self._filtro_estado_valores]
+        # "Recorrentes (0 de 2)": quantas estão no estado escolhido, de quantas existem (só um número se forem iguais)
+        valores_tipo = [
+            f"{nome} ({por_tipo[nome]})" if por_tipo[nome] == total_tipo[nome]
+            else f"{nome} ({por_tipo[nome]} de {total_tipo[nome]})"
+            for nome in self._filtro_tipo_valores
+        ]
+
+        # Os valores internos dos filtros permanecem estáveis (sem as contagens). Quando
+        # possível, atualizamos só o texto dos botões existentes, sem recriar os seis botões.
+        atualizou_estado = self._atualizar_rotulos_segmentados(
+            self.filtro_estado, self._filtro_estado_valores, valores_estado
+        )
+        atualizou_tipo = self._atualizar_rotulos_segmentados(
+            self.filtro_tipo_tarefas, self._filtro_tipo_valores, valores_tipo
+        )
+        # Compatibilidade defensiva com versões de CustomTkinter cuja estrutura interna seja diferente.
+        if not atualizou_estado:
+            selecionado = self._filtro_estado
+            self.filtro_estado.configure(values=valores_estado)
+            self.filtro_estado.set(next((v for v in valores_estado if self._valor_filtro_com_contagem(v) == selecionado), valores_estado[0]))
+        if not atualizou_tipo:
+            selecionado = self._filtro_tipo_tarefas
+            self.filtro_tipo_tarefas.configure(values=valores_tipo)
+            self.filtro_tipo_tarefas.set(next((v for v in valores_tipo if self._valor_filtro_com_contagem(v) == selecionado), valores_tipo[0]))
+
+    @staticmethod
+    def _atualizar_rotulos_segmentados(widget, valores_base, rotulos):
+        """Atualiza captions mantendo os valores/controles originais do segmented button."""
+        botoes = getattr(widget, "_buttons_dict", None)
+        if not isinstance(botoes, dict) or not all(valor in botoes for valor in valores_base):
+            return False
+        try:
+            for valor, rotulo in zip(valores_base, rotulos):
+                botoes[valor].configure(text=rotulo)
+        except Exception:
+            return False
+        return True
+
+    def _tipo_nova_mudou(self, rotulo):
+        diaria = rotulo == TIPOS["diaria"]
+        semanal = rotulo == TIPOS["semanal"]
+        # a repetição escolhida vale para um tipo só: ao trocar de tipo, volta ao padrão dele
+        self._dias_nova = []
+        self._intervalo_nova = None
+        self._limite_nova = None
+        self.btn_dias.configure(text="1x por semana" if semanal else "Todos os dias")
+        self._dica_dias.texto = ("Quantas vezes por semana a tarefa pode ser feita" if semanal
+                                 else "Em que dias a tarefa recorrente aparece")
+        # O botão de repetição vale para recorrentes (dias) e semanais (vezes por semana); em "Outra" ele some.
+        if diaria or semanal:
+            if not self.btn_dias.winfo_ismapped():
+                self.btn_dias.pack(side="left", padx=3, before=self.btn_adicionar)
+        else:
+            self.btn_dias.pack_forget()
+
+    def _escolher_dias_nova(self):
+        if self.menu_tipo.get() == TIPOS["semanal"]:
+            dialogo = DialogoVezesSemana(self, self._limite_nova)
+            self.wait_window(dialogo)
+            if dialogo.confirmado:
+                self._limite_nova = dialogo.resultado
+                self.btn_dias.configure(text=resumo_limite(self._limite_nova) if self._limite_nova else "1x por semana")
+            return
+        dialogo = DialogoDias(self, self._dias_nova, self._intervalo_nova, self._limite_nova)
+        self.wait_window(dialogo)
+        if dialogo.confirmado:
+            self._dias_nova = dialogo.resultado["dias"]
+            self._intervalo_nova = dialogo.resultado["intervalo"]
+            self._limite_nova = dialogo.resultado["limite"]
+            if self._limite_nova:
+                texto = resumo_limite(self._limite_nova)
+            elif self._intervalo_nova:
+                texto = resumo_intervalo(self._intervalo_nova)
+            else:
+                texto = resumo_dias(self._dias_nova)
+            self.btn_dias.configure(text=texto)
+
+    def _add_tarefa(self):
+        nome = self.ent_tarefa.get().strip()
+        if not nome:
+            return
+        tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
+        dif = chave_por_rotulo(DIFICULDADES, self.menu_dif.get())
+        self.dados.adicionar_tarefa(
+            nome, tipo, dif, self._dias_nova if tipo == "diaria" else [],
+            self._intervalo_nova if tipo == "diaria" else None,
+            self._limite_nova if tipo in ("diaria", "semanal") else None,
+        )
+        self.ent_tarefa.delete(0, "end")
+        self._dias_nova = []
+        self._intervalo_nova = None
+        self._limite_nova = None
+        self.btn_dias.configure(text="1x por semana" if tipo == "semanal" else "Todos os dias")
+        self.atualizar_tarefas()
+
+    def _tipo_tarefa(self, id_):
+        tarefa = next((x for x in self.dados.d["tarefas"] if x["id"] == id_), None)
+        return tarefa.get("tipo") if tarefa else None
+
+    def _alternar(self, id_):
+        tipo = self._tipo_tarefa(id_)
+        ok, msg = self.dados.alternar_tarefa(id_)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+            self._invalidar_linha_tarefa(id_)  # a caixa já foi marcada/desmarcada na tela, mas nada mudou nos dados
+            if tipo:
+                self.atualizar_tarefas()
+        elif tipo:
+            self.atualizar_tarefas()
+        else:
+            self.atualizar()
+        if ok and msg:
+            self._avisar(msg)
+
+    def _resgatar_tarefa(self, id_):
+        """Credita os pontos de uma tarefa que estava aguardando resgate."""
+        tipo = self._tipo_tarefa(id_)
+        origem = self._origem_linha(id_)
+        ok, msg = self.dados.resgatar_tarefa(id_)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+            self._invalidar_linha_tarefa(id_)
+        if tipo:
+            self.atualizar_tarefas()
+        else:
+            self.atualizar()
+        if ok and msg:
+            self._avisar(msg)
+        if ok:
+            self._voar_moeda(origem)
+
+    def _resgatar_todas(self):
+        """Credita de uma vez todas as tarefas que estão aguardando resgate."""
+        origem = self._origem_widget(getattr(self, "btn_resgatar_todas", None))
+        ok, msg = self.dados.resgatar_todas()
+        if not ok:
+            avisos.info(TITULO, msg)
+        self.atualizar_tarefas()
+        if ok and msg:
+            self._avisar(msg)
+        if ok:
+            self._voar_moeda(origem)
+
+    def _tarefas_aguardando_resgate(self):
+        return [t for t in self.dados.d["tarefas"] if t.get("resgate_pendente") and not t.get("arquivada")]
+
+    def _atualizar_botao_resgatar_todas(self):
+        """Mostra a faixa "N aguardando resgate · +pontos [Resgatar todas]" só quando há o que resgatar."""
+        faixa = getattr(self, "faixa_resgate", None)
+        if faixa is None:
+            return
+        pendentes = self._tarefas_aguardando_resgate()
+        if not pendentes:
+            faixa.grid_remove()
+            return
+        total = sum(self.dados.pontos_da_tarefa(t) for t in pendentes)
+        self.lbl_resgate_info.configure(text=f"{len(pendentes)} aguardando resgate · +{total}")
+        faixa.grid()
+
+    def _registrar(self, id_):
+        """Tarefa com limite: mais uma vez feita (até o limite do período)."""
+        tipo = self._tipo_tarefa(id_)
+        origem = self._origem_linha(id_)
+        ok, msg = self.dados.registrar_tarefa(id_)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+        elif tipo:
+            self.atualizar_tarefas()
+        else:
+            self.atualizar()
+        if ok:
+            self._voar_moeda(origem)
+
+    def _desfazer_reativacao(self, id_):
+        ok, msg = self.dados.desfazer_reativacao(id_)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+        self.atualizar_tarefas()
+
+    def _reativar_tarefa(self, id_):
+        ok, msg = self.dados.reativar_tarefa(id_)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+        self.atualizar_tarefas()
+
+    def _desfazer_ultima(self, id_):
+        tipo = self._tipo_tarefa(id_)
+        ok, msg = self.dados.desfazer_ultima(id_)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+        elif tipo:
+            self.atualizar_tarefas()
+        else:
+            self.atualizar()
+
+    @staticmethod
+    def _origem_widget(widget):
+        """Centro do widget na tela (x, y) ou None. Medido antes de a lista ser redesenhada."""
+        try:
+            return (widget.winfo_rootx() + widget.winfo_width() // 2, widget.winfo_rooty() + widget.winfo_height() // 2)
+        except Exception:
+            return None
+
+    def _origem_linha(self, id_):
+        """Ponto da linha da tarefa onde ficam os pontos (perto da direita), de onde a moedinha sai."""
+        registro = getattr(self, "_linhas_tarefas", {}).get(id_)
+        if registro is None:
+            return None
+        try:
+            bloco = registro[1]
+            return (bloco.winfo_rootx() + max(20, bloco.winfo_width() - 110), bloco.winfo_rooty() + bloco.winfo_height() // 2)
+        except Exception:
+            return None
+
+    def _voar_moeda(self, origem, duracao=0.45):
+        """Animação curta: uma moeda sai de `origem` (x, y na tela) e voa até o contador de pontos, que pisca em
+        dourado ao chegar. Nunca atrapalha o uso: qualquer falha é ignorada e janela escondida não anima."""
+        if not ANIMAR_MOEDA or origem is None:
+            return
+        try:
+            if not self.winfo_viewable() or getattr(self, "_moedas_voando", 0) >= 3:
+                return
+            alvo = self.lbl_pontos
+            x0, y0 = origem[0] - self.winfo_rootx() - 11, origem[1] - self.winfo_rooty() - 11
+            x1 = alvo.winfo_rootx() - self.winfo_rootx() + alvo.winfo_width() // 2 - 11
+            y1 = alvo.winfo_rooty() - self.winfo_rooty() + alvo.winfo_height() // 2 - 11
+            moeda = ctk.CTkLabel(self, text="", image=self.moeda(22), width=22, height=22, fg_color="transparent")
+            moeda.place(x=x0, y=y0)
+            moeda.lift()
+        except Exception:
+            return
+        self._moedas_voando = getattr(self, "_moedas_voando", 0) + 1
+        inicio = time.monotonic()
+
+        def passo():
+            try:
+                p = min(1.0, (time.monotonic() - inicio) / duracao)
+                suave = 1 - (1 - p) ** 3  # começa rápido e desacelera
+                arco = -math.sin(math.pi * p) * 36  # sobe um pouco no meio do caminho
+                moeda.place(x=round(x0 + (x1 - x0) * suave), y=round(y0 + (y1 - y0) * suave + arco))
+                if p < 1.0:
+                    self.after(16, passo)
+                else:
+                    terminar()
+            except Exception:
+                terminar()
+
+        def terminar():
+            self._moedas_voando = max(0, getattr(self, "_moedas_voando", 1) - 1)
+            try:
+                moeda.destroy()
+                self._piscar_pontos()
+            except Exception:
+                logging.debug("Ignorado em terminar (ui_tarefas.py)", exc_info=True)
+
+        passo()
+
+    def _piscar_pontos(self):
+        """Contador de pontos fica dourado por um instante (chegada da moeda)."""
+        if getattr(self, "_cor_pontos_original", None) is None:
+            self._cor_pontos_original = self.lbl_pontos.cget("text_color")
+        self.lbl_pontos.configure(text_color=("#b8860b", "#ffd24a"))
+
+        def voltar():
+            try:
+                self.lbl_pontos.configure(text_color=self._cor_pontos_original)
+            except Exception:
+                logging.debug("Ignorado em voltar (ui_tarefas.py)", exc_info=True)
+            self._cor_pontos_original = None
+        self.after(280, voltar)
+
+    def _alternar_compacto(self):
+        """Liga/desliga o modo compacto da lista de tarefas (preferência só deste aparelho)."""
+        self._wifi_cfg["compacto"] = bool(self.var_compacto.get())
+        from wifi_sync import salvar_configuracao
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
+        self.atualizar_tarefas()  # a densidade faz parte da assinatura das linhas: todas são redesenhadas
+
+    def _avisar(self, texto, ms=5000):
+        if self._aviso_job:
+            self.after_cancel(self._aviso_job)
+        self.lbl_aviso.configure(text=texto)
+        if "+" in texto:  # aviso com pontos: mostra a moeda
+            self.lbl_aviso.pack_configure(padx=(14, 4))
+            self.lbl_aviso_moeda.pack(side="left", padx=(0, 14))
+        else:
+            self.lbl_aviso_moeda.pack_forget()
+            self.lbl_aviso.pack_configure(padx=14)
+        self.aviso.place(relx=1.0, x=-10, rely=0.5, anchor="e")
+        self._aviso_job = self.after(ms, self._esconder_aviso)
+
+    def _esconder_aviso(self):
+        self._aviso_job = None
+        self.aviso.place_forget()
+
+    def _limpar_concluidas(self):
+        if not any(t["concluida"] and not t.get("arquivada") for t in self.dados.d["tarefas"]):
+            avisos.info(TITULO, "Não há tarefas concluídas para limpar.")
+            return
+        if avisos.confirmar(
+            TITULO,
+            "Limpar as tarefas concluídas?\n\n"
+            "• Outras: são removidas.\n"
+            "• Recorrentes e semanais: saem da lista e voltam em 'Em aberto' no próximo reset.\n\n"
+            "(Os pontos e o histórico são mantidos.)",
+        ):
+            self.dados.limpar_concluidas()
+            self.atualizar_tarefas()
+
+    def _editar_tarefa(self, id_):
+        t = next((x for x in self.dados.d["tarefas"] if x["id"] == id_), None)
+        if not t:
+            return
+        dialogo = DialogoTarefa(self, t)
+        self.wait_window(dialogo)
+        if dialogo.confirmado:
+            self.dados.editar_tarefa(id_, **dialogo.resultado)
+            self.atualizar_tarefas()
+
+    TEMPO_DESFAZER_MS = 8000
+
+    def _remover_tarefa(self, id_):
+        """Remove na hora (sem pergunta) e oferece "Desfazer" por alguns segundos."""
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return
+        self.dados.remover_tarefa(id_)
+        self.atualizar_tarefas()
+        self.lbl_desfazer.configure(text=f"“{t['nome']}” removida.")
+        self.faixa_desfazer.pack(side="left")
+        if self._job_desfazer is not None:
+            self.after_cancel(self._job_desfazer)
+        self._job_desfazer = self.after(self.TEMPO_DESFAZER_MS, self._esconder_desfazer)
+
+    def _esconder_desfazer(self):
+        self._job_desfazer = None
+        self.faixa_desfazer.pack_forget()
+
+    def _desfazer_remocao(self):
+        if self._job_desfazer is not None:
+            self.after_cancel(self._job_desfazer)
+        self._esconder_desfazer()
+        ok, msg = self.dados.restaurar_tarefa()
+        if not ok:
+            avisos.aviso(TITULO, msg)
+        self.atualizar_tarefas()
+
+    def _busca_mudou(self):
+        texto = self.ent_busca.get().strip()
+        if texto != self._busca_tarefas:
+            self._busca_tarefas = texto
+            self._render_tarefas(self.lista_tarefas, self._filtro_tipo_tarefas)
+
+    def _limpar_busca(self):
+        self.ent_busca.delete(0, "end")
+        self._busca_mudou()
+
+    def _ordem_tarefas_mudou(self, rotulo):
+        self.dados.definir_ordenacao_tarefas(chave_por_rotulo(ORDENS_TAREFAS, rotulo))
+        self._render_tarefas(self.lista_tarefas, self._filtro_tipo_tarefas)
+
+    def _render_sequencia(self):
+        info = self.dados.info_sequencia()
+        if not info["ativa"]:
+            if self._seq_visivel:
+                self.frm_seq.pack_forget()
+                self._seq_visivel = False
+            return
+        if not self._seq_visivel:
+            self.frm_seq.pack(side="left", padx=(0, 14), pady=6)
+            self._seq_visivel = True
+        # Com dias seguidos, a sequência ganha a chama e a cor de destaque; zerada, fica discreta como antes.
+        if info["dias"] > 0:
+            self.lbl_seq.configure(text=f" Sequência: {plural_dias(info['dias'])}", image=self.chama(18),
+                                   compound="left", text_color=COR_CHAMA)
+        else:
+            self.lbl_seq.configure(text=f"Sequência: {plural_dias(info['dias'])}", image=None, text_color=TEXTO)
+        com_moeda = False
+        progresso = None  # fração das recorrentes de hoje já feitas (None: sem barra)
+        if not info["tem_diarias"]:
+            texto = "Nenhuma recorrente para hoje" if info["ha_diarias"] else "Cadastre recorrentes para usar a sequência"
+        elif info["hoje_ok"]:
+            texto = "Hoje: sequência garantida"
+            progresso = 1.0
+        else:
+            total, faltam = info["total"], info["faltam"]
+            texto = f"Hoje: {total - faltam} de {total} recorrentes · bônus +{info['proximo_bonus']}"
+            progresso = (total - faltam) / total if total else 0.0
+            com_moeda = True
+        self.lbl_seq_info.configure(text=texto)
+        if com_moeda:
+            self.lbl_seq_moeda.pack(side="left", padx=(3, 0))
+        else:
+            self.lbl_seq_moeda.pack_forget()
+        if progresso is None:
+            self.barra_seq.pack_forget()
+        else:
+            self.barra_seq.set(progresso)
+            self.barra_seq.pack(anchor="w", pady=(4, 0))
+
+    def _miniatura_meta(self, rel):
+        """Miniatura compacta da foto da recompensa escolhida como meta."""
+        if not rel:
+            return None
+        cache = getattr(self, "_cache_meta_mini", None)
+        if cache is None:
+            cache = self._cache_meta_mini = {}
+        if rel not in cache:
+            try:
+                with Image.open(self.dados.caminho_imagem(rel)) as im:
+                    im = ImageOps.fit(im.convert("RGBA"), (80, 104), method=Image.Resampling.LANCZOS)
+                cache[rel] = ctk.CTkImage(light_image=im, dark_image=im, size=(40, 52))
+            except Exception:
+                logging.exception("Não foi possível carregar a miniatura da recompensa-meta: %s", rel)
+                cache[rel] = None
+        return cache[rel]
+
+    def _render_meta(self):
+        meta = self.dados.meta()
+        if meta is None:
+            self.meta_box.place_forget()
+            return
+        nome = meta["nome"] if len(meta["nome"]) <= 28 else meta["nome"][:27] + "…"
+        self.lbl_meta_nome.configure(text=f"Meta: {nome}")
+
+        miniatura = self._miniatura_meta(meta.get("imagem"))
+        if miniatura is not self._meta_imagem_atual:
+            self.lbl_meta_imagem.configure(image=miniatura, text="")
+            self._meta_imagem_atual = miniatura
+        if miniatura:
+            self.lbl_meta_imagem.configure(width=40, height=52)
+            self.lbl_meta_imagem.pack_configure(padx=(0, 8))
+        else:
+            self.lbl_meta_imagem.configure(image=None, text="", width=1, height=1)
+            self.lbl_meta_imagem.pack_configure(padx=0)
+
+        self.barra_meta.set(max(0.0, min(1.0, self.dados.pontos / meta["custo"])))
+        pronto = self.dados.pontos >= meta["custo"]
+        self.lbl_meta_txt.configure(text="Pronta para resgatar!" if pronto else f"{self.dados.pontos}/{meta['custo']}")
+        falta_texto = "" if pronto else self._texto_falta_meta(meta["custo"] - self.dados.pontos)
+        if falta_texto:
+            self.lbl_meta_falta.configure(text=falta_texto)
+            if not self._meta_falta_visivel:
+                self.lbl_meta_falta.pack(fill="x", pady=(1, 0))
+                self._meta_falta_visivel = True
+        elif self._meta_falta_visivel:
+            self.lbl_meta_falta.pack_forget()
+            self._meta_falta_visivel = False
+        self.meta_box.place(relx=1.0, x=-10, rely=0.5, anchor="e")
+
+    def _ritmo_por_dia(self):
+        """Média de pontos ganhos por dia nos últimos 28 dias (0 se ainda não há histórico)."""
+        try:
+            return sum(p for _, p in self.dados.serie_dias(28)) / 28
+        except Exception:
+            return 0.0
+
+    def _texto_falta_meta(self, faltam):
+        """'faltam 612 · ~9 semanas': pontos que faltam e, se houver ritmo nos últimos 28 dias, uma estimativa."""
+        if faltam <= 0:
+            return ""
+        texto = f"faltam {faltam}"
+        ritmo = self._ritmo_por_dia()
+        if ritmo <= 0:
+            return texto
+        dias = max(1, math.ceil(faltam / ritmo))
+        if dias <= 14:
+            prazo = f"~{dias} dia{'s' if dias != 1 else ''}"
+        elif dias < 60:
+            semanas = round(dias / 7)
+            prazo = f"~{semanas} semanas"
+        else:
+            meses = round(dias / 30)
+            prazo = f"~{meses} mes{'es' if meses != 1 else ''}"
+        return f"{texto} · {prazo} no ritmo atual"
+
+    def _invalidar_linha_tarefa(self, id_):
+        registro = getattr(self, "_linhas_tarefas", {}).pop(id_, None)
+        if registro is not None:
+            try:
+                registro[1].destroy()
+            except Exception:
+                logging.debug("Ignorado em _invalidar_linha_tarefa (ui_tarefas.py)", exc_info=True)
+
+    def _assinatura_tarefa(self, t, variante):
+        """Tudo o que a linha da tarefa mostra. Se isto não mudou, a linha já desenhada continua valendo."""
+        recorrente = t["tipo"] == "diaria" or limite_da_tarefa(t) is not None
+        return (
+            variante, self._compacto(), t["nome"], t["tipo"], t.get("dificuldade"), bool(t.get("concluida")), bool(t.get("resgate_pendente")),
+            t.get("contagem", 0),
+            self.dados.pontos_da_tarefa(t), limite_da_tarefa(t) is not None,
+            resumo_recorrencia(t) if recorrente else None,
+            texto_proxima(t) if recorrente else None,
+            texto_progresso(t) if recorrente else None,
+            rodada_da_semana(self.dados.d, t), self.dados.pode_desfazer_reativacao(t["id"]),
+        )
+
+    @medir_tempo_ui
+    def _render_tarefas(self, frame, tipo):
+        self._visivel_hoje_cache = {}  # vale só durante este redesenho
+        try:
+            self._render_tarefas_interno(frame, tipo)
+        finally:
+            self._visivel_hoje_cache = None
+
+    def _render_tarefas_interno(self, frame, tipo):
+        self._atualizar_contadores_filtros()
+        tipo = self._valor_filtro_com_contagem(tipo)
+        tipo_chave = {"Recorrentes": "diaria", "Semanais": "semanal", "Outras": "outra"}.get(tipo, tipo)
+        busca = getattr(self, "_busca_tarefas", "")
+        tarefas = [t for t in self.dados.d["tarefas"] if t["tipo"] == tipo_chave and not t.get("arquivada")
+                   and nome_contem(t["nome"], busca)]
+        outros_dias = []
+        if tipo_chave == "diaria":
+            outros_dias = [t for t in tarefas if not self._visivel_hoje(t) and not t["concluida"]]
+            tarefas = [t for t in tarefas if self._visivel_hoje(t)]
+        abertas = self.dados.tarefas_em_ordem(t for t in tarefas if not t["concluida"])
+        concluidas = self.dados.tarefas_em_ordem(t for t in tarefas if t["concluida"])
+        outros_dias = self.dados.tarefas_em_ordem(outros_dias)
+        estado = getattr(self, "_filtro_estado", "Em aberto")
+        atrasadas = []
+        if estado == "Em aberto":
+            # Atrasadas (tarefas por intervalo que já passaram do dia) sobem para um bloco próprio, no topo.
+            # A ordem alfabética vale dentro de cada bloco.
+            atrasadas = [t for t in abertas if self._esta_atrasada(t)]
+            abertas = [t for t in abertas if not self._esta_atrasada(t)]
+        if estado == "Em aberto":
+            titulo, lista, vazio, variante = f"Em aberto ({len(abertas)})", abertas, "Nada em aberto.", "normal"
+        elif estado == "Concluídas":
+            titulo, lista, vazio, variante = f"Concluídas ({len(concluidas)})", concluidas, "Nada concluído ainda.", "normal"
+        else:
+            titulo, lista, vazio, variante = (
+                f"Em outros dias ({len(outros_dias)})", outros_dias, "Nenhuma tarefa futura nesta categoria.", "futura"
+            )
+
+        if busca:
+            vazio = f"Nenhuma tarefa com “{busca}” aqui."
+        # Cabeçalho e aviso de lista vazia são leves: sempre refeitos.
+        for w in self._cabecalhos_tarefas:
+            w.destroy()
+        self._cabecalhos_tarefas = []
+
+        # Linhas: só some quem saiu da lista ou mudou; as demais são reaproveitadas.
+        todas = atrasadas + lista
+        desejadas = {t["id"]: self._assinatura_tarefa(t, variante) for t in todas}
+        for id_, (assinatura, bloco) in list(self._linhas_tarefas.items()):
+            if desejadas.get(id_) != assinatura:
+                bloco.destroy()
+                del self._linhas_tarefas[id_]
+            else:
+                bloco.pack_forget()  # reempacotada abaixo, na ordem certa
+
+        def avisar_vazio(texto):
+            # Estado vazio amigável: frase de destaque e uma linha de apoio, centralizadas.
+            if variante == "futura":
+                principal, apoio = texto, ""
+            elif estado == "Concluídas":
+                principal, apoio = "Nada concluído ainda", "Marque uma tarefa e resgate os pontos para ela aparecer aqui."
+            elif not any(t["tipo"] == tipo_chave and not t.get("arquivada") for t in self.dados.d["tarefas"]):
+                principal, apoio = "Nenhuma tarefa aqui ainda", "Use o campo acima para adicionar a primeira."
+            else:
+                principal, apoio = "Tudo em dia!", "Não há nada em aberto nesta aba."
+            caixa = ctk.CTkFrame(frame, fg_color="transparent")
+            caixa.pack(fill="x", pady=(28, 8))
+            ctk.CTkLabel(caixa, text=principal, text_color=TEXTO,
+                         font=ctk.CTkFont(family="Roboto", size=17, weight="bold")).pack()
+            if apoio:
+                ctk.CTkLabel(caixa, text=apoio, text_color=TEXTO_SUAVE,
+                             font=ctk.CTkFont(family="Roboto", size=13)).pack(pady=(2, 0))
+            self._cabecalhos_tarefas.append(caixa)
+
+        def titulo_bloco(texto, cor, topo):
+            cabecalho = ctk.CTkLabel(
+                frame, text=texto, anchor="w", text_color=cor,
+                font=ctk.CTkFont(family="Roboto", size=12, weight="bold"),
+            )
+            cabecalho.pack(fill="x", padx=4, pady=(topo, 4))
+            self._cabecalhos_tarefas.append(cabecalho)
+
+        def desenhar(grupo):
+            for t in grupo:
+                registro = self._linhas_tarefas.get(t["id"])
+                if registro is None:
+                    bloco = (self._criar_linha_futura if variante == "futura" else self._criar_linha_tarefa)(frame, t)
+                    self._linhas_tarefas[t["id"]] = (desejadas[t["id"]], bloco)
+                else:
+                    bloco = registro[1]
+                bloco.pack(fill="x", pady=self._dens()["entre"])
+
+        if variante == "futura":
+            # Só aqui o título explica algo; nos demais filtros ele repetia o botão selecionado acima.
+            if not lista:  # como antes: sem título, só o aviso
+                avisar_vazio(vazio)
+            else:
+                titulo_bloco(titulo, TEXTO_SUAVE, 14)
+        else:
+            if atrasadas:
+                titulo_bloco(f"Atrasadas ({len(atrasadas)})", COR_ATRASO, 4)
+                desenhar(atrasadas)
+                if lista:
+                    titulo_bloco(f"Em dia ({len(lista)})", TEXTO_SUAVE, 12)
+            elif not lista:
+                avisar_vazio(vazio)
+        desenhar(lista)
+        if estado == "Em aberto":
+            self._extras_lista_em_aberto(frame, todas, outros_dias)
+
+    @staticmethod
+    def _esta_atrasada(t):
+        """Tarefa por intervalo que passou do dia e continua em aberto (marcada e aguardando resgate não conta)."""
+        if t.get("concluida") or t.get("resgate_pendente"):
+            return False
+        situacao = texto_proxima(t)
+        return bool(situacao and situacao[1])
+
+    def _extras_lista_em_aberto(self, frame, lista, outros_dias):
+        """Preenche o fim de uma lista curta: atalho para as tarefas de outros dias e uma dica do resgate."""
+        fonte = ctk.CTkFont(family="Roboto", size=12)
+        if outros_dias:
+            n = len(outros_dias)
+            cor = self.dados.d["config"]["tema"]["cor"]
+            link = ctk.CTkButton(
+                frame, text=f"{n} tarefa{'s' if n != 1 else ''} em outros dias · ver futuras  ›", anchor="w",
+                fg_color="transparent", hover_color=CARTAO_HOVER, height=28, cursor="hand2",
+                text_color=(self._misturar(cor, 0, 0.35), self._misturar(cor, 255, 0.45)),
+                font=ctk.CTkFont(family="Roboto", size=13, weight="bold"), command=self._ir_para_futuras,
+            )
+            link.pack(fill="x", padx=4, pady=(10, 0))
+            self._cabecalhos_tarefas.append(link)
+        if lista and len(lista) <= 4 and not self._tarefas_aguardando_resgate():
+            dica = ctk.CTkLabel(
+                frame, anchor="w", justify="left", wraplength=640, text_color=TEXTO_SUAVE, font=fonte,
+                text="Dica: marque as tarefas ao longo do dia e use “Resgatar todas” no fim para receber os pontos de uma vez.",
+            )
+            dica.pack(fill="x", padx=10, pady=(8, 0))
+            self._cabecalhos_tarefas.append(dica)
+
+    def _ir_para_futuras(self):
+        self.filtro_estado.set("Futuras")
+        self._mudar_filtro_estado("Futuras")
+
+    def _par_rgb(self, cor):
+        """(rgb no modo claro, rgb no modo escuro) de uma cor do CustomTkinter."""
+        return rgb_de(self, cor, 0), rgb_de(self, cor, 1)
+
+    def _imagem_etiqueta(self, texto, tam, cor_texto, altura, moeda=False, negrito=False, largura=None):
+        """CTkImage da etiqueta inteira (borda, texto e moeda desenhados com bordas suaves), com cache.
+        Devolve (imagem, largura, altura)."""
+        cache = self.__dict__.setdefault("_cache_etiquetas", {})
+        chave = (texto, tam, str(cor_texto), altura, moeda, negrito, largura)
+        if chave not in cache:
+            partes = []
+            for modo in (0, 1):
+                partes.append(desenhar_etiqueta(
+                    texto, tam, rgb_de(self, cor_texto, modo), rgb_de(self, BORDA_ETIQUETA, modo), altura,
+                    moeda=moeda, negrito=negrito, largura=largura,
+                ))
+            (img_claro, larg, alt), (img_escuro, _, _) = partes
+            cache[chave] = (ctk.CTkImage(light_image=img_claro, dark_image=img_escuro, size=(larg, alt)), larg, alt)
+        return cache[chave]
+
+    def _etiqueta(self, parent, texto, imagem=None, tamanho=None, cor_texto=TEXTO_SUAVE):
+        """Etiqueta com borda fina e cantos arredondados (mesmo estilo dos botões contornados). Desenhada como
+        imagem; `imagem`, quando dada, é sempre a moeda de pontos (vai à direita do texto)."""
+        dens = self._dens()
+        altura = dens["etiqueta_altura"] + 4
+        try:
+            img, larg, alt = self._imagem_etiqueta(texto, tamanho or dens["etiqueta_fonte"], cor_texto, altura,
+                                                   moeda=imagem is not None)
+            rotulo = ctk.CTkLabel(parent, text="", image=img, width=larg, height=alt, fg_color="transparent")
+            rotulo.texto_etiqueta = texto  # o texto está dentro da imagem: guardado aqui para os testes e a depuração
+            return rotulo
+        except Exception:
+            logging.exception("Não consegui desenhar a etiqueta como imagem; usando o desenho padrão")
+        caixa = ctk.CTkFrame(
+            parent, fg_color="transparent", border_width=1, border_color=BORDA_ETIQUETA, corner_radius=8
+        )
+        ctk.CTkLabel(
+            caixa, text=texto, image=imagem, compound="right",
+            font=ctk.CTkFont(family="Roboto", size=tamanho or dens["etiqueta_fonte"]), text_color=cor_texto,
+            height=dens["etiqueta_altura"],
+        ).pack(padx=9, pady=1)
+        return caixa
+
+    def _etiqueta_pontos(self, parent, pontos, concluida=False):
+        """Pontos da tarefa numa etiqueta com borda (mesmo estilo das outras) e largura fixa, para formar uma coluna."""
+        dens = self._dens()
+        try:
+            img, larg, alt = self._imagem_etiqueta(
+                f"+{pontos}", dens["pontos_fonte"], TEXTO_SUAVE if concluida else TEXTO, dens["pontos_altura"],
+                moeda=True, negrito=True, largura=LARGURA_PONTOS,
+            )
+            rotulo = ctk.CTkLabel(parent, text="", image=img, width=larg, height=alt, fg_color="transparent")
+            rotulo.texto_etiqueta = f"+{pontos}"
+            return rotulo
+        except Exception:
+            logging.exception("Não consegui desenhar a etiqueta de pontos como imagem; usando o desenho padrão")
+        caixa = ctk.CTkFrame(
+            parent, width=LARGURA_PONTOS, height=dens["pontos_altura"], fg_color="transparent", border_width=1,
+            border_color=BORDA_ETIQUETA, corner_radius=8,
+        )
+        ctk.CTkLabel(
+            caixa, text=f"+{pontos}", image=self.moeda(16), compound="right", height=dens["pontos_altura"] - 6,
+            font=ctk.CTkFont(family="Roboto", size=dens["pontos_fonte"], weight="bold"),
+            text_color=TEXTO_SUAVE if concluida else TEXTO,
+        ).place(relx=0.5, rely=0.5, anchor="center")
+        return caixa
+
+    def _fundo_pai(self, widget):
+        """(rgb claro, rgb escuro) do que aparece atrás de um cartão colocado em `widget`."""
+        atual = widget
+        while atual is not None:
+            try:
+                cor = atual.cget("fg_color")
+            except Exception:
+                cor = None
+            if cor and cor != "transparent":
+                return self._par_rgb(cor)
+            atual = getattr(atual, "master", None)
+        return self._par_rgb(("gray86", "gray17"))
+
+    def _cartao(self, frame, borda_hex=None):
+        """Cartão de uma linha da lista (fundo CARTAO), com cantos suaves; `borda_hex` liga uma borda de 1 px."""
+        borda = None
+        if borda_hex:
+            rgb = rgb_de(self, borda_hex, 0)
+            borda = (rgb, rgb)
+        return CartaoSuave(frame, self._fundo_pai(frame), cor_borda=borda, fg_color=CARTAO, cor_borda_tk=borda_hex)
+
+    def _caixa_marcacao(self, pai, comando):
+        """Caixa de marcação de uma tarefa (imagem com bordas suaves, na cor de destaque do tema)."""
+        cor = self.dados.d["config"]["tema"]["cor"]
+        cache = self.__dict__.setdefault("_cache_caixas", {})
+        if cor not in cache:
+            vazias, marcadas = [], []
+            destaque = rgb_de(self, cor, 0)
+            for modo, borda in ((0, (62, 69, 74)), (1, (148, 154, 159))):
+                vazias.append(desenhar_caixa(False, borda, destaque))
+                marcadas.append(desenhar_caixa(True, borda, destaque))
+            cache[cor] = (
+                ctk.CTkImage(light_image=vazias[0], dark_image=vazias[1], size=(24, 24)),
+                ctk.CTkImage(light_image=marcadas[0], dark_image=marcadas[1], size=(24, 24)),
+            )
+        return CaixaMarcacao(pai, cache[cor][0], cache[cor][1], comando=comando)
+
+    def _ponto_dificuldade(self, pai, cor_hex):
+        """Bolinha colorida da dificuldade (imagem com borda suave)."""
+        cache = self.__dict__.setdefault("_cache_pontos", {})
+        if cor_hex not in cache:
+            img = desenhar_ponto(cor_hex, LADO_BOLINHA)
+            cache[cor_hex] = ctk.CTkImage(light_image=img, dark_image=img, size=(LADO_BOLINHA, LADO_BOLINHA))
+        rotulo = ctk.CTkLabel(pai, text="", image=cache[cor_hex], width=LADO_BOLINHA, height=22)
+        rotulo.ponto_dificuldade = cor_hex
+        return rotulo
+
+    def _botao_tarefa(self, linha, texto, comando, hover="#7a2b2b", empacotar=True):
+        icone = self.icone_glifo(texto)
+        botao = ctk.CTkButton(
+            linha, text="" if icone else texto, image=icone,
+            width=28, fg_color="transparent", hover_color=hover,
+            text_color=TEXTO, command=comando,
+        )
+        if empacotar:
+            botao.pack(side="right")
+        return botao
+
+    def _montar_acoes(self, linha, especificacao):
+        """Reserva, com largura fixa (a linha não "pula"), o espaço dos botões de editar/remover. Devolve
+        (mostrar, ocultar). `especificacao`: lista de (texto, comando, hover), da direita para a esquerda."""
+        quadro = ctk.CTkFrame(linha, width=LARGURA_ACOES, height=28, fg_color="transparent")
+        quadro.pack_propagate(False)
+        quadro.pack(side="right")
+        botoes = [self._botao_tarefa(quadro, texto, comando, hover=hover, empacotar=False)
+                  for texto, comando, hover in especificacao]
+
+        def mostrar():
+            for botao in botoes:
+                botao.pack(side="right")
+
+        def ocultar():
+            for botao in botoes:
+                botao.pack_forget()
+        return mostrar, ocultar
+
+    @staticmethod
+    def _pintar_bloco(bloco, cor):
+        """Muda o fundo da linha. Os filhos "transparentes" guardam a cor do pai em que foram criados e só o
+        primeiro nível é atualizado pelo CustomTkinter, então a nova cor é repassada a todos os níveis."""
+        bloco.configure(fg_color=cor)
+
+        def repassar(widget):
+            for filho in widget.winfo_children():
+                try:
+                    filho.configure(bg_color=cor)
+                except Exception:
+                    logging.debug("Ignorado em repassar (ui_tarefas.py)", exc_info=True)  # peças internas do Tk não têm bg_color
+                repassar(filho)
+        repassar(bloco)
+
+    def _interativa(self, bloco, mostrar, ocultar):
+        """Editar/remover aparecem (e a linha clareia) só com o mouse sobre ela. Com EFEITO_HOVER_NAS_LINHAS
+        desligado, os botões ficam sempre visíveis."""
+        if not EFEITO_HOVER_NAS_LINHAS:
+            mostrar()
+            return
+
+        def entrar():
+            self._pintar_bloco(bloco, CARTAO_HOVER)
+            mostrar()
+
+        def sair():
+            self._pintar_bloco(bloco, CARTAO)
+            ocultar()
+        self._destacar_ao_passar_o_mouse(bloco, entrar, sair)
+
+    @staticmethod
+    def _destacar_ao_passar_o_mouse(bloco, ao_entrar, ao_sair):
+        """Chama ao_entrar/ao_sair quando o mouse entra/sai do bloco inteiro (ignora a passagem entre filhos)."""
+        estado = {"dentro": False}
+
+        def dentro_do_bloco():
+            try:
+                x, y = bloco.winfo_pointerxy()
+                alvo = bloco.winfo_containing(x, y)
+            except Exception:
+                return False
+            while alvo is not None:
+                if alvo is bloco:
+                    return True
+                alvo = getattr(alvo, "master", None)
+            return False
+
+        def entrou(_evento=None):
+            if not estado["dentro"]:
+                estado["dentro"] = True
+                ao_entrar()
+
+        def saiu(_evento=None):
+            def conferir():
+                if estado["dentro"] and not dentro_do_bloco():
+                    estado["dentro"] = False
+                    ao_sair()
+            try:
+                bloco.after(40, conferir)
+            except Exception:
+                logging.debug("Ignorado em conferir (ui_tarefas.py)", exc_info=True)
+
+        def ligar(widget):
+            try:
+                widget.bind("<Enter>", entrou, add="+")
+                widget.bind("<Leave>", saiu, add="+")
+            except Exception:
+                logging.debug("Ignorado em ligar (ui_tarefas.py)", exc_info=True)
+            for filho in widget.winfo_children():
+                ligar(filho)
+
+        ligar(bloco)
+
+    def _criar_linha_tarefa(self, frame, t):
+        """Linha de uma tarefa (a do filtro Em aberto/Concluídas), como um cartão. O empacotamento é feito por quem chama."""
+        atrasada = self._esta_atrasada(t)
+        bloco = self._cartao(frame, COR_ATRASO if atrasada else None)
+        linha = ctk.CTkFrame(bloco, fg_color="transparent")
+        dens = self._dens()
+        linha.pack(fill="x", padx=(RECUO_LINHA, 6), pady=(dens["topo"], dens["base_com_etiqueta"]))
+        pts = self.dados.pontos_da_tarefa(t)
+        com_limite = limite_da_tarefa(t) is not None
+        aguardando = bool(t.get("resgate_pendente"))  # marcada, mas os pontos ainda não foram resgatados
+        # os itens da direita são empacotados antes, para nunca ficarem cortados em nomes longos
+        acoes = [("✕", lambda i=t["id"]: self._remover_tarefa(i), "#7a2b2b")]
+        if not t["concluida"] and not aguardando:  # só tarefas em aberto (e não pendentes) podem ser editadas
+            acoes.append(("✎", lambda i=t["id"]: self._editar_tarefa(i), ("gray75", "gray30")))
+        mostrar, ocultar = self._montar_acoes(linha, acoes)
+        # Empacotar os pontos primeiro e depois os controles faz com que -1/+1
+        # apareçam imediatamente à esquerda dos pontos (lado direito da linha).
+        if aguardando:
+            ctk.CTkButton(
+                linha, text="Resgatar", width=78, height=24,
+                command=lambda i=t["id"]: self._resgatar_tarefa(i),
+            ).pack(side="right", padx=(4, 2))
+        else:
+            self._etiqueta_pontos(linha, pts, t["concluida"]).pack(side="right", padx=(4, 2))
+        if self.dados.pode_desfazer_reativacao(t["id"]):  # reativou sem querer: volta para Concluídas
+            bt_desfazer = ctk.CTkButton(
+                linha, text="↶", width=30, height=24,
+                command=lambda i=t["id"]: self._desfazer_reativacao(i),
+                fg_color="transparent", border_width=1, border_color=("gray60", "gray40"),
+                hover_color=("gray80", "gray30"), text_color=TEXTO,
+            )
+            bt_desfazer.pack(side="right", padx=(4, 2))
+            Dica(bt_desfazer, "Desfazer a reativação (a tarefa volta para Concluídas)")
+        if t["tipo"] == "semanal" and t["concluida"] and not com_limite:
+            # semanal concluída: pode ser aberta de novo nesta semana, sem esperar a semana virar
+            bt_reativar = ctk.CTkButton(
+                linha, text="↻ Reativar", width=88, height=24,
+                command=lambda i=t["id"]: self._reativar_tarefa(i),
+                fg_color="transparent", border_width=1, border_color=("gray60", "gray40"),
+                hover_color=("gray80", "gray30"), text_color=TEXTO,
+            )
+            bt_reativar.pack(side="right", padx=(4, 2))
+            Dica(bt_reativar, "Fazer de novo nesta semana (os pontos já ganhos continuam)")
+        if com_limite and not t["concluida"]:
+            vezes = limite_da_tarefa(t)["vezes"]
+            feitas = t.get("contagem", 0)
+            ctk.CTkButton(
+                linha, text="+1", width=34, height=24,
+                command=lambda i=t["id"]: self._registrar(i),
+                fg_color=NEUTRO_HOVER, hover_color=("gray58", "gray44"), text_color=TEXTO,
+            ).pack(side="right", padx=(4, 2))
+            # progresso do limite entre o -1 e o +1 (ex.: 1/5). Ao atingir o limite a tarefa vai para Concluídas.
+            contador = ctk.CTkLabel(
+                linha, text=f"{feitas}/{vezes}", width=40, font=ctk.CTkFont(family="Roboto", size=13, weight="bold"),
+                text_color=TEXTO_SUAVE,
+            )
+            contador.pack(side="right", padx=(2, 0))
+            Dica(contador, texto_progresso(t) or f"{feitas} de {vezes}")
+            if t.get("contagem"):
+                ctk.CTkButton(
+                    linha, text="-1", width=34, height=24,
+                    command=lambda i=t["id"]: self._desfazer_ultima(i),
+                    fg_color="transparent", border_width=1, border_color=("gray60", "gray40"),
+                    hover_color=("gray80", "gray30"), text_color=TEXTO,
+                ).pack(side="right", padx=(4, 0))
+        # Indicador visual de dificuldade: verde = fácil, amarelo = médio, vermelho = difícil.
+        dificuldade = t.get("dificuldade", "media")
+        cores_dificuldade = {"facil": "#35B86B", "media": "#F2C744", "dificil": "#E34B4B"}
+        cor_dificuldade = cores_dificuldade.get(str(dificuldade).lower(), "#F2C744")
+        indicador = self._ponto_dificuldade(linha, cor_dificuldade)
+        Dica(indicador, f"Dificuldade: {ROTULOS_DIFICULDADE.get(str(dificuldade).lower(), 'Média')}")
+        cb = self._caixa_marcacao(linha, lambda i=t["id"]: self._alternar(i))
+        cb.pack(side="left")
+        if t["concluida"] or aguardando:
+            cb.select()
+        indicador.pack(side="left", padx=(ESPACO_ITENS, ESPACO_ITENS))
+        rotulo = ctk.CTkLabel(
+            linha, text=t["nome"], anchor="w", font=ctk.CTkFont(family="Roboto", size=dens["fonte"]),
+            text_color=TEXTO_SUAVE if t["concluida"] else TEXTO,
+        )
+        rotulo.pack(side="left", fill="x", expand=True)
+        rotulo.bind("<Button-1>", lambda _e, i=t["id"]: self._alternar(i))
+        rodada = rodada_da_semana(self.dados.d, t)
+        if t["tipo"] == "diaria" or com_limite:  # repetição (dias, intervalo ou limite de vezes), abaixo do nome
+            self._etiquetas_repeticao(bloco, t, (RECUO_ETIQUETAS, 0))
+        elif rodada > 1:  # semanal reativada: mostra que é mais uma vez na mesma semana
+            sub = ctk.CTkFrame(bloco, fg_color="transparent")
+            sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
+            self._etiqueta(sub, f"{rodada}ª vez nesta semana", cor_texto=TEXTO_SUAVE).pack(side="left")
+        else:
+            linha.pack_configure(pady=(dens["topo"], dens["base"]))
+        bloco.elevar_cantos()
+        self._interativa(bloco, mostrar, ocultar)
+        return bloco
+
+    def _criar_linha_futura(self, frame, t):
+        """Linha de uma tarefa do filtro Futuras ("em outros dias")."""
+        bloco = self._cartao(frame)
+        linha = ctk.CTkFrame(bloco, fg_color="transparent")
+        dens = self._dens()
+        linha.pack(fill="x", padx=(10, 6), pady=(dens["topo"], dens["base_com_etiqueta"]))
+        mostrar, ocultar = self._montar_acoes(linha, [
+            ("✕", lambda i=t["id"]: self._remover_tarefa(i), "#7a2b2b"),
+            ("✎", lambda i=t["id"]: self._editar_tarefa(i), ("gray75", "gray30")),
+        ])
+        ctk.CTkLabel(linha, text=t["nome"], text_color=TEXTO_SUAVE, anchor="w",
+                     font=ctk.CTkFont(family="Roboto", size=dens["fonte"])).pack(side="left", fill="x", expand=True,
+                                                                                 padx=(4, 0))
+        self._etiquetas_repeticao(bloco, t, (14, 0))
+        bloco.elevar_cantos()
+        self._interativa(bloco, mostrar, ocultar)
+        return bloco
+
+    def _etiquetas_repeticao(self, bloco, t, recuo):
+        """Etiqueta com a repetição; nas tarefas por intervalo, outra com a situação (vence hoje, atrasada, próxima)."""
+        linha = ctk.CTkFrame(bloco, fg_color="transparent")
+        dens = self._dens()
+        linha.pack(anchor="w", padx=recuo, pady=(0, dens["etiqueta_base"]))
+        self._etiqueta(linha, resumo_recorrencia(t)).pack(side="left")
+        situacao = texto_proxima(t)
+        if situacao:
+            texto, atrasada = situacao
+            self._etiqueta(linha, texto, cor_texto=COR_ATRASO if atrasada else TEXTO_SUAVE).pack(side="left", padx=(6, 0))
+        # Tarefa com limite em aberto: o progresso fica no contador "1/5" da direita (a dica dele traz o período e
+        # as vezes de hoje). A etiqueta só aparece quando o contador não existe, ou seja, já concluída ("Limite atingido").
+        progresso = texto_progresso(t) if t.get("concluida") else None
+        if progresso:
+            self._etiqueta(linha, progresso, cor_texto=TEXTO_SUAVE).pack(side="left", padx=(6, 0))

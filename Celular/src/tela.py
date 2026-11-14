@@ -49,6 +49,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self._lista_tarefas_viva = None  # a lista de tarefas que está na tela e seus cartões (redesenho parcial)
         self._linhas_antigas, self._linhas_novas = {}, {}
         self.dados = Dados(caminho)
+        wifi_cliente.usar_assinatura(os.path.join(os.path.dirname(caminho), "wifi_chave.json"),
+                                     self.dados.d.get("dispositivo_id"))
         self.dados.ao_salvar = self._acordar  # salvar uma ação acorda o laço: sincroniza na hora, sem ficar consultando
         self.dados.verificar_resets()
         self.aba = 0
@@ -60,6 +62,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self._aba_gesto_inicio = None
         self._largura_gesto = 1.0
         self.tipo = "diaria"  # filtro principal: Recorrentes / Semanais / Outras
+        self.busca_tarefas = ""  # filtro por nome da aba Tarefas (vazio = todas)
+        self.busca_aberta = False
         self.estado_tarefas = "abertas"  # filtro secundário: Em aberto / Concluídas / Futuras
         self.modo_grafico = "Semanas"
         self.cache_imagens = {}  # miniaturas já prontas na memória: (foto, tamanho) -> bytes (None = foto não existe)
@@ -466,7 +470,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         if self.sub or self.aba not in (0, 1):
             return None
         return ft.FloatingActionButton(
-            icon=ft.Icons.ADD, key="adicionar",
+            icon=ft.Icons.ADD, key="adicionar", tooltip="Nova tarefa" if self.aba == 0 else "Nova recompensa",
             on_click=(lambda e: self.dialogo_tarefa()) if self.aba == 0 else (lambda e: self.dialogo_recompensa()),
         )
 

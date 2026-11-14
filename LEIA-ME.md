@@ -4,6 +4,18 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.7 — desfazer remoção, busca e ordem, sincronização assinada
+
+- **Desfazer ao remover tarefa.** Remover não pergunta mais: a tarefa some e aparece embaixo "removida — Desfazer" por 8 segundos. Desfazer traz a tarefa de volta com as conclusões dela, mesmo que a remoção já tenha chegado ao outro aparelho.
+- **Busca e ordem da lista.** Lupa e botão de ordem ao lado dos estados (a busca vale ao confirmar no teclado). Busca por nome (sem diferença de acentos e maiúsculas) e ordem por nome, pontos, dificuldade ou criação. A ordem é uma preferência de cada aparelho.
+- **Sincronização assinada (novo `sync_assinatura.py`, no núcleo).** O código de 6 dígitos não trafega mais. Na primeira sincronização os aparelhos fazem um pareamento (Diffie-Hellman) e passam a assinar cada pedido e cada resposta (HMAC-SHA256); um pedido copiado da rede não vale de novo. Acontece sozinho, com o mesmo código já digitado. "Gerar novo código" no PC desfaz os pareamentos. **Limites:** os dados continuam sem criptografia (quem escuta a rede ainda os lê; só não consegue mais se passar por um dos aparelhos nem ler o código), e alguém que consiga ficar ENTRE os dois aparelhos no momento do pareamento ainda pode tentar descobrir o código. Vale só com PC 1.3.8 + celular 1.0.7; com um lado antigo tudo segue como antes (código no cabeçalho).
+- **Núcleo compartilhado:** `regras.py`, `dados_tarefas.py` e o novo `sync_assinatura.py` (`NUCLEO.sha256` lista 15 arquivos).
+- **Descrições nos botões de ícone** (voltar, mais opções, remover, novo): aparecem no toque longo e para leitores de tela.
+- **Release com SHA-256.** O workflow publica `lista-de-tarefas-vX.Y.Z.apk.sha256` junto do APK. O app não confere esse resumo sozinho porque quem baixa o APK é o navegador; a assinatura do Android continua barrando APK de outro autor.
+- **Workflow:** o do APK só dispara com mudanças em `Celular/` ou nele mesmo, e confere o núcleo contra `PC/pontos`.
+- **Vale conferir no aparelho:** a lupa/ordem na aba Tarefas, o "Desfazer" ao remover e a primeira sincronização depois de atualizar os dois (ela pareia sozinha).
+- **Testes:** novos `test_assinatura.py` e casos em `test_regras_tarefas.py` e na fumaça com o Flet real.
+
 ## 1.0.6 — desfazer reativação, semanal com limite, contadores e estatística das semanais
 
 - **Desfazer reativação.** Reativou sem querer? Enquanto a nova vez ainda não foi marcada, a semanal mostra "Desfazer reativação" no menu ⋮ e volta para Concluídas. Se a mesma reativação foi feita nos dois aparelhos, desfazer num deles desfaz as duas.
