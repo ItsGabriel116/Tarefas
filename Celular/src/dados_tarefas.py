@@ -4,7 +4,7 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
 from regras import (
     _NO_PERIODO, _POR, agora, conta_na_sequencia, data_proxima, fim_do_dia,
-    date, intervalo_valido, limite_valido, periodo_da_tarefa, reconstruir,
+    date, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, periodo_da_tarefa, reconstruir,
     timedelta, uuid,
 )
 
@@ -53,8 +53,17 @@ class TarefasMixin:
             return bool(tarefa.get("concluida")) or date.today() >= prox
         return self._visivel_em(tarefa, date.today().weekday())
 
+    @staticmethod
+    def _limite_para(tipo, limite):
+        """Recorrente: até N vezes por dia/semana/mês. Semanal: até N (2+) vezes por semana. Outra: sem limite."""
+        if tipo == "diaria":
+            return limite_valido(limite)
+        if tipo == "semanal":
+            return limite_semanal(limite)
+        return None
+
     def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None):
-        limite = limite_valido(limite) if tipo == "diaria" else None
+        limite = self._limite_para(tipo, limite)
         intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
         t = {
             "id": uuid.uuid4().hex[:8],
@@ -83,7 +92,7 @@ class TarefasMixin:
         t["nome"] = nome
         t["tipo"] = tipo
         t["dificuldade"] = dificuldade
-        limite = limite_valido(limite) if tipo == "diaria" else None
+        limite = self._limite_para(tipo, limite)
         intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
         t["limite"] = limite
         t["intervalo"] = intervalo
@@ -181,7 +190,7 @@ class TarefasMixin:
         t = self._achar("tarefas", id_)
         if not t:
             return False, "Tarefa não encontrada."
-        if t["tipo"] == "diaria" and limite_valido(t.get("limite")):
+        if limite_da_tarefa(t):
             return self.desfazer_ultima(id_) if t["concluida"] else self.registrar_tarefa(id_)
         if t.get("resgate_pendente"):
             t["resgate_pendente"] = False
@@ -304,6 +313,8 @@ class TarefasMixin:
             return False, "Tarefa não encontrada."
         if t["tipo"] != "semanal":
             return False, "Só tarefas semanais podem ser reativadas."
+        if limite_da_tarefa(t):
+            return False, "Esta semanal já pode ser feita várias vezes na semana (use o +1)."
         if t.get("resgate_pendente"):
             return False, "Resgate os pontos desta tarefa antes de reativá-la."
         if not t["concluida"]:
@@ -316,12 +327,42 @@ class TarefasMixin:
         self.salvar()
         return True, f"Tarefa reativada: pode ser concluída de novo nesta semana ({rodada}ª vez)."
 
+    def _reativacoes_atuais(self, t):
+        """Eventos de reativação que abriram a rodada atual da semana (mais de um se feita nos dois aparelhos)."""
+        base, _, n = periodo_da_tarefa(self.d, t).partition("#")
+        if not n:
+            return []
+        cancelados = {e["ref"] for e in self.d["eventos"] if e["tipo"] == "desfazer"}
+        return [e for e in self.d["eventos"]
+                if e["tipo"] == "reativar" and e.get("tarefa") == t["id"] and e.get("periodo") == base
+                and e.get("rodada") == int(n) and e["id"] not in cancelados]
+
+    def pode_desfazer_reativacao(self, id_):
+        t = self._achar("tarefas", id_)
+        return bool(t and t["tipo"] == "semanal" and not t["concluida"] and not t.get("resgate_pendente")
+                    and "#" in periodo_da_tarefa(self.d, t))
+
+    def desfazer_reativacao(self, id_):
+        """Reativou sem querer: volta a tarefa para concluída (enquanto a nova vez ainda não foi marcada)."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if not self.pode_desfazer_reativacao(id_):
+            if t.get("resgate_pendente") or t.get("concluida"):
+                return False, "Desmarque a tarefa antes de desfazer a reativação."
+            return False, "Esta tarefa não foi reativada nesta semana."
+        for e in self._reativacoes_atuais(t):
+            self._evento("desfazer", f"Desfez reativação: {t['nome']}", 0, ref=e["id"], oculto=True)
+        reconstruir(self.d)
+        self.salvar()
+        return True, "Reativação desfeita: a tarefa voltou para Concluídas."
+
     def registrar_tarefa(self, id_):
         """Tarefa com limite: registra mais uma vez (vale os pontos da tarefa) até o limite do período."""
         t = self._achar("tarefas", id_)
         if not t:
             return False, "Tarefa não encontrada."
-        lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
+        lim = limite_da_tarefa(t)
         if not lim:
             return self.alternar_tarefa(id_)
         if t["contagem"] >= lim["vezes"]:

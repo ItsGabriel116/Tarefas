@@ -47,8 +47,22 @@ class MaisTela:
             padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
             content=ft.Column([ft.Row([txt(titulo, 13, True, expand=True), seg]), ft.Container(height=6),
                                ft.Container(ft.Row(barras, spacing=3, vertical_alignment=ft.CrossAxisAlignment.END), height=175)], spacing=4))
-        return ft.ListView(controls=[ft.Container(grade, padding=ft.Padding.only(left=12, right=12, top=12)),
-                                     ft.Container(grafico, padding=12)], expand=True)
+        controles = [ft.Container(grade, padding=ft.Padding.only(left=12, right=12, top=12)),
+                     ft.Container(grafico, padding=12)]
+        freq = d.frequencia_semanais()
+        if freq:  # semanais: quantas vezes cada uma foi feita nesta semana
+            linhas = [txt("Semanais: vezes nesta semana", 13, True)]
+            for f in freq:
+                linhas.append(ft.Row([
+                    txt(f["nome"], 13, expand=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                    txt(f"{f['esta_semana']}x · média {str(round(f['media'], 1)).replace('.', ',')}x", 12, cor=cinza),
+                ], spacing=8))
+            linhas.append(txt("Média das 4 semanas anteriores.", 10, cor=cinza))
+            controles.append(ft.Container(
+                ft.Container(ft.Column(linhas, spacing=6), padding=12, border_radius=12,
+                             bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH),
+                padding=ft.Padding.only(left=12, right=12, bottom=12)))
+        return ft.ListView(controls=controles, expand=True)
 
     def trocar_grafico(self, e):
         sel = e.control.selected

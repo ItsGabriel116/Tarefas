@@ -6,7 +6,8 @@ import flet as ft
 
 from dados import (
     DIAS_CURTOS, DIFICULDADES, TIPOS, UNIDADES, chave_nome, fmt_data_br, intervalo_valido, limite_valido,
-    parse_data_br, resumo_recorrencia, rodada_da_semana, texto_proxima, texto_progresso,
+    limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, texto_proxima,
+    texto_progresso,
 )
 from tela_base import halloween_ativo, moeda, txt
 
@@ -146,9 +147,11 @@ class TarefasTela:
 
     def _filtros_tarefas(self, todas):
         """Os dois filtros do topo, como no PC: a categoria (principal) e o estado (fichas pequenas)."""
-        def segmento_tipo(chave, rotulo):  # o contador mostra quantas há no estado escolhido
-            n = sum(1 for t in todas if t.get("tipo") == chave and self._tarefa_no_estado(t, self.estado_tarefas))
-            return ft.Segment(value=chave, label=ft.Text(f"{rotulo} ({n})", size=12))
+        def segmento_tipo(chave, rotulo):  # quantas há no estado escolhido "de" quantas existem (um número se iguais)
+            do_tipo = [t for t in todas if t.get("tipo") == chave and not t.get("arquivada")]
+            n = sum(1 for t in do_tipo if self._tarefa_no_estado(t, self.estado_tarefas))
+            contagem = f"{n}" if n == len(do_tipo) else f"{n} de {len(do_tipo)}"
+            return ft.Segment(value=chave, label=ft.Text(f"{rotulo} ({contagem})", size=12))
 
         tipos = ft.SegmentedButton(
             selected=[self.tipo],
@@ -279,20 +282,26 @@ class TarefasTela:
             progresso = texto_progresso(t)  # tarefas com limite: quantas vezes já foram feitas no período
             if progresso:
                 detalhes.append((progresso, cinza))
+        if t["tipo"] == "semanal" and limite_da_tarefa(t):  # semanal "até N vezes por semana"
+            detalhes.append((resumo_recorrencia(t), cinza))
+            detalhes.append((texto_progresso(t), cinza))
         rodada = rodada_da_semana(self.dados.d, t)
         if rodada > 1:  # semanal reativada: mais uma vez na mesma semana
             detalhes.append((f"{rodada}ª vez nesta semana", cinza))
-        reativavel = t["tipo"] == "semanal" and feita and not fora
+        com_limite = limite_da_tarefa(t) is not None
+        reativavel = t["tipo"] == "semanal" and feita and not fora and not com_limite
         trechos = []
         for i, (texto, cor) in enumerate(detalhes):
             if i:
                 trechos.append(ft.TextSpan("  ·  ", style=ft.TextStyle(color=cinza)))
             trechos.append(ft.TextSpan(texto, style=ft.TextStyle(color=cor)))
 
-        com_limite = t["tipo"] == "diaria" and limite_valido(t.get("limite")) is not None
         menu_itens = []
         if com_limite and t.get("contagem"):
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Desfazer a última vez"), icon=ft.Icons.UNDO, on_click=lambda e, i=t["id"]: self.desfazer_ultima(i)))
+        if not fora and self.dados.pode_desfazer_reativacao(t["id"]):
+            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Desfazer reativação"), icon=ft.Icons.UNDO,
+                                               on_click=lambda e, i=t["id"]: self.desfazer_reativacao(i)))
         if reativavel:
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Reativar (fazer de novo)"), icon=ft.Icons.REPLAY,
                                                on_click=lambda e, i=t["id"]: self.reativar_tarefa(i)))
@@ -386,6 +395,13 @@ class TarefasTela:
             self.aviso(msg)
         self.render()
 
+    def desfazer_reativacao(self, id_):
+        self._esquecer_linha(id_)
+        ok, msg = self.dados.desfazer_reativacao(id_)
+        if (not ok) or msg:
+            self.aviso(msg)
+        self.render()
+
     def reativar_tarefa(self, id_):
         self._esquecer_linha(id_)
         ok, msg = self.dados.reativar_tarefa(id_)
@@ -449,7 +465,8 @@ class TarefasTela:
         for i, rotulo in enumerate(DIAS_CURTOS):
             chips.append(ft.Chip(label=ft.Text(rotulo), selected=i in dias_sel, on_select=lambda e, i=i: alternar_dia(e, i), key=f"dia_{i}"))
         iv0 = intervalo_valido(t.get("intervalo")) if t else None
-        lim0 = limite_valido(t.get("limite")) if t else None
+        lim0 = limite_valido(t.get("limite")) if t and t["tipo"] == "diaria" else None
+        lim_sem0 = limite_semanal(t.get("limite")) if t and t["tipo"] == "semanal" else None
         modo = ft.Dropdown(label="Repetição", value="limite" if lim0 else ("intervalo" if iv0 else "semana"), key="campo_modo",
                            options=[ft.DropdownOption(key="semana", text="Dias da semana"),
                                     ft.DropdownOption(key="intervalo", text="A cada N dias/semanas/meses"),
@@ -476,6 +493,12 @@ class TarefasTela:
                                       "Cada vez vale os pontos da tarefa. Não entra na sequência diária.",
                                       11, cor=ft.Colors.ON_SURFACE_VARIANT)], visible=bool(lim0), spacing=8)
         bloco_dias = ft.Column([modo, bloco_semana, bloco_intervalo, bloco_limite], visible=tipo.value == "diaria", spacing=12)
+        vezes_semana = ft.TextField(label="Vezes por semana", value=str(lim_sem0["vezes"]) if lim_sem0 else "1",
+                                    keyboard_type=ft.KeyboardType.NUMBER, dense=True, width=160, key="campo_vezes_semana")
+        bloco_semanal = ft.Column([vezes_semana,
+                                   txt("Com 1, é uma semanal comum (concluída, pode ser reativada). Com 2 ou mais, cada "
+                                       "vez vale os pontos, até o limite da semana.", 11, cor=ft.Colors.ON_SURFACE_VARIANT)],
+                                  visible=tipo.value == "semanal", spacing=8)
 
         def modo_mudou(e):
             bloco_semana.visible = modo.value not in ("intervalo", "limite")
@@ -487,11 +510,12 @@ class TarefasTela:
 
         def tipo_mudou(e):
             bloco_dias.visible = tipo.value == "diaria"
+            bloco_semanal.visible = tipo.value == "semanal"
             self.page.update()
 
         tipo.on_select = tipo_mudou
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
-        self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por}
+        self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana}
 
         def salvar():
             if not (nome.value or "").strip():
@@ -512,6 +536,16 @@ class TarefasTela:
                     return False
                 limite = {"vezes": n, "por": por.value or "semana"}
                 dias = []
+            if tipo.value == "semanal":
+                try:
+                    n = int((vezes_semana.value or "").strip())
+                    if not 1 <= n <= 99:
+                        raise ValueError
+                except ValueError:
+                    erro.value = "Em “Vezes por semana”, use um número inteiro de 1 a 99."
+                    self.page.update()
+                    return False
+                limite = limite_semanal({"vezes": n, "por": "semana"})
             if tipo.value == "diaria" and modo.value == "intervalo":
                 try:
                     n = int((cada.value or "").strip())
@@ -535,4 +569,4 @@ class TarefasTela:
                 self.tipo = tipo.value
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
-                     ft.Column([nome, tipo, dif, bloco_dias, erro], tight=True, spacing=12, width=340), salvar)
+                     ft.Column([nome, tipo, dif, bloco_dias, bloco_semanal, erro], tight=True, spacing=12, width=340), salvar)

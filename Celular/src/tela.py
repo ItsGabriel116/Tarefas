@@ -90,6 +90,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.render()
         if self.dados.aviso_recuperacao:
             self._mostrar_aviso_recuperacao(self.dados.aviso_recuperacao)
+        else:
+            self.lembrar_resgate()
         try:
             self.page.on_app_lifecycle_state_change = self._ao_mudar_ciclo
         except Exception:
@@ -116,6 +118,25 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         """Voltou do segundo plano: sincroniza logo (se a versão do Flet avisar)."""
         if "resume" in str(getattr(e, "state", getattr(e, "data", ""))).lower():
             self.pedir_sincronizacao()
+            self.lembrar_resgate()
+
+    def lembrar_resgate(self):
+        """À noite, ao abrir (ou voltar ao) app: lembra das tarefas marcadas e não resgatadas, uma vez por dia.
+        (Notificação do Android com o app fechado precisaria de uma extensão nativa do Flet.)"""
+        try:
+            self.dados.verificar_resets()  # pendências de dias anteriores já entram sozinhas
+            texto = preferencias.lembrete_resgate(self.prefs, self.dados.quantas_aguardando_resgate())
+            if not texto:
+                return
+            self._guardar_pref(lembrete_resgate_dia=date.today().isoformat())
+
+            def resgatar(e):
+                self.resgatar_todas()
+
+            self.page.show_dialog(ft.SnackBar(ft.Text(texto), duration=8000,
+                                              action=ft.SnackBarAction("Resgatar todas", on_click=resgatar)))
+        except Exception:
+            logging.warning("Não foi possível mostrar o lembrete de resgate", exc_info=True)
 
     def pedir_sincronizacao(self):
         """Pede uma sincronização já. Pode ser chamada de qualquer thread (o aviso do PC chega por uma)."""

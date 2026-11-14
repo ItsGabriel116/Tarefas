@@ -368,3 +368,119 @@ class ReativarSemanalTests(BaseTests):
         self.assertTrue(tj["concluida"])
         self.assertEqual(dados.rodada_da_semana(junto, tj), 2)
         self.assertEqual(junto["pontos"], 2 * self.pts(t))  # a 2ª vez feita nos dois aparelhos conta uma só
+
+
+class DesfazerReativacaoTests(BaseTests):
+    def atual(self, t):
+        return self.m._achar("tarefas", t["id"])
+
+    def test_desfazer_volta_para_concluida_sem_mexer_nos_pontos(self):
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        self.assertFalse(self.m.pode_desfazer_reativacao(t["id"]))
+        self.m.reativar_tarefa(t["id"])
+        self.assertTrue(self.m.pode_desfazer_reativacao(t["id"]))
+        ok, msg = self.m.desfazer_reativacao(t["id"])
+        self.assertTrue(ok, msg)
+        self.assertTrue(self.atual(t)["concluida"])
+        self.assertEqual(dados.rodada_da_semana(self.m.d, self.atual(t)), 1)
+        self.assertEqual(self.m.pontos, self.pts(t))
+        self.assertFalse(any("reativação" in h["descricao"] for h in self.m.historico_exibicao()))
+        # reativar de novo depois de desfazer funciona normalmente
+        self.assertTrue(self.m.reativar_tarefa(t["id"])[0])
+        self.alternar(t)
+        self.assertEqual(self.m.pontos, 2 * self.pts(t))
+
+    def test_desfazer_a_terceira_volta_para_a_segunda(self):
+        t = self.tarefa("Varrer", "semanal")
+        for _ in range(2):
+            self.alternar(t)
+            self.m.reativar_tarefa(t["id"])
+        self.assertEqual(dados.rodada_da_semana(self.m.d, self.atual(t)), 3)
+        self.m.desfazer_reativacao(t["id"])
+        self.assertEqual(dados.rodada_da_semana(self.m.d, self.atual(t)), 2)
+        self.assertTrue(self.atual(t)["concluida"])
+
+    def test_nao_desfaz_depois_de_marcar(self):
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        self.m.reativar_tarefa(t["id"])
+        self.m.alternar_tarefa(t["id"])  # marcada, aguardando resgate
+        ok, msg = self.m.desfazer_reativacao(t["id"])
+        self.assertFalse(ok)
+        self.assertIn("Desmarque", msg)
+        self.assertFalse(self.m.desfazer_reativacao(self.tarefa("Outra", "semanal")["id"])[0])
+
+    def test_reativacao_feita_nos_dois_aparelhos_e_desfeita_num_so(self):
+        import copy
+        import sync
+        t = self.tarefa("Varrer", "semanal")
+        self.alternar(t)
+        outro = dados.Dados(os.path.join(self.tmp.name, "outro.json"))
+        outro.d = copy.deepcopy(self.m.d)
+        outro.d["dispositivo_id"] = "celular"
+        self.m.reativar_tarefa(t["id"])
+        outro.reativar_tarefa(t["id"])
+        self.m.d = sync.mesclar(self.m.d, outro.d)
+        self.assertTrue(self.m.desfazer_reativacao(t["id"])[0])  # desfaz as duas cópias do evento
+        self.assertTrue(self.atual(t)["concluida"])
+
+
+class SemanalComLimiteTests(BaseTests):
+    def atual(self, t):
+        return self.m._achar("tarefas", t["id"])
+
+    def test_ate_3_vezes_por_semana(self):
+        t = self.tarefa("Academia", "semanal", limite={"vezes": 3, "por": "dia"})  # o período é sempre a semana
+        self.assertEqual(self.atual(t)["limite"], {"vezes": 3, "por": "semana"})
+        self.assertEqual(dados.resumo_recorrencia(self.atual(t)), "Até 3x por semana")
+        for i in range(3):
+            self.assertFalse(self.atual(t)["concluida"])
+            ok, msg = self.m.registrar_tarefa(t["id"])
+            self.assertTrue(ok, msg)
+        self.assertTrue(self.atual(t)["concluida"])
+        self.assertIn("3 de 3 na semana", dados.texto_progresso(self.atual(t)))
+        self.assertFalse(self.m.registrar_tarefa(t["id"])[0])
+        self.assertEqual(self.m.pontos, 3 * self.pts(t))
+        self.assertFalse(self.m.reativar_tarefa(t["id"])[0])  # com limite não precisa reativar
+        self.assertTrue(self.m.alternar_tarefa(t["id"])[0])  # na concluída, a caixa desfaz a última
+        self.assertEqual(self.m.pontos, 2 * self.pts(t))
+
+    def test_uma_vez_por_semana_e_semanal_comum(self):
+        t = self.tarefa("Varrer", "semanal", limite={"vezes": 1, "por": "semana"})
+        self.assertIsNone(self.atual(t)["limite"])
+        o = self.tarefa("Pagar", "outra", limite={"vezes": 3, "por": "semana"})
+        self.assertIsNone(self.atual(o)["limite"])
+
+    def test_editar_para_recorrente_e_de_volta(self):
+        t = self.tarefa("Academia", "semanal", limite={"vezes": 2, "por": "semana"})
+        self.m.editar_tarefa(t["id"], "Academia", "diaria", "facil", limite={"vezes": 2, "por": "dia"})
+        self.assertEqual(self.atual(t)["limite"], {"vezes": 2, "por": "dia"})
+        self.m.editar_tarefa(t["id"], "Academia", "semanal", "facil", limite=None)
+        self.assertIsNone(self.atual(t)["limite"])
+
+
+class FrequenciaSemanaisTests(BaseTests):
+    def test_conta_esta_semana_e_media_das_anteriores(self):
+        t = self.tarefa("Varrer", "semanal")
+        a = self.tarefa("Academia", "semanal", limite={"vezes": 3, "por": "semana"})
+        self.tarefa("Ler", "diaria")
+        self.alternar(t)
+        self.m.reativar_tarefa(t["id"])
+        self.alternar(t)
+        self.m.registrar_tarefa(a["id"])
+        # 2 vezes há duas semanas (fora do período "s:", com o período de cada uma)
+        passada = date.today() - timedelta(days=14)
+        base = "s:" + dados.inicio_da_semana(self.m.d, passada).isoformat()
+        for i, per in enumerate((base, base + "#2")):
+            self.m.d["eventos"].append({"id": f"x{i}", "ts": passada.isoformat() + "T10:00:00.000", "dispositivo": "x",
+                                        "tipo": "concluir", "descricao": "c", "pontos": 25, "tarefa": t["id"], "periodo": per})
+        dados.reconstruir(self.m.d)
+        freq = {f["nome"]: f for f in self.m.frequencia_semanais()}
+        self.assertEqual(set(freq), {"Varrer", "Academia"})
+        self.assertEqual(freq["Varrer"]["esta_semana"], 2)
+        self.assertAlmostEqual(freq["Varrer"]["media"], 0.5)  # 2 vezes em 4 semanas
+        self.assertEqual(freq["Academia"]["esta_semana"], 1)
+
+    def test_sem_semanais_lista_vazia(self):
+        self.assertEqual(self.m.frequencia_semanais(), [])

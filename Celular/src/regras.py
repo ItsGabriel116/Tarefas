@@ -279,6 +279,24 @@ def limite_valido(lim):
     return {"vezes": vezes, "por": lim["por"]}
 
 
+def limite_semanal(lim):
+    """Limite de uma tarefa SEMANAL: 'até N vezes por semana' (N de 2 a 99; com 1 é uma semanal comum) ou None."""
+    lim = limite_valido(lim)
+    if not lim or lim["vezes"] < 2:
+        return None
+    return {"vezes": lim["vezes"], "por": "semana"}
+
+
+def limite_da_tarefa(t):
+    """O limite que vale para a tarefa: recorrentes (dia/semana/mês) e semanais (sempre por semana); senão None."""
+    tipo = t.get("tipo")
+    if tipo == "diaria":
+        return limite_valido(t.get("limite"))
+    if tipo == "semanal":
+        return limite_semanal(t.get("limite"))
+    return None
+
+
 def resumo_limite(lim):
     return f"Até {lim['vezes']}x {_POR[lim['por']]}"
 
@@ -290,7 +308,7 @@ def conta_na_sequencia(t):
 
 def texto_progresso(t, hoje=None):
     """'2 de 5 na semana · 1 hoje' para tarefas com limite; None para as demais."""
-    lim = limite_valido(t.get("limite")) if t.get("tipo") == "diaria" else None
+    lim = limite_da_tarefa(t)
     if not lim:
         return None
     n, h = t.get("contagem", 0), t.get("feitas_hoje", 0)
@@ -317,7 +335,7 @@ def resumo_intervalo(iv):
 
 def resumo_recorrencia(t):
     """Texto da repetição de uma recorrente: 'A cada 3 meses' ou os dias da semana."""
-    lim = limite_valido(t.get("limite")) if t.get("tipo") == "diaria" else None
+    lim = limite_da_tarefa(t)
     if lim:
         return resumo_limite(lim)
     iv = intervalo_valido(t.get("intervalo")) if t.get("tipo") == "diaria" else None
@@ -385,8 +403,8 @@ def periodo_da_tarefa(d, t, hoje=None):
     """Chave do período atual da tarefa: o dia (recorrente), o início da semana (semanal) ou 'unico'.
     O prefixo evita confundir os tipos (a segunda-feira de uma recorrente != a semana de uma semanal)."""
     hoje = hoje or date.today()
-    if t["tipo"] == "diaria":
-        lim = limite_valido(t.get("limite"))
+    lim = limite_da_tarefa(t)
+    if lim or t["tipo"] == "diaria":
         if lim:  # tarefa com limite: o período é o dia, a semana ou o mês, conforme escolhido
             if lim["por"] == "dia":
                 return "l:d:" + hoje.isoformat()
@@ -419,7 +437,7 @@ def _analisar(d, ordenados=False):
     vistos, efetivos, duplicados = set(), [], set()
     limites = {}
     for t in d["tarefas"]:
-        lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
+        lim = limite_da_tarefa(t)
         if lim:
             limites[t["id"]] = lim["vezes"]
     feitas = {}  # (tarefa, período) -> quantas conclusões com limite já valeram
@@ -547,7 +565,7 @@ def reconstruir(d):
         else:
             t.pop("rodadas", None)
         periodo = periodo_da_tarefa(d, t, hoje)
-        lim = limite_valido(t.get("limite")) if t["tipo"] == "diaria" else None
+        lim = limite_da_tarefa(t)
         if lim:  # várias conclusões no período: 'concluída' = limite atingido; o evento é o último (o que o ↶ desfaz)
             evs = multi.get((t["id"], periodo), [])
             ev = evs[-1] if evs else None
