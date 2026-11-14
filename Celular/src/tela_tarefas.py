@@ -194,13 +194,19 @@ class TarefasTela:
             ft.Container(ft.Row([estados, ferramentas], vertical_alignment=ft.CrossAxisAlignment.START, spacing=0),
                          padding=ft.Padding.only(left=12, right=2, top=0, bottom=4)),
         ]
-        if self.busca_aberta:  # a busca vale ao tocar em "ir" no teclado (ou na lupa do campo)
-            campo = ft.TextField(
-                value=self.busca_tarefas, hint_text="Nome da tarefa", dense=True, autofocus=not self.busca_tarefas,
-                prefix_icon=ft.Icons.SEARCH, key="campo_busca", on_submit=self.aplicar_busca,
-                suffix=ft.IconButton(icon=ft.Icons.CHECK, icon_size=18, tooltip="Buscar",
-                                     on_click=lambda e: self.aplicar_busca(campo=campo)))
-            itens.append(ft.Container(campo, padding=ft.Padding.only(left=12, right=12, bottom=6)))
+        if self.busca_aberta:
+            # O campo (e a caixa dele) são os MESMOS controles a cada redesenho enquanto a busca está aberta: o Flet
+            # não os reenvia, então o teclado e o cursor ficam onde estão e a lista pode filtrar a cada letra.
+            if self._busca_viva is None:
+                ao_digitar = self.prefs.get("busca_ao_digitar") is not False
+                campo = ft.TextField(
+                    value=self.busca_tarefas, hint_text="Nome da tarefa", dense=True, autofocus=not self.busca_tarefas,
+                    prefix_icon=ft.Icons.SEARCH, key="campo_busca", on_submit=self.aplicar_busca,
+                    on_change=self.aplicar_busca if ao_digitar else None,
+                    suffix=ft.IconButton(icon=ft.Icons.CHECK, icon_size=18, tooltip="Buscar",
+                                         on_click=lambda e: self.aplicar_busca(campo=campo)))
+                self._busca_viva = (campo, ft.Container(campo, padding=ft.Padding.only(left=12, right=12, bottom=6)))
+            itens.append(self._busca_viva[1])
         return itens
 
     def _faixa_resgate(self, todas):
@@ -273,13 +279,17 @@ class TarefasTela:
 
     def alternar_busca(self, e=None):
         self.busca_aberta = not self.busca_aberta
+        self._busca_viva = None
         if not self.busca_aberta:
             self.busca_tarefas = ""
         self.render()
 
     def aplicar_busca(self, e=None, campo=None):
         controle = campo if campo is not None else getattr(e, "control", None)
-        self.busca_tarefas = (getattr(controle, "value", "") or "").strip()
+        nova = (getattr(controle, "value", "") or "").strip()
+        if nova == self.busca_tarefas:
+            return  # nada mudou (ex.: só espaços a mais): não redesenha
+        self.busca_tarefas = nova
         self.render()
 
     def escolher_ordem(self, chave):

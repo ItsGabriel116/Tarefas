@@ -4,6 +4,7 @@
 - ultima_sinc_ok: quando a última sincronização deu certo (para avisar se ficar dias sem sincronizar).
 - redesenho_parcial: False desliga o reaproveitamento dos cartões da aba Tarefas (padrão: ligado).
 - lembrete_resgate: False desliga o lembrete da noite de tarefas aguardando resgate (padrão: ligado).
+- busca_ao_digitar: False faz a busca de tarefas valer só ao confirmar no teclado (padrão: enquanto digita).
 - lembrete_resgate_dia: dia (aaaa-mm-dd) em que o lembrete já foi mostrado (no máximo uma vez por dia).
 """
 import json
@@ -63,3 +64,23 @@ def lembrete_resgate(prefs, aguardando, agora=None, hora=HORA_LEMBRETE):
     plural = "s" if aguardando != 1 else ""
     return (f"{aguardando} tarefa{plural} marcada{plural} hoje ainda aguarda{'m' if plural else ''} resgate. "
             "Resgate agora para os pontos entrarem hoje.")
+
+
+def resumo_desempenho(tempos):
+    """Texto com os tempos das últimas telas desenhadas. `tempos`: (tela, ms para montar em Python, ms para o Flet
+    comparar e enviar a tela ao aparelho). Serve para ver, no próprio celular, onde o tempo é gasto."""
+    tempos = list(tempos)
+    if not tempos:
+        return "Desempenho: ainda sem medidas nesta abertura do app."
+
+    def faixa(valores):
+        valores = sorted(valores)
+        return f"{valores[len(valores) // 2]:.0f} ms (pior: {valores[-1]:.0f} ms)"
+
+    linhas = [f"Desempenho das últimas {len(tempos)} telas desenhadas — montar: {faixa([t[1] for t in tempos])}; "
+              f"enviar ao aparelho: {faixa([t[2] for t in tempos])}."]
+    por_tela = {}
+    for nome, montar, enviar in tempos:
+        por_tela.setdefault(nome, []).append(montar + enviar)
+    linhas.extend(f"  {nome}: {faixa(valores)} em {len(valores)}x" for nome, valores in sorted(por_tela.items()))
+    return "\n".join(linhas)

@@ -9,6 +9,8 @@ import hashlib
 import io
 import logging
 import os
+import time
+from collections import deque
 from datetime import date, datetime, time as hora, timedelta
 
 import flet as ft
@@ -62,6 +64,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self._aba_gesto_inicio = None
         self._largura_gesto = 1.0
         self.tipo = "diaria"  # filtro principal: Recorrentes / Semanais / Outras
+        self.tempos_de_tela = deque(maxlen=60)  # (tela, ms para montar, ms para enviar) das últimas telas
+        self._busca_viva = None  # (campo, caixa) da busca aberta: os mesmos controles enquanto se digita
         self.busca_tarefas = ""  # filtro por nome da aba Tarefas (vazio = todas)
         self.busca_aberta = False
         self.estado_tarefas = "abertas"  # filtro secundário: Em aberto / Concluídas / Futuras
@@ -308,6 +312,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         if self._animacao_gesto_ativa:
             self._animacao_gesto_ativa = False
             self._geracao_animacao_gesto += 1
+        inicio = time.perf_counter()
         self.dados.verificar_resets()
         self.aplicar_tema()
         self.cabecalho_box.content = self.v_cabecalho()
@@ -319,7 +324,11 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self.corpo.content = self._conteudo_aba_principal()
         self.nav.selected_index = self.aba
         self.page.floating_action_button = self.fab()
+        montado = time.perf_counter()
         self.page.update()
+        # quanto custou montar a tela (Python) e mandá-la ao aparelho (Flet): aparece em Dados e sincronização
+        nome = self.sub or ("tarefas", "recompensas", "mais")[min(self.aba, 2)]
+        self.tempos_de_tela.append((nome, (montado - inicio) * 1000, (time.perf_counter() - montado) * 1000))
 
     def mudar_aba(self, e):
         self.aba = int(e.control.selected_index)

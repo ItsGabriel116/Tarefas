@@ -121,11 +121,26 @@ class FumacaFletRealTests(unittest.TestCase):
             t.dados.adicionar_tarefa(nome, "outra", dif)
         t.aba, t.sub = 0, None
         t.alternar_busca()
-        campo = mock.MagicMock(value="LOUCA")
-        t.aplicar_busca(campo=campo)
+        t.render()
+        campo, caixa = t._busca_viva
+        self.assertIsNotNone(campo.on_change)  # filtra enquanto digita
+        campo.value = "LOUCA"
+        campo.on_change(mock.MagicMock(control=campo))
+        self.assertEqual(t.busca_tarefas, "LOUCA")
+        self.assertIs(t._busca_viva[0], campo)  # o mesmo campo depois do redesenho: o teclado não fecha
         lista = t.v_tarefas(reutilizar=False)
         self.assertEqual(len(t._linhas_novas), 1)
+        self.assertIn(caixa, lista.controls)
+        self.assertGreaterEqual(len(t.tempos_de_tela), 2)
+        t.sub = "dados"
+        t.render()  # a tela de dados mostra o resumo de desempenho
+        t.sub = None
+        t.prefs["busca_ao_digitar"] = False
         t.alternar_busca()  # fecha e limpa
+        t.alternar_busca()
+        t.render()
+        self.assertIsNone(t._busca_viva[0].on_change)
+        t.alternar_busca()
         t.escolher_ordem("pontos")
         t.render()
         self.assertEqual(t.dados.d["config"]["ordenacao_tarefas"], "pontos")
