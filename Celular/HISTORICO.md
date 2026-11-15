@@ -1,8 +1,15 @@
-# Lista de tarefas — app do celular (Android)
+# Lista de tarefas — app do celular (Android): histórico das versões
 
-Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, volta a 0 e incrementa o anterior (`0.8.9` → `0.9.0`).
+Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
-Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
+## 1.1.1 — busca sem fechar o teclado, documentação e testes reorganizados
+
+- **Busca sem fechar o teclado.** A cada letra o app redesenhava a tela inteira, e o Android fechava o teclado. Agora a busca troca só os cartões da lista; o cabeçalho, o botão "+" e os filtros (com o campo de busca) não são tocados.
+- **Selo de pontos mais estreito.** Na 1.1.0 ele ficou largo demais (sobrava espaço com "+5" e o texto da tarefa quebrava). Continua com a mesma largura em todos os cartões, só que na medida do "+100".
+- **Desempenho medido no aparelho (S24 Ultra):** montar a tela leva cerca de 6 ms e enviá-la, 7 ms; só o primeiro desenho passa de 100 ms. Não há o que otimizar aqui por enquanto.
+- **Testes e script do núcleo em cópia única.** Os 9 testes que valem para os dois projetos e o `atualizar_nucleo.py` existem só em `PC/pontos`; a pasta `Celular` os recebe junto com o núcleo (`python PC/pontos/atualizar_nucleo.py --levar Celular`).
+- **Documentação dividida.** A visão geral do repositório está no `README.md` (que o GitHub mostra na página inicial); as novidades de cada versão ficam neste `HISTORICO.md` (celular) e em `PC/pontos/HISTORICO.md`. O `LEIA-ME.md` do PC ficou só com o que o programa é e como usar.
+- **Cache do build menor e mais rápido.** A pasta do Flutter saiu do cache: o job caiu de 502 s para 416 s na medição (o tempo varia de um build para outro; sem cache nenhum foi de 533 a 752 s).
 
 ## 1.1.0 — filtros da aba Tarefas alinhados
 

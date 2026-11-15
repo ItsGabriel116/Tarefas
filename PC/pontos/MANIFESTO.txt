@@ -27,6 +27,7 @@ fontes/RobotoMono-Regular.ttf
 fontes_app.py
 gerar_manifesto.py
 hash_requirements.py
+HISTORICO.md
 icone.ico
 icone.py
 LEIA-ME.md
@@ -50,6 +51,7 @@ testes/test_fundos.py
 testes/test_higiene.py
 testes/test_higiene_ui.py
 testes/test_imagens_diferidas.py
+testes/test_levar_nucleo.py
 testes/test_manutencao.py
 testes/test_nucleo.py
 testes/test_pendencia.py
