@@ -49,7 +49,8 @@ def usar_assinatura(caminho, id_aparelho):
 
 
 def _ler_chave(token):
-    """A chave guardada, se foi criada com o código atual (trocou o código = pareia de novo)."""
+    """(chave, cifra) guardados, se a chave foi criada com o código atual (trocou o código = pareia de novo).
+    cifra=True: o PC entende conteúdo cifrado. Sem chave válida: None."""
     try:
         with open(_ASSINATURA["caminho"], "r", encoding="utf-8") as f:
             guardado = json.load(f)
@@ -57,7 +58,7 @@ def _ler_chave(token):
         return None
     if isinstance(guardado, dict) and guardado.get("marca") == sync_assinatura.marca_do_codigo(token) \
             and guardado.get("id") == _ASSINATURA["id"] and len(str(guardado.get("chave", ""))) == 64:
-        return guardado["chave"]
+        return guardado["chave"], bool(guardado.get("cifra"))
     return None
 
 
@@ -68,6 +69,11 @@ def _esquecer_chave():
         pass
 
 
+def _guardar_chave(chave, token, cifra):
+    salvar_config(_ASSINATURA["caminho"], {"id": _ASSINATURA["id"], "chave": chave, "cifra": bool(cifra),
+                                           "marca": sync_assinatura.marca_do_codigo(token)})
+
+
 def _enviar(url, corpo, cabecalhos, tempo, chave=None, momento=None, caminho=""):
     req = urllib.request.Request(url, data=corpo, headers=cabecalhos, method='POST')
     with urllib.request.urlopen(req, timeout=tempo) as resp:
@@ -76,6 +82,8 @@ def _enviar(url, corpo, cabecalhos, tempo, chave=None, momento=None, caminho="")
             esperada = sync_assinatura.assinar(chave, momento, "resposta:" + caminho, bruto)
             if not sync_assinatura.confere(esperada, resp.headers.get("X-Lista-Assinatura")):
                 raise RespostaNaoConfere()
+            if resp.headers.get("X-Lista-Cifra") == "1":
+                bruto = sync_assinatura.decifrar(chave, "resposta", momento, caminho, bruto)
         if resp.headers.get("Content-Encoding", "").strip().lower() == "gzip":
             bruto = gzip.decompress(bruto)
         return json.loads(bruto.decode("utf-8"))
@@ -101,17 +109,17 @@ def _parear(ip, porta, token, tempo=8):
     confirmacao = _enviar(base + "/parear/confirmar", prova, json_cab, tempo)
     if not sync_assinatura.confere(sync_assinatura.prova(chave, "pc", token), confirmacao.get("prova")):
         raise RespostaNaoConfere()
-    salvar_config(_ASSINATURA["caminho"], {"id": _ASSINATURA["id"], "chave": chave,
-                                           "marca": sync_assinatura.marca_do_codigo(token)})
-    return chave
+    cifra = bool(confirmacao.get("cifra"))
+    _guardar_chave(chave, token, cifra)
+    return chave, cifra
 
 
 def _chave_para(ip, porta, token):
     if not _ASSINATURA["caminho"] or not _ASSINATURA["id"]:
         return None
-    chave = _ler_chave(token)
-    if chave or (ip, porta) in _ASSINATURA["sem_suporte"]:
-        return chave
+    guardado = _ler_chave(token)
+    if guardado or (ip, porta) in _ASSINATURA["sem_suporte"]:
+        return guardado
     return _parear(ip, porta, token)
 
 
@@ -119,7 +127,8 @@ def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8, compactar=False):
     """compactar=True: envia o corpo em gzip. Só use com um PC que avisou aceitar (resposta de /rev com
     "gzip": true): PCs antigos não entendem corpo compactado.
     Com o pareamento ligado (usar_assinatura) e um PC que o conheça, o pedido vai ASSINADO e o código não trafega;
-    senão vai com o código no cabeçalho, como nas versões antigas."""
+    senão vai com o código no cabeçalho, como nas versões antigas. Se o PC avisou que entende (a partir do 1.4.0),
+    o conteúdo também vai CIFRADO, e a resposta volta cifrada."""
     ip, token = ip.strip(), token.strip()
     url = f"http://{ip}:{porta}{caminho}"
     corpo = json.dumps(conteudo, ensure_ascii=False).encode('utf-8')
@@ -128,16 +137,24 @@ def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8, compactar=False):
         corpo = gzip.compress(corpo, compresslevel=4, mtime=0)
         cabecalhos["Content-Encoding"] = "gzip"
     for tentativa in (1, 2):
-        chave = _chave_para(ip, porta, token)
-        if not chave:
+        guardado = _chave_para(ip, porta, token)
+        if not guardado:
             break
+        chave, cifra = guardado
         momento = max(int(time.time() * 1000), _ASSINATURA["ultimo_momento"] + 1)
         _ASSINATURA["ultimo_momento"] = momento
-        assinados = dict(cabecalhos, **{
+        enviado, assinados = corpo, dict(cabecalhos)
+        if cifra:  # compacta (acima), cifra e só então assina
+            enviado = sync_assinatura.cifrar(chave, "pedido", momento, caminho, corpo)
+            assinados["X-Lista-Cifra"] = "1"
+        assinados.update({
             "X-Lista-Id": _ASSINATURA["id"], "X-Lista-Momento": str(momento),
-            "X-Lista-Assinatura": sync_assinatura.assinar(chave, momento, caminho, corpo)})
+            "X-Lista-Assinatura": sync_assinatura.assinar(chave, momento, caminho, enviado)})
         try:
-            return _enviar(url, corpo, assinados, tempo, chave, str(momento), caminho)
+            resposta = _enviar(url, enviado, assinados, tempo, chave, str(momento), caminho)
+            if not cifra and isinstance(resposta, dict) and resposta.get("cifra") is True:
+                _guardar_chave(chave, token, True)  # o PC foi atualizado: daqui em diante o conteúdo vai cifrado
+            return resposta
         except urllib.error.HTTPError as erro:
             if erro.code != 401 or tentativa == 2:
                 raise

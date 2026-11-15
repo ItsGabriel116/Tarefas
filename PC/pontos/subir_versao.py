@@ -41,10 +41,22 @@ def situacao(raiz=RAIZ):
             "primeira seção do LEIA-ME.md": secao and secao.group(1)}
 
 
+def proxima(versao):
+    """A versão seguinte pela regra do projeto (LEIA-ME): o último número vai de 0 a 9; depois do 9 volta a 0 e sobe
+    o anterior (1.3.9 -> 1.4.0; 1.9.9 -> 2.0.0). Não existe 1.3.10."""
+    a, b, c = (int(p) for p in versao.split("."))
+    if c < 9:
+        return f"{a}.{b}.{c + 1}"
+    return f"{a}.{b + 1}.0" if b < 9 else f"{a + 1}.0.0"
+
+
 def subir(nova, raiz=RAIZ, forcar=False):
     if not FORMATO.match(nova):
         raise ValueError(f"versão inválida: {nova!r} (use o formato 1.2.6)")
     atual = versao_atual(raiz)
+    if any(int(parte) > 9 for parte in nova.split(".")[1:]):
+        # regra do projeto: nenhum dos dois últimos números passa de 9 (vale mesmo com --forcar)
+        raise ValueError(f"{nova} quebra a regra de numeração: depois de {atual} vem {proxima(atual)}")
     if _tupla(nova) <= _tupla(atual) and not forcar:
         raise ValueError(f"{nova} não é maior que a versão atual ({atual}); use --forcar se for de propósito")
     _gravar(raiz, "versao.py", re.sub(r'^(VERSAO_PC\s*=\s*)"[^"]+"', rf'\1"{nova}"', _ler(raiz, "versao.py"), count=1, flags=re.M))

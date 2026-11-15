@@ -244,6 +244,7 @@ class ServidorSinc:
 
             _bruto = None      # corpo já lido (pedido assinado: a assinatura é conferida antes de interpretar)
             _assinatura = None  # (chave, momento) do pedido assinado: a resposta é assinada com eles
+            _cifrado = False    # o pedido veio cifrado: a resposta também vai
 
             def _ler_bruto(self, limite):
                 tamanho = int(self.headers.get('Content-Length', '0'))
@@ -278,6 +279,9 @@ class ServidorSinc:
                     self.send_header('Content-Encoding', 'gzip')
                 if self._assinatura:
                     chave, momento = self._assinatura
+                    if self._cifrado:  # compacta, cifra e só então assina
+                        corpo = sync_assinatura.cifrar(chave, 'resposta', momento, self.path, corpo)
+                        self.send_header('X-Lista-Cifra', '1')
                     self.send_header('X-Lista-Assinatura',
                                      sync_assinatura.assinar(chave, momento, 'resposta:' + self.path, corpo))
                 self.send_header('Content-Length', str(len(corpo))); self.end_headers(); self.wfile.write(corpo)
@@ -316,7 +320,8 @@ class ServidorSinc:
                             limite_ref.acertou(ip)
                             chaves_ref[id_] = chave
                             ultimo_momento.pop(id_, None)
-                            resposta = {'ok': True, 'prova': sync_assinatura.prova(chave, 'pc', token_ref['valor'])}
+                            resposta = {'ok': True, 'cifra': True,
+                                        'prova': sync_assinatura.prova(chave, 'pc', token_ref['valor'])}
                     if 'ok' in resposta:
                         avisar_chaves()
                     self._responder(resposta)
@@ -350,6 +355,12 @@ class ServidorSinc:
                     limite_ref.falhou(ip)
                     self.send_error(401); return False
                 limite_ref.acertou(ip)
+                if self.headers.get('X-Lista-Cifra') == '1':  # assinatura conferida: agora decifra
+                    try:
+                        bruto = sync_assinatura.decifrar(chave, 'pedido', momento, self.path, bruto)
+                    except ValueError:
+                        self.send_error(400); return False
+                    self._cifrado = True
                 self._bruto, self._assinatura = bruto, (chave, momento)
                 return True
 
@@ -370,7 +381,7 @@ class ServidorSinc:
                         if pergunta is None: return
                         if registrar_versao(pergunta) and estado_contato['hora']:
                             app_ref.agendar_ui(mostrar_contato)
-                        self._responder({'rev': rev_atual(), 'gzip': True, 'incremental': True, **info_pc}); return
+                        self._responder({'rev': rev_atual(), 'gzip': True, 'incremental': True, 'cifra': True, **info_pc}); return
                     if self.path == '/imagens':
                         corpo = self._ler_json(LIMITE_IMAGENS)
                         if corpo is None: return
