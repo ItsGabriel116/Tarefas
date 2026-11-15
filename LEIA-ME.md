@@ -4,6 +4,15 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.1.0 — filtros da aba Tarefas alinhados
+
+- **Filtros alinhados (visto num S24 Ultra).** Três acertos na aba Tarefas:
+  - **Categorias:** o nome fica em cima e a contagem embaixo ("Recorrentes" / "3 de 7"), centralizados. Numa linha só o texto quebrava em dois botões e não no terceiro.
+  - **Estados:** "Em aberto", "Concluídas" e "Futuras" voltam a caber numa linha só (antes "Futuras" caía sozinha para a linha de baixo, empurrada pela lupa e pelo botão de ordem).
+  - **Busca e ordem:** ganharam uma linha própria — o campo "Buscar tarefa" fica sempre à mostra, com o botão de ordem ao lado. Não há mais a lupa para abrir e fechar.
+- **Selos de pontos do mesmo tamanho**, para as moedas ficarem numa coluna só.
+- Só aparência: dados, regras e sincronização não mudam (não exige atualizar o PC).
+
 ## 1.0.9 — sincronização cifrada, núcleo único, testes nos pull requests
 
 - **Conteúdo da sincronização cifrado.** Além de assinados, os pedidos e as respostas agora trafegam embaralhados com a chave do pareamento: quem escuta a rede não lê mais as tarefas nem os pontos (ainda dá para ver que houve sincronização e o tamanho aproximado). Liga sozinho quando os dois lados estão atualizados (PC 1.4.0 + celular 1.0.9), sem parear de novo; com um lado antigo segue como antes. É uma montagem própria com peças padrão (Diffie-Hellman, HMAC, SHAKE-256), só com a biblioteca do Python: não é um protocolo auditado como o TLS.
