@@ -4,7 +4,6 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois; veja regras.py
 (regras.py) e a classe Dados, montada por responsabilidade. Só o dados_persistencia.py é de cada aparelho.
 """
 from regras import *  # noqa: F401,F403  (as regras e as constantes continuam acessíveis como dados.X)
-from regras import _NO_PERIODO, _POR, _UNIDADE_SING, _ULTIMA_ANALISE, _analisar, _mesclar, _selo_eventos  # noqa: F401
 
 from dados_persistencia import PersistenciaMixin
 from dados_migracao import MigracaoMixin

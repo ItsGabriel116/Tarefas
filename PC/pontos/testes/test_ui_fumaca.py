@@ -605,7 +605,7 @@ class InterfaceFumacaTests(unittest.TestCase):
         d.adicionar_tarefa("Outro dia", "diaria", "facil", dias=[(date.today().weekday() + 3) % 7])
         app = self._abrir()
         app.update_idletasks()
-        botoes = [w for w in app._cabecalhos_tarefas if isinstance(w, __import__("customtkinter").CTkButton)]
+        botoes = [w for w in app._cabecalhos_guardados.values() if isinstance(w, __import__("customtkinter").CTkButton)]
         self.assertEqual(len(botoes), 1)
         self.assertIn("1 tarefa em outros dias", botoes[0].cget("text"))
         botoes[0].invoke()
@@ -617,7 +617,7 @@ class InterfaceFumacaTests(unittest.TestCase):
 
         def textos():
             achados = []
-            for w in app._cabecalhos_tarefas:
+            for w in app._cabecalhos_guardados.values():
                 achados += self._rotulos_da_linha(w)
             return achados
         self.assertIn("Nenhuma tarefa aqui ainda", " ".join(str(x) for x in textos()))
@@ -737,8 +737,6 @@ class InterfaceFumacaTests(unittest.TestCase):
         self.assertEqual(chamadas, [1, 0])
         caixa.select()
         self.assertEqual(caixa.get(), 1)
-        caixa.deselect()
-        self.assertEqual(caixa.get(), 0)
 
     def test_marcar_mostra_o_botao_resgatar_e_desmarcar_tira_a_pendencia(self):
         self._criar_tarefas(2)

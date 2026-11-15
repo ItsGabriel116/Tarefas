@@ -2,6 +2,11 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.1.2 — limpeza de código morto
+
+- **Código morto removido (sem mudança de comportamento):** `_wifi_em_execucao` (atribuído e nunca usado); duas variáveis sem uso no início do deslize entre abas; `import datetime` repetido dentro de duas funções; e `_busca_viva`, que guardava o mesmo campo duas vezes, virou `_campo_busca`.
+- **Núcleo:** saíram de `dados.py` sete nomes internos reexportados que ninguém usava (por isso o PC também sobe de versão).
+
 ## 1.1.1 — busca sem fechar o teclado, documentação e testes reorganizados
 
 - **Busca sem fechar o teclado.** A cada letra o app redesenhava a tela inteira, e o Android fechava o teclado. Agora a busca troca só os cartões da lista; o cabeçalho, o botão "+" e os filtros (com o campo de busca) não são tocados.

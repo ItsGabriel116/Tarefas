@@ -131,7 +131,6 @@ class RecompensasTela:
                 spacing=6, horizontal_alignment=ft.CrossAxisAlignment.CENTER))
 
     def linha_resgatada(self, r):
-        from datetime import datetime
         try:
             quando = datetime.fromisoformat(r["ultimo_resgate"]).astimezone().strftime("%d/%m/%Y")
         except (TypeError, ValueError):

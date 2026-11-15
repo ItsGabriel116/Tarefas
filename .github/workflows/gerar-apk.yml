@@ -172,9 +172,6 @@ jobs:
           # evita perder o cache a cada subida de versão do pyproject.toml
           cache-dependency-path: .github/workflows/gerar-apk.yml
 
-      # Os arquivos do núcleo (regras, dados, sincronização) precisam ser iguais aos do PC. Aqui só dá para conferir que
-      # nenhum foi mexido sem recalcular o NUCLEO.sha256; a comparação com o PC é feita lá:
-      #   python atualizar_nucleo.py --comparar <pasta Celular>
       # O núcleo existe uma vez só no repositório, em PC/pontos: aqui ele é copiado para Celular/src e conferido.
       - name: Trazer o núcleo compartilhado
         run: |
