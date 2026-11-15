@@ -410,7 +410,7 @@ def desenhar_canto(canto, raio, fundo, borda=None, largura_borda=1, escala=3):
 
 
 class CaixaMarcacao(ctk.CTkLabel):
-    """Caixa de marcação feita de imagem (bordas suaves); mesma "cara" do CTkCheckBox: select/deselect/get e
+    """Caixa de marcação feita de imagem (bordas suaves); mesma "cara" do CTkCheckBox: select/get e
     um comando chamado depois de cada clique."""
 
     def __init__(self, master, img_vazia, img_marcada, comando=None, tam=24):
@@ -432,10 +432,6 @@ class CaixaMarcacao(ctk.CTkLabel):
     def select(self):
         self._marcada = True
         self.configure(image=self._imgs[1])
-
-    def deselect(self):
-        self._marcada = False
-        self.configure(image=self._imgs[0])
 
 
 class CartaoSuave(ctk.CTkFrame):

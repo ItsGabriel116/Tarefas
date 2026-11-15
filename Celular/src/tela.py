@@ -39,7 +39,6 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.atualizacao_config = atualizador.carregar_config(self.atualizacao_config_path)
         self.prefs_path = os.path.join(os.path.dirname(caminho), preferencias.ARQUIVO)
         self.prefs = preferencias.carregar(self.prefs_path)
-        self._wifi_em_execucao = False
         self.ultima_sinc = preferencias.ler_momento(self.prefs.get("ultima_sinc_ok"))  # quando a última sincronização deu certo (guardado entre aberturas)
         self.status_sinc = ""  # motivo da última tentativa que falhou (vazio = tudo certo)
         self.versao_app = VERSAO_APP
@@ -66,7 +65,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.tipo = "diaria"  # filtro principal: Recorrentes / Semanais / Outras
         self.tempos_de_tela = deque(maxlen=60)  # (tela, ms para montar, ms para enviar) das últimas telas
         self._filtros_vivos = None  # os controles dos filtros que estão na tela (reusados ao filtrar pela busca)
-        self._busca_viva = None  # (campo, caixa) da busca aberta: os mesmos controles enquanto se digita
+        self._campo_busca = None  # o campo de busca da aba Tarefas: o mesmo controle a cada redesenho
         self.busca_tarefas = ""  # filtro por nome da aba Tarefas (vazio = todas)
         self.estado_tarefas = "abertas"  # filtro secundário: Em aberto / Concluídas / Futuras
         self.modo_grafico = "Semanas"
@@ -346,8 +345,6 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self._largura_gesto = max(float(largura), 1.0)
         except (TypeError, ValueError):
             self._largura_gesto = 360.0
-        proxima = self.aba + 1 if self.aba < 3 else None
-        anterior = self.aba - 1 if self.aba > 0 else None
         atual = self._conteudo_aba_sem_gesto(self.aba)
         self._camada_atual_gesto = ft.Container(content=atual, offset=ft.Offset(0, 0))
         self._camada_vizinha_gesto = None

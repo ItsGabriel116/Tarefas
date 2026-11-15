@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 1.4.0
+# Lista de tarefas — PC 1.4.1
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -100,19 +100,20 @@ O celular só sincroniza com o PC ligado e na mesma rede Wi-Fi (não existe serv
   PC não encontrado). No PC, Configurações mostra o horário do último contato do celular.
 - O Windows pode pedir autorização no Firewall (redes privadas) na primeira vez.
 
-## Sincronização (preparação)
-Desde a versão 6 os dados ficam no formato de eventos: cada conclusão, resgate, desfazer e bônus é um registro
-com id único, e o saldo é calculado somando os registros. Assim, juntar os dados de dois aparelhos não perde nem
-duplica pontos. O `sync.py` já sabe fazer essa junção; a comunicação por Wi-Fi e o app de celular vêm depois.
+## Como os dados são guardados
+Os dados ficam no formato de eventos: cada conclusão, resgate, desfazer e bônus é um registro com id único, e o saldo é calculado somando os registros. Por isso juntar os dados do PC e do celular não perde nem duplica pontos.
 
 ## Arquivos
-- `dados.py` — regras, resets automáticos, imagens (incluindo o recorte das fotos), estatísticas e salvamento (sem interface)
-- `main.py`  — interface e tema
-- `pacote.py` — cópia dos dados em .zip (dados + fotos) para levar entre aparelhos
-- `sync.py`  — regras para juntar os dados de dois aparelhos (ainda sem rede; base da sincronização futura)
-- `bandeja.py` — ícone na bandeja e início com o Windows (só PC)
+- `main.py` e `app.py` — abrem o programa
+- `ui_*.py` — a interface: `ui_core` (janela, cabeçalho, menu), `ui_tarefas`, `ui_recompensas`, `ui_estatisticas`, `ui_config`, `ui_dialogos` (janelas de diálogo), `ui_base` (peças comuns e tema) e `ui_avisos` (avisos e perguntas)
+- `regras.py`, `dados.py` e `dados_*.py` — regras, resets automáticos, tarefas, recompensas, imagens, estatísticas e salvamento (sem interface)
+- `sync.py`, `sync_incremental.py`, `sync_assinatura.py` — juntar os dados de dois aparelhos, enviar só o que mudou, e pareamento/assinatura/cifra
 - `wifi_sync.py` — servidor de sincronização do PC (dados, fotos, resposta à busca do celular)
-- `icone.py` — desenho da moeda (cabeçalho, ícone da janela e do .exe)
+- `pacote.py` e `backups.py` — cópia dos dados em .zip (dados + fotos) e cópias de segurança
+- `bandeja.py` — ícone na bandeja e início com o Windows
+- `icone.py` e `fontes_app.py` — desenho da moeda e as fontes
+- `versao.py`, `subir_versao.py`, `gerar_manifesto.py`, `atualizar_nucleo.py`, `hash_requirements.py` — versão e ferramentas de manutenção
+- `atualizacao.bat`, `atualizar.bat`/`atualizar.ps1`, `testar.bat`, `testes.bat` — gerar o executável, aplicar um zip do código e rodar os testes
 - `dados.antes-da-v5.json` (criado na primeira abertura da versão 6) — cópia de segurança do seu arquivo antigo
 - `dados.json` (criado ao usar) — tudo que você cadastra e configura
 - `imagens/` (criada ao usar) — fotos das recompensas e imagem do cabeçalho

@@ -2,6 +2,17 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.4.1 — limpeza de código morto
+
+- **Código morto removido (sem mudança de comportamento):**
+  - `lista_diaria`, `lista_semanal` e `lista_outra`: sobra de quando cada categoria tinha a sua lista; eram atribuídos e nunca lidos.
+  - `_cabecalhos_tarefas`: sobrou da reescrita do desenho da lista (1.3.9); os testes passam a olhar `_cabecalhos_guardados`.
+  - `CaixaMarcacao.deselect`: nada chamava.
+  - Em `dados.py`, os sete nomes internos reexportados de `regras.py` (`_analisar`, `_mesclar`, ...): ninguém os acessava por `dados`.
+  - `--comparar` do `atualizar_nucleo.py`: comparava o núcleo do PC com o do celular, o que deixou de fazer sentido com a cópia única.
+- **LEIA-ME corrigido:** a seção "Sincronização (preparação)" dizia que o Wi-Fi e o app de celular "vêm depois", e a lista de arquivos descrevia o `main.py` como "interface e tema". As duas foram reescritas com o estado atual.
+- **Ficou de propósito:** `import json`, `shutil` e `uuid` em `regras.py` parecem sem uso, mas outros arquivos do núcleo os recebem por lá.
+
 ## PC 1.4.0 — sincronização cifrada, núcleo único, executável pelo GitHub
 
 - **Conteúdo da sincronização cifrado.** Além de assinados, os pedidos e as respostas agora trafegam embaralhados com a chave do pareamento: quem escuta a rede não lê mais as tarefas nem os pontos (ainda dá para ver que houve sincronização e o tamanho aproximado). Liga sozinho quando os dois lados estão atualizados (PC 1.4.0 + celular 1.0.9), sem parear de novo; com um lado antigo segue como antes. É uma montagem própria com peças padrão (Diffie-Hellman, HMAC, SHAKE-256), só com a biblioteca do Python: não é um protocolo auditado como o TLS.
