@@ -23,6 +23,16 @@ on:
       - "PC/pontos/sync_incremental.py"
       - "PC/pontos/sync_assinatura.py"
       - "PC/pontos/pacote.py"
+      - "PC/pontos/testes/test_assinatura.py"
+      - "PC/pontos/testes/test_backup.py"
+      - "PC/pontos/testes/test_dados.py"
+      - "PC/pontos/testes/test_nucleo.py"
+      - "PC/pontos/testes/test_pendencia.py"
+      - "PC/pontos/testes/test_regras_tarefas.py"
+      - "PC/pontos/testes/test_resgatar_todas.py"
+      - "PC/pontos/testes/test_resgate.py"
+      - "PC/pontos/testes/test_tempo.py"
+      - "PC/pontos/atualizar_nucleo.py"
     # tags: o filtro de pastas não vale para tags, então criar uma tag vX.Y.Z continua funcionando como antes
     tags: ["v*"]
   # Pedido de mudança (pull request): roda só os testes e a fumaça, para o erro aparecer ANTES de aceitar.
@@ -46,6 +56,16 @@ on:
       - "PC/pontos/sync_incremental.py"
       - "PC/pontos/sync_assinatura.py"
       - "PC/pontos/pacote.py"
+      - "PC/pontos/testes/test_assinatura.py"
+      - "PC/pontos/testes/test_backup.py"
+      - "PC/pontos/testes/test_dados.py"
+      - "PC/pontos/testes/test_nucleo.py"
+      - "PC/pontos/testes/test_pendencia.py"
+      - "PC/pontos/testes/test_regras_tarefas.py"
+      - "PC/pontos/testes/test_resgatar_todas.py"
+      - "PC/pontos/testes/test_resgate.py"
+      - "PC/pontos/testes/test_tempo.py"
+      - "PC/pontos/atualizar_nucleo.py"
   # Execução manual (aba Actions > Compilar Android > Run workflow). Serve também para TESTAR outra versão do Flet
   # sem publicar nada: escolha a versão, rode numa branch de teste ou ponha "publicar = nao".
   workflow_dispatch:
@@ -159,7 +179,8 @@ jobs:
       - name: Trazer o núcleo compartilhado
         run: |
           set -euo pipefail
-          cd Celular && python atualizar_nucleo.py --copiar && python atualizar_nucleo.py --conferir
+          python PC/pontos/atualizar_nucleo.py --levar Celular
+          cd Celular && python atualizar_nucleo.py --conferir
 
       # Inclui o teste de higiene (test_higiene.py), que reprova imports sem uso.
       - name: Conferir sintaxe e rodar os testes do núcleo
@@ -195,7 +216,7 @@ jobs:
           cache-dependency-path: .github/workflows/gerar-apk.yml
 
       - name: Trazer o núcleo compartilhado
-        run: cd Celular && python atualizar_nucleo.py --copiar
+        run: python PC/pontos/atualizar_nucleo.py --levar Celular
 
       - name: Instalar Flet e Pillow
         run: pip install "flet==${FLET_VERSAO}" "Pillow>=10.0"
@@ -231,7 +252,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Trazer o núcleo compartilhado
-        run: cd Celular && python3 atualizar_nucleo.py --copiar
+        run: python3 PC/pontos/atualizar_nucleo.py --levar Celular
 
       - name: Aplicar a versão
         run: sed -i -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" Celular/pyproject.toml

@@ -13,7 +13,7 @@ import subir_versao  # noqa: E402
 class SubirVersaoTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        for nome in ("versao.py", "LEIA-ME.md"):
+        for nome in ("versao.py", "LEIA-ME.md", "HISTORICO.md"):
             shutil.copy(os.path.join(RAIZ, nome), self.tmp.name)
 
     def tearDown(self):
@@ -22,8 +22,10 @@ class SubirVersaoTests(unittest.TestCase):
     def test_sobe_os_tres_lugares_e_abre_a_secao_nova(self):
         subir_versao.subir("9.8.7", self.tmp.name)
         self.assertEqual(set(subir_versao.situacao(self.tmp.name).values()), {"9.8.7"})
-        with open(os.path.join(self.tmp.name, "LEIA-ME.md"), encoding="utf-8") as f:
+        with open(os.path.join(self.tmp.name, "HISTORICO.md"), encoding="utf-8") as f:
             self.assertIn("## PC 9.8.7 — (descreva", f.read())
+        with open(os.path.join(self.tmp.name, "LEIA-ME.md"), encoding="utf-8") as f:
+            self.assertNotIn("9.8.7 — (descreva", f.read())  # o LEIA-ME só muda no título
 
     def test_recusa_versao_igual_ou_menor_e_formato_ruim(self):
         atual = subir_versao.versao_atual(self.tmp.name)

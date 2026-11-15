@@ -17,7 +17,7 @@ class SubirVersaoTests(unittest.TestCase):
         os.makedirs(os.path.join(self.raiz, "src"))
         shutil.copy(os.path.join(RAIZ, "pyproject.toml"), self.raiz)
         shutil.copy(os.path.join(RAIZ, "src", "tela_base.py"), os.path.join(self.raiz, "src"))
-        shutil.copy(os.path.join(os.path.dirname(RAIZ), "LEIA-ME.md"), self.tmp.name)
+        shutil.copy(os.path.join(RAIZ, "HISTORICO.md"), self.raiz)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -26,7 +26,7 @@ class SubirVersaoTests(unittest.TestCase):
         subir_versao.subir("9.8.7", self.raiz)
         valores = subir_versao.situacao(self.raiz)
         self.assertEqual(set(valores.values()), {"9.8.7"})
-        with open(os.path.join(self.tmp.name, "LEIA-ME.md"), encoding="utf-8") as f:
+        with open(os.path.join(self.raiz, "HISTORICO.md"), encoding="utf-8") as f:
             self.assertIn("## 9.8.7\n\n- (descreva", f.read())
 
     def test_recusa_versao_igual_ou_menor_e_formato_ruim(self):

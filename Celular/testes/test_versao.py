@@ -18,9 +18,9 @@ class VersaoTests(unittest.TestCase):
         projeto = re.search(r'^version = "([^"]+)"', _ler("pyproject.toml"), re.M).group(1)
         self.assertEqual(app, projeto)
 
-    def test_leia_me_comeca_pela_versao_atual(self):
+    def test_historico_comeca_pela_versao_atual(self):
         projeto = re.search(r'^version = "([^"]+)"', _ler("pyproject.toml"), re.M).group(1)
-        with open(os.path.join(os.path.dirname(RAIZ), "LEIA-ME.md"), encoding="utf-8") as f:
+        with open(os.path.join(RAIZ, "HISTORICO.md"), encoding="utf-8") as f:
             leia = f.read()
         self.assertEqual(re.search(r"^## (\d+\.\d+\.\d+)", leia, re.M).group(1), projeto)
 

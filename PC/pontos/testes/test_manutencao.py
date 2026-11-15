@@ -27,10 +27,11 @@ class VersaoTests(unittest.TestCase):
         leia_me = _ler("LEIA-ME.md")
         titulo = leia_me.splitlines()[0]
         self.assertIn(f"PC {versao.VERSAO_PC}", titulo, "o título do LEIA-ME.md está com outra versão")
-        primeira_secao = re.search(r"^## PC (\d+\.\d+\.\d+)", leia_me, re.M)
-        self.assertIsNotNone(primeira_secao, "o LEIA-ME.md não tem seção de novidades da versão")
+        primeira_secao = re.search(r"^## PC (\d+\.\d+\.\d+)", _ler("HISTORICO.md"), re.M)
+        self.assertIsNotNone(primeira_secao, "o HISTORICO.md não tem seção de novidades da versão")
         self.assertEqual(primeira_secao.group(1), versao.VERSAO_PC,
-                         "a seção mais recente do LEIA-ME.md não é a da versão atual")
+                         "a seção mais recente do HISTORICO.md não é a da versão atual")
+        self.assertIsNone(re.search(r"^## PC \d", leia_me, re.M), "as novidades ficam no HISTORICO.md, não no LEIA-ME.md")
 
     def test_o_programa_mostra_a_versao_do_arquivo_versao_py(self):
         try:

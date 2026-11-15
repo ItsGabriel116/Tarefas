@@ -1,8 +1,10 @@
-# Lista de tarefas — app do celular (Android)
+# Lista de tarefas — app do celular (Android): histórico das versões
 
-Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, volta a 0 e incrementa o anterior (`0.8.9` → `0.9.0`).
+Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
-Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
+## 1.1.1
+
+- (descreva aqui as novidades)
 
 ## 1.1.0 — filtros da aba Tarefas alinhados
 
