@@ -12,6 +12,9 @@ from dados import (
 from tela_base import halloween_ativo, moeda, txt
 
 
+LARGURA_SELO = 82  # selo de pontos dos cartões de tarefa
+
+
 class TarefasTela:
     # --------------------------------------------------------------- cabeçalho
     def v_cabecalho(self):
@@ -150,7 +153,14 @@ class TarefasTela:
             do_tipo = [t for t in todas if t.get("tipo") == chave and not t.get("arquivada")]
             n = sum(1 for t in do_tipo if self._tarefa_no_estado(t, self.estado_tarefas))
             contagem = f"{n}" if n == len(do_tipo) else f"{n} de {len(do_tipo)}"
-            return ft.Segment(value=chave, label=ft.Text(f"{rotulo} ({contagem})", size=12))
+            # Nome em cima e contagem embaixo, centralizados: os três botões ficam iguais em qualquer largura de
+            # tela ou tamanho de letra (numa linha só, "Recorrentes (3 de 7)" quebrava e ficava torto).
+            return ft.Segment(value=chave, label=ft.Column([
+                ft.Text(rotulo, size=12, weight=ft.FontWeight.W_500, max_lines=1, no_wrap=True,
+                        overflow=ft.TextOverflow.ELLIPSIS, text_align=ft.TextAlign.CENTER),
+                ft.Text(contagem, size=11, max_lines=1, no_wrap=True, text_align=ft.TextAlign.CENTER,
+                        color=ft.Colors.ON_SURFACE_VARIANT),
+            ], spacing=0, tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER))
 
         tipos = ft.SegmentedButton(
             selected=[self.tipo],
@@ -167,47 +177,47 @@ class TarefasTela:
         def ficha_estado(chave, rotulo):  # o estado, dentro da categoria escolhida
             n = sum(1 for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, chave))
             return ft.Chip(
-                label=ft.Text(f"{rotulo} ({n})", size=12),
+                label=ft.Text(f"{rotulo} ({n})", size=12, no_wrap=True),
                 selected=self.estado_tarefas == chave,
                 show_checkmark=False,
+                visual_density=ft.VisualDensity.COMPACT,
+                label_padding=ft.Padding.symmetric(horizontal=4, vertical=0),
                 on_select=lambda e, k=chave: self.escolher_estado(k),
                 key=f"estado_{chave}",
             )
 
+        # Os três estados numa linha só (se a letra do aparelho for grande demais, a linha rola em vez de quebrar).
         estados = ft.Row(
             [ficha_estado("abertas", "Em aberto"), ficha_estado("concluidas", "Concluídas"), ficha_estado("futuras", "Futuras")],
-            spacing=6, run_spacing=4, wrap=True, expand=True,
+            spacing=6, scroll=ft.ScrollMode.HIDDEN,
         )
         ordem_atual = self.dados.d["config"].get("ordenacao_tarefas", "nome")
-        ferramentas = ft.Row([
-            ft.IconButton(icon=ft.Icons.SEARCH_OFF if self.busca_aberta else ft.Icons.SEARCH, icon_size=20,
-                          tooltip="Fechar a busca" if self.busca_aberta else "Buscar tarefa pelo nome",
-                          on_click=self.alternar_busca, key="buscar"),
-            ft.PopupMenuButton(
-                icon=ft.Icons.SORT, icon_size=20, tooltip="Ordem da lista", key="ordem",
-                items=[ft.PopupMenuItem(content=ft.Text(("✓ " if chave == ordem_atual else "    ") + rotulo),
-                                        on_click=lambda e, k=chave: self.escolher_ordem(k))
-                       for chave, rotulo in ORDENS_TAREFAS.items()]),
-        ], spacing=0, tight=True)
-        itens = [
+        ordem = ft.PopupMenuButton(
+            icon=ft.Icons.SORT, icon_size=22, tooltip="Ordem da lista", key="ordem",
+            items=[ft.PopupMenuItem(content=ft.Text(("✓ " if chave == ordem_atual else "    ") + rotulo),
+                                    on_click=lambda e, k=chave: self.escolher_ordem(k))
+                   for chave, rotulo in ORDENS_TAREFAS.items()])
+        # Linha própria para a busca e a ordem (antes dividiam a linha dos estados e empurravam "Futuras" para baixo).
+        # O campo é o MESMO controle a cada redesenho: o Flet não o reenvia, então o teclado e o cursor ficam onde
+        # estão e a lista pode filtrar a cada letra.
+        if self._busca_viva is None:
+            ao_digitar = self.prefs.get("busca_ao_digitar") is not False
+            campo = ft.TextField(
+                value=self.busca_tarefas, hint_text="Buscar tarefa", dense=True, height=40, text_size=13, expand=True,
+                border_radius=20, border_color=ft.Colors.OUTLINE_VARIANT,
+                content_padding=ft.Padding.symmetric(horizontal=12, vertical=0),
+                prefix_icon=ft.Icons.SEARCH, key="campo_busca", on_submit=self.aplicar_busca,
+                on_change=self.aplicar_busca if ao_digitar else None,
+                suffix_icon=ft.IconButton(icon=ft.Icons.CLOSE, icon_size=16, tooltip="Limpar a busca",
+                                          on_click=self.limpar_busca))
+            self._busca_viva = (campo, campo)
+        return [
             ft.Container(tipos, padding=ft.Padding.only(left=10, right=10, top=10, bottom=6)),
-            ft.Container(ft.Row([estados, ferramentas], vertical_alignment=ft.CrossAxisAlignment.START, spacing=0),
-                         padding=ft.Padding.only(left=12, right=2, top=0, bottom=4)),
+            ft.Container(estados, padding=ft.Padding.only(left=12, right=12, top=0, bottom=4)),
+            ft.Container(ft.Row([self._busca_viva[0], ordem], spacing=2,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                         padding=ft.Padding.only(left=12, right=2, top=0, bottom=6)),
         ]
-        if self.busca_aberta:
-            # O campo (e a caixa dele) são os MESMOS controles a cada redesenho enquanto a busca está aberta: o Flet
-            # não os reenvia, então o teclado e o cursor ficam onde estão e a lista pode filtrar a cada letra.
-            if self._busca_viva is None:
-                ao_digitar = self.prefs.get("busca_ao_digitar") is not False
-                campo = ft.TextField(
-                    value=self.busca_tarefas, hint_text="Nome da tarefa", dense=True, autofocus=not self.busca_tarefas,
-                    prefix_icon=ft.Icons.SEARCH, key="campo_busca", on_submit=self.aplicar_busca,
-                    on_change=self.aplicar_busca if ao_digitar else None,
-                    suffix=ft.IconButton(icon=ft.Icons.CHECK, icon_size=18, tooltip="Buscar",
-                                         on_click=lambda e: self.aplicar_busca(campo=campo)))
-                self._busca_viva = (campo, ft.Container(campo, padding=ft.Padding.only(left=12, right=12, bottom=6)))
-            itens.append(self._busca_viva[1])
-        return itens
 
     def _faixa_resgate(self, todas):
         """Faixa "N aguardando resgate" com o botão "Resgatar todas" (para quem marca várias e resgata no fim)."""
@@ -277,10 +287,10 @@ class TarefasTela:
                 ))
         return itens
 
-    def alternar_busca(self, e=None):
-        self.busca_aberta = not self.busca_aberta
-        self._busca_viva = None
-        if not self.busca_aberta:
+    def limpar_busca(self, e=None):
+        if self._busca_viva is not None:
+            self._busca_viva[0].value = ""
+        if self.busca_tarefas:
             self.busca_tarefas = ""
         self.render()
 
@@ -407,11 +417,14 @@ class TarefasTela:
                 key=f"reativar_tarefa_{t['id']}",
             )
         else:
+            # Largura fixa (até 3 algarismos): os selos ficam do mesmo tamanho e as moedas, numa coluna só.
             fim = ft.Container(
                 content=ft.Row([moeda(14), txt(f"+{pts}", 13, True, cor=cinza if feita else None)],
-                               spacing=4, tight=True, vertical_alignment=centro),
+                               spacing=4, tight=True, vertical_alignment=centro,
+                               alignment=ft.MainAxisAlignment.CENTER),
                 bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, border_radius=12,
                 padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+                width=LARGURA_SELO if pts < 1000 else None, alignment=ft.Alignment.CENTER,
             )
         menu = ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT, icon_size=20, tooltip="Mais opções")
         return ft.Container(

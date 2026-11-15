@@ -120,9 +120,8 @@ class FumacaFletRealTests(unittest.TestCase):
         for nome, dif in (("Lavar louça", "facil"), ("Lavar carro", "dificil"), ("Passear", "media")):
             t.dados.adicionar_tarefa(nome, "outra", dif)
         t.aba, t.sub = 0, None
-        t.alternar_busca()
         t.render()
-        campo, caixa = t._busca_viva
+        campo = t._busca_viva[0]  # o campo de busca fica sempre à mostra, na linha da ordem
         self.assertIsNotNone(campo.on_change)  # filtra enquanto digita
         campo.value = "LOUCA"
         campo.on_change(mock.MagicMock(control=campo))
@@ -130,17 +129,16 @@ class FumacaFletRealTests(unittest.TestCase):
         self.assertIs(t._busca_viva[0], campo)  # o mesmo campo depois do redesenho: o teclado não fecha
         lista = t.v_tarefas(reutilizar=False)
         self.assertEqual(len(t._linhas_novas), 1)
-        self.assertIn(caixa, lista.controls)
         self.assertGreaterEqual(len(t.tempos_de_tela), 2)
         t.sub = "dados"
         t.render()  # a tela de dados mostra o resumo de desempenho
         t.sub = None
+        t.limpar_busca()
+        self.assertEqual((t.busca_tarefas, campo.value), ("", ""))
         t.prefs["busca_ao_digitar"] = False
-        t.alternar_busca()  # fecha e limpa
-        t.alternar_busca()
+        t._busca_viva = None
         t.render()
         self.assertIsNone(t._busca_viva[0].on_change)
-        t.alternar_busca()
         t.escolher_ordem("pontos")
         t.render()
         self.assertEqual(t.dados.d["config"]["ordenacao_tarefas"], "pontos")
