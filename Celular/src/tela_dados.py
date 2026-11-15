@@ -103,7 +103,7 @@ class DadosTela:
 
     def trocar_busca_ao_digitar(self, e):
         self._guardar_pref(busca_ao_digitar=bool(e.control.value))
-        self._busca_viva = None
+        self._campo_busca = None
 
     def trocar_lembrete_resgate(self, e):
         self._guardar_pref(lembrete_resgate=bool(e.control.value))

@@ -690,7 +690,7 @@ class AppCoreMixin:
         self._lbl_banner.configure(image=self._banner_ctk)
 
     def _montar_abas(self, aba_atual=None):
-        self.lista_diaria = self.lista_semanal = self.lista_outra = self.lista_rec = self.lista_hist = None
+        self.lista_rec = self.lista_hist = None
         self.lista_tarefas = None
         self.frm_stats = None
         self._abas_montadas = set()

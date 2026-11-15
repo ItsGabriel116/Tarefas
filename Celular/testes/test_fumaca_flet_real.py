@@ -121,7 +121,7 @@ class FumacaFletRealTests(unittest.TestCase):
             t.dados.adicionar_tarefa(nome, "outra", dif)
         t.aba, t.sub = 0, None
         t.render()
-        campo = t._busca_viva[0]  # o campo de busca fica sempre à mostra, na linha da ordem
+        campo = t._campo_busca  # o campo de busca fica sempre à mostra, na linha da ordem
         self.assertIsNotNone(campo.on_change)  # filtra enquanto digita
         # Digitar não pode redesenhar a tela (no aparelho isso fechava o teclado a cada letra): só os cartões mudam.
         lista_na_tela = t.corpo.content.content
@@ -137,7 +137,7 @@ class FumacaFletRealTests(unittest.TestCase):
         for antes, depois in zip(filtros, lista_na_tela.controls[:3]):
             self.assertIs(antes, depois)  # os filtros (e o campo dentro deles) são os mesmos controles
         self.assertEqual(len(t._lista_tarefas_viva["linhas"]), 1)
-        self.assertIs(t._busca_viva[0], campo)
+        self.assertIs(t._campo_busca, campo)
         lista = t.v_tarefas(reutilizar=False)
         self.assertEqual(len(t._linhas_novas), 1)
         self.assertGreaterEqual(len(t.tempos_de_tela), 2)
@@ -147,9 +147,9 @@ class FumacaFletRealTests(unittest.TestCase):
         t.limpar_busca()
         self.assertEqual((t.busca_tarefas, campo.value), ("", ""))
         t.prefs["busca_ao_digitar"] = False
-        t._busca_viva = None
+        t._campo_busca = None
         t.render()
-        self.assertIsNone(t._busca_viva[0].on_change)
+        self.assertIsNone(t._campo_busca.on_change)
         t.escolher_ordem("pontos")
         t.render()
         self.assertEqual(t.dados.d["config"]["ordenacao_tarefas"], "pontos")
