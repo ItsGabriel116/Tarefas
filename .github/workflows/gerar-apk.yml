@@ -23,6 +23,16 @@ on:
       - "PC/pontos/sync_incremental.py"
       - "PC/pontos/sync_assinatura.py"
       - "PC/pontos/pacote.py"
+      - "PC/pontos/testes/test_assinatura.py"
+      - "PC/pontos/testes/test_backup.py"
+      - "PC/pontos/testes/test_dados.py"
+      - "PC/pontos/testes/test_nucleo.py"
+      - "PC/pontos/testes/test_pendencia.py"
+      - "PC/pontos/testes/test_regras_tarefas.py"
+      - "PC/pontos/testes/test_resgatar_todas.py"
+      - "PC/pontos/testes/test_resgate.py"
+      - "PC/pontos/testes/test_tempo.py"
+      - "PC/pontos/atualizar_nucleo.py"
     # tags: o filtro de pastas não vale para tags, então criar uma tag vX.Y.Z continua funcionando como antes
     tags: ["v*"]
   # Pedido de mudança (pull request): roda só os testes e a fumaça, para o erro aparecer ANTES de aceitar.
@@ -46,6 +56,16 @@ on:
       - "PC/pontos/sync_incremental.py"
       - "PC/pontos/sync_assinatura.py"
       - "PC/pontos/pacote.py"
+      - "PC/pontos/testes/test_assinatura.py"
+      - "PC/pontos/testes/test_backup.py"
+      - "PC/pontos/testes/test_dados.py"
+      - "PC/pontos/testes/test_nucleo.py"
+      - "PC/pontos/testes/test_pendencia.py"
+      - "PC/pontos/testes/test_regras_tarefas.py"
+      - "PC/pontos/testes/test_resgatar_todas.py"
+      - "PC/pontos/testes/test_resgate.py"
+      - "PC/pontos/testes/test_tempo.py"
+      - "PC/pontos/atualizar_nucleo.py"
   # Execução manual (aba Actions > Compilar Android > Run workflow). Serve também para TESTAR outra versão do Flet
   # sem publicar nada: escolha a versão, rode numa branch de teste ou ponha "publicar = nao".
   workflow_dispatch:
@@ -82,7 +102,7 @@ permissions:
 # flet_versao acima e o "flet==" do Celular/pyproject.toml). CACHE_V: suba para forçar um cache novo do Flutter/Gradle.
 env:
   FLET_RELEASE: "1.0.4"
-  CACHE_V: "1"
+  CACHE_V: "2"
 
 jobs:
   # 1) Testes: falham em ~30 s, sem subir Java nem restaurar cache de 1 GB.
@@ -159,7 +179,8 @@ jobs:
       - name: Trazer o núcleo compartilhado
         run: |
           set -euo pipefail
-          cd Celular && python atualizar_nucleo.py --copiar && python atualizar_nucleo.py --conferir
+          python PC/pontos/atualizar_nucleo.py --levar Celular
+          cd Celular && python atualizar_nucleo.py --conferir
 
       # Inclui o teste de higiene (test_higiene.py), que reprova imports sem uso.
       - name: Conferir sintaxe e rodar os testes do núcleo
@@ -195,7 +216,7 @@ jobs:
           cache-dependency-path: .github/workflows/gerar-apk.yml
 
       - name: Trazer o núcleo compartilhado
-        run: cd Celular && python atualizar_nucleo.py --copiar
+        run: python PC/pontos/atualizar_nucleo.py --levar Celular
 
       - name: Instalar Flet e Pillow
         run: pip install "flet==${FLET_VERSAO}" "Pillow>=10.0"
@@ -231,7 +252,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Trazer o núcleo compartilhado
-        run: cd Celular && python3 atualizar_nucleo.py --copiar
+        run: python3 PC/pontos/atualizar_nucleo.py --levar Celular
 
       - name: Aplicar a versão
         run: sed -i -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" Celular/pyproject.toml
@@ -263,8 +284,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # O que mais demora é baixar o Flutter (~1 GB), o Dart/pub e o Gradle. Tudo isso fica em cache entre os builds
-      # (o Gradle fica aqui e não no setup-java: o projeto Android só existe depois do 'flet build').
+      # Ficam em cache entre os builds as dependências do Dart/pub e do Gradle (o Gradle fica aqui e não no setup-java:
+      # o projeto Android só existe depois do 'flet build'). A pasta do Flutter (2,3 GB) NÃO entra: baixá-la de novo é
+      # mais rápido do que restaurá-la do cache. Medido em 15/11/2026: com tudo no cache o job levou 502 s (131 s só
+      # para restaurar); sem a pasta do Flutter, 416 s (66 s para restaurar); sem cache nenhum, de 533 a 752 s.
       # A chave só muda quando mudam as dependências, as configurações do Flet (a linha "version" fica de fora) ou a
       # versão do Flet; acerto exato = nada é regravado. Para forçar um cache novo, suba o CACHE_V.
       - name: Calcular a chave do cache
@@ -274,14 +297,13 @@ jobs:
           HASH="$(grep -v '^version = ' Celular/pyproject.toml | sha256sum | cut -c1-16)"
           echo "valor=flet-${RUNNER_OS}-${FLET_VERSAO}-v${CACHE_V}-${HASH}" >> "$GITHUB_OUTPUT"
 
-      - name: Restaurar cache do Flet, Flutter e Dart
+      - name: Restaurar cache do Flet, Dart e Gradle
         if: inputs.cache != 'nao'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/flet
             ~/.flet
-            ~/flutter
             ~/.pub-cache
             ~/.gradle/caches
             ~/.gradle/wrapper

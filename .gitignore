@@ -2,7 +2,8 @@ __pycache__/
 *.pyc
 
 # Núcleo compartilhado: no repositório ele existe só em PC/pontos. Aqui é uma cópia feita por
-# 'python atualizar_nucleo.py --copiar' (dentro de Celular) antes de testar ou de gerar o APK.
+# 'python PC/pontos/atualizar_nucleo.py --levar Celular' antes de testar ou de gerar o APK. Vão junto os testes
+# compartilhados e o próprio script.
 Celular/src/regras.py
 Celular/src/dados.py
 Celular/src/dados_migracao.py
@@ -19,3 +20,13 @@ Celular/src/sync_incremental.py
 Celular/src/sync_assinatura.py
 Celular/src/pacote.py
 Celular/src/NUCLEO.sha256
+Celular/atualizar_nucleo.py
+Celular/testes/test_assinatura.py
+Celular/testes/test_backup.py
+Celular/testes/test_dados.py
+Celular/testes/test_nucleo.py
+Celular/testes/test_pendencia.py
+Celular/testes/test_regras_tarefas.py
+Celular/testes/test_resgatar_todas.py
+Celular/testes/test_resgate.py
+Celular/testes/test_tempo.py

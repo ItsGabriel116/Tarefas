@@ -1,17 +1,17 @@
 """Sobe a versão do app do celular em todos os lugares de uma vez (version do pyproject.toml, VERSAO_APP do
-tela_base.py e o começo do LEIA-ME.md). Antes, esquecer um deles fazia o app dizer que estava numa versão antiga.
+tela_base.py e a seção nova do HISTORICO.md). Antes, esquecer um deles fazia o app dizer que estava numa versão antiga.
 
   python subir_versao.py          -> mostra a versão atual e se os arquivos concordam
   python subir_versao.py 1.0.2    -> sobe para 1.0.2 (recusa versão igual ou menor, a não ser com --forcar)
 
-Rode dentro da pasta "Celular". Depois, troque o "(descreva...)" da seção nova do LEIA-ME.md pelas novidades."""
+Rode dentro da pasta "Celular". Depois, troque o "(descreva...)" da seção nova do HISTORICO.md pelas novidades."""
 import os
 import re
 import sys
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 FORMATO = re.compile(r"^\d+\.\d+\.\d+$")
-ARQUIVOS = {"pyproject": ("pyproject.toml",), "tela_base": ("src", "tela_base.py"), "leia_me": ("..", "LEIA-ME.md")}
+ARQUIVOS = {"pyproject": ("pyproject.toml",), "tela_base": ("src", "tela_base.py"), "leia_me": ("HISTORICO.md",)}
 
 
 def _caminho(raiz, chave):
@@ -37,7 +37,7 @@ def situacao(raiz=RAIZ):
     achou = lambda padrao, chave: (lambda m: m and m.group(1))(re.search(padrao, _ler(raiz, chave), re.M))
     return {"pyproject.toml": achou(r'^version = "([^"]+)"', "pyproject"),
             "tela_base.py (VERSAO_APP)": achou(r'^VERSAO_APP = "([^"]+)"', "tela_base"),
-            "primeira seção do LEIA-ME.md": achou(r"^## (\d+\.\d+\.\d+)", "leia_me")}
+            "primeira seção do HISTORICO.md": achou(r"^## (\d+\.\d+\.\d+)", "leia_me")}
 
 
 def proxima(versao):
@@ -79,8 +79,8 @@ def main(argv):
     except ValueError as erro:
         print(erro)
         return 2
-    print(f"Versão {antes} -> {args[0]} (pyproject.toml, VERSAO_APP e LEIA-ME.md).")
-    print('Falta trocar o "(descreva...)" da seção nova do LEIA-ME.md e rodar os testes.')
+    print(f"Versão {antes} -> {args[0]} (pyproject.toml, VERSAO_APP e HISTORICO.md).")
+    print('Falta trocar o "(descreva...)" da seção nova do HISTORICO.md e rodar os testes.')
     return 0
 
 

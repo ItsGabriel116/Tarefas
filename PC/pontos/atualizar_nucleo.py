@@ -1,7 +1,10 @@
 """O núcleo (regras, dados, sincronização) é o mesmo no programa do PC e no app do celular. No repositório ele
-existe UMA vez só, em PC/pontos; a pasta Celular/src recebe uma cópia na hora de testar ou de gerar o APK:
+existe UMA vez só, em PC/pontos; a pasta Celular recebe uma cópia na hora de testar ou de gerar o APK:
 
-  python atualizar_nucleo.py --copiar [PASTA]  -> (rodando em "Celular") traz o núcleo de PASTA (padrão: ../PC/pontos)
+  python PC/pontos/atualizar_nucleo.py --levar Celular   (na raiz do repositório)
+
+Junto com o núcleo vão os testes que valem para os dois projetos (TESTES_COMPARTILHADOS) e este próprio script.
+Depois da primeira vez, dentro de "Celular" também funciona: python atualizar_nucleo.py --copiar
 
 O NUCLEO.sha256 lista esses arquivos e serve para conferir uma cópia que saiu do repositório (o zip do PC):
 
@@ -22,6 +25,12 @@ NUCLEO = (
     "sync.py", "sync_incremental.py", "sync_assinatura.py", "pacote.py",
 )
 ARQUIVO_HASH = "NUCLEO.sha256"
+
+# Testes iguais nos dois projetos (testam o núcleo): também existem só em PC/pontos/testes.
+TESTES_COMPARTILHADOS = (
+    "test_assinatura.py", "test_backup.py", "test_dados.py", "test_nucleo.py", "test_pendencia.py",
+    "test_regras_tarefas.py", "test_resgatar_todas.py", "test_resgate.py", "test_tempo.py",
+)
 
 
 def pasta_do_nucleo(base=None):
@@ -58,6 +67,29 @@ def ler(pasta):
     return saida
 
 
+def levar(origem, destino):
+    """Copia de `origem` (PC/pontos) para `destino` (Celular): o núcleo e o NUCLEO.sha256 para destino/src, os testes
+    compartilhados para destino/testes e este script para destino. Retorna 0 se deu certo."""
+    import shutil
+    pasta_origem, pasta_destino = pasta_do_nucleo(origem), os.path.join(destino, "src")
+    if os.path.abspath(origem) == os.path.abspath(destino) or not os.path.isdir(pasta_destino):
+        print(f"Destino inválido: {destino} (esperava a pasta Celular, com a subpasta src).")
+        return 2
+    copias = [(os.path.join(pasta_origem, n), os.path.join(pasta_destino, n)) for n in NUCLEO + (ARQUIVO_HASH,)]
+    copias += [(os.path.join(origem, "testes", n), os.path.join(destino, "testes", n)) for n in TESTES_COMPARTILHADOS]
+    copias.append((os.path.join(origem, "atualizar_nucleo.py"), os.path.join(destino, "atualizar_nucleo.py")))
+    faltando = [a for a, _ in copias if not os.path.exists(a)]
+    if faltando:
+        print("Não encontrei em " + origem + ": " + ", ".join(os.path.basename(a) for a in faltando))
+        return 1
+    for de, para in copias:
+        if os.path.abspath(de) != os.path.abspath(para):
+            shutil.copyfile(de, para)
+    print(f"Levado de {origem} para {destino}: {len(NUCLEO)} arquivos do núcleo e "
+          f"{len(TESTES_COMPARTILHADOS)} testes compartilhados.")
+    return 0
+
+
 def main(argv):
     pasta = pasta_do_nucleo()
     atuais = calcular(pasta)
@@ -73,23 +105,20 @@ def main(argv):
         if not diferentes:
             print("Núcleo idêntico nos dois projetos.")
         return 1 if diferentes else 0
-    if "--copiar" in argv:
-        i = argv.index("--copiar")
+    if "--levar" in argv or "--copiar" in argv:
+        # --levar DESTINO (a partir de PC/pontos) ou --copiar [ORIGEM] (a partir da cópia que fica em Celular)
         base = os.path.dirname(os.path.abspath(__file__))
-        origem = pasta_do_nucleo(os.path.abspath(argv[i + 1] if i + 1 < len(argv)
-                                                 else os.path.join(base, "..", "PC", "pontos")))
-        if os.path.abspath(origem) == os.path.abspath(pasta):
-            print("Esta pasta já é a do núcleo (rode --copiar dentro de Celular).")
-            return 2
-        faltando = [n for n in NUCLEO if not os.path.exists(os.path.join(origem, n))]
-        if faltando:
-            print(f"Núcleo não encontrado em {origem}: faltam {', '.join(faltando)}")
-            return 1
-        import shutil
-        for nome in NUCLEO + (ARQUIVO_HASH,):
-            shutil.copyfile(os.path.join(origem, nome), os.path.join(pasta, nome))
-        print(f"Núcleo copiado de {origem}: {len(NUCLEO)} arquivos.")
-        return 0
+        if "--levar" in argv:
+            i = argv.index("--levar")
+            if i + 1 >= len(argv):
+                print("Use: python PC/pontos/atualizar_nucleo.py --levar Celular")
+                return 2
+            origem, destino = base, os.path.abspath(argv[i + 1])
+        else:
+            i = argv.index("--copiar")
+            origem = os.path.abspath(argv[i + 1] if i + 1 < len(argv) else os.path.join(base, "..", "PC", "pontos"))
+            destino = base
+        return levar(origem, destino)
     if "--conferir" in argv:
         esperados = ler(pasta)
         if atuais != esperados:

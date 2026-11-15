@@ -123,10 +123,21 @@ class FumacaFletRealTests(unittest.TestCase):
         t.render()
         campo = t._busca_viva[0]  # o campo de busca fica sempre à mostra, na linha da ordem
         self.assertIsNotNone(campo.on_change)  # filtra enquanto digita
+        # Digitar não pode redesenhar a tela (no aparelho isso fechava o teclado a cada letra): só os cartões mudam.
+        lista_na_tela = t.corpo.content.content
+        cabecalho, botao, filtros = t.cabecalho_box.content, t.page.floating_action_button, list(lista_na_tela.controls[:3])
+        telas_antes = len(t.tempos_de_tela)
         campo.value = "LOUCA"
         campo.on_change(mock.MagicMock(control=campo))
         self.assertEqual(t.busca_tarefas, "LOUCA")
-        self.assertIs(t._busca_viva[0], campo)  # o mesmo campo depois do redesenho: o teclado não fecha
+        self.assertIs(t.corpo.content.content, lista_na_tela)
+        self.assertIs(t.cabecalho_box.content, cabecalho)
+        self.assertIs(t.page.floating_action_button, botao)
+        self.assertEqual(len(t.tempos_de_tela), telas_antes)  # render() não foi chamado
+        for antes, depois in zip(filtros, lista_na_tela.controls[:3]):
+            self.assertIs(antes, depois)  # os filtros (e o campo dentro deles) são os mesmos controles
+        self.assertEqual(len(t._lista_tarefas_viva["linhas"]), 1)
+        self.assertIs(t._busca_viva[0], campo)
         lista = t.v_tarefas(reutilizar=False)
         self.assertEqual(len(t._linhas_novas), 1)
         self.assertGreaterEqual(len(t.tempos_de_tela), 2)

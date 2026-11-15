@@ -162,6 +162,6 @@ jobs:
             # --latest=false: o Release "mais recente" continua sendo o do APK (é nele que o celular procura).
             gh release create "$TAG" release/*.zip --target "$GITHUB_SHA" --latest=false \
               --title "Lista de Tarefas para PC v$VERSAO" \
-              --notes "Programa do PC (Windows). Extraia o zip por cima da pasta onde está o \"Lista de tarefas.exe\": seus dados (dados.json, imagens) não estão no zip e não são alterados. As novidades estão em PC/pontos/LEIA-ME.md."
+              --notes "Programa do PC (Windows). Extraia o zip por cima da pasta onde está o \"Lista de tarefas.exe\": seus dados (dados.json, imagens) não estão no zip e não são alterados. As novidades estão em PC/pontos/HISTORICO.md."
             echo "Release publicado: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
           fi

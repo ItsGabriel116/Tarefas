@@ -65,6 +65,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self._largura_gesto = 1.0
         self.tipo = "diaria"  # filtro principal: Recorrentes / Semanais / Outras
         self.tempos_de_tela = deque(maxlen=60)  # (tela, ms para montar, ms para enviar) das últimas telas
+        self._filtros_vivos = None  # os controles dos filtros que estão na tela (reusados ao filtrar pela busca)
         self._busca_viva = None  # (campo, caixa) da busca aberta: os mesmos controles enquanto se digita
         self.busca_tarefas = ""  # filtro por nome da aba Tarefas (vazio = todas)
         self.estado_tarefas = "abertas"  # filtro secundário: Em aberto / Concluídas / Futuras
