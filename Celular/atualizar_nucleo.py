@@ -1,5 +1,9 @@
-"""Conferência e atualização do NUCLEO.sha256: a lista dos arquivos que são IDÊNTICOS no programa do PC e no app do
-celular (regras, dados, sincronização). Quem muda um deles precisa levar a mesma cópia para o outro projeto.
+"""O núcleo (regras, dados, sincronização) é o mesmo no programa do PC e no app do celular. No repositório ele
+existe UMA vez só, em PC/pontos; a pasta Celular/src recebe uma cópia na hora de testar ou de gerar o APK:
+
+  python atualizar_nucleo.py --copiar [PASTA]  -> (rodando em "Celular") traz o núcleo de PASTA (padrão: ../PC/pontos)
+
+O NUCLEO.sha256 lista esses arquivos e serve para conferir uma cópia que saiu do repositório (o zip do PC):
 
   python atualizar_nucleo.py          -> recalcula o NUCLEO.sha256 desta pasta (depois de mudar um arquivo do núcleo)
   python atualizar_nucleo.py --conferir  -> só confere (sai com erro se algum arquivo mudou)
@@ -69,6 +73,23 @@ def main(argv):
         if not diferentes:
             print("Núcleo idêntico nos dois projetos.")
         return 1 if diferentes else 0
+    if "--copiar" in argv:
+        i = argv.index("--copiar")
+        base = os.path.dirname(os.path.abspath(__file__))
+        origem = pasta_do_nucleo(os.path.abspath(argv[i + 1] if i + 1 < len(argv)
+                                                 else os.path.join(base, "..", "PC", "pontos")))
+        if os.path.abspath(origem) == os.path.abspath(pasta):
+            print("Esta pasta já é a do núcleo (rode --copiar dentro de Celular).")
+            return 2
+        faltando = [n for n in NUCLEO if not os.path.exists(os.path.join(origem, n))]
+        if faltando:
+            print(f"Núcleo não encontrado em {origem}: faltam {', '.join(faltando)}")
+            return 1
+        import shutil
+        for nome in NUCLEO + (ARQUIVO_HASH,):
+            shutil.copyfile(os.path.join(origem, nome), os.path.join(pasta, nome))
+        print(f"Núcleo copiado de {origem}: {len(NUCLEO)} arquivos.")
+        return 0
     if "--conferir" in argv:
         esperados = ler(pasta)
         if atuais != esperados:
