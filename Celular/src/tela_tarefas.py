@@ -12,7 +12,7 @@ from dados import (
 from tela_base import halloween_ativo, moeda, txt
 
 
-LARGURA_SELO = 82  # selo de pontos dos cartões de tarefa
+LARGURA_SELO = 66  # selo de pontos dos cartões de tarefa: cabe "+100" sem sobrar espaço com "+5"
 
 
 class TarefasTela:
@@ -129,16 +129,10 @@ class TarefasTela:
         if vivo and self._lista_na_tela(vivo["lista"]):
             lista, self._linhas_antigas = vivo["lista"], vivo["linhas"]
         todas = self.dados.d["tarefas"]
-        filtradas = self.dados.tarefas_em_ordem(
-            t for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, self.estado_tarefas)
-            and nome_contem(t["nome"], self.busca_tarefas))
-        itens = self._filtros_tarefas(todas)
-        faixa = self._faixa_resgate(todas)
-        if faixa:
-            itens.append(faixa)
-        itens.extend(self._blocos_tarefas(filtradas))
-        itens.extend(self._rodape_tarefas(todas))
-        itens.append(ft.Container(height=88))  # folga para o botão "+" não cobrir a última linha
+        filtros = self._filtros_tarefas(todas)
+        itens = self._itens_da_lista(todas, filtros)
+        if reutilizar:
+            self._filtros_vivos = filtros
         if lista is None:
             lista = ft.ListView(controls=itens, expand=True, spacing=0)
         else:
@@ -146,6 +140,39 @@ class TarefasTela:
         if reutilizar:
             self._lista_tarefas_viva = {"lista": lista, "linhas": self._linhas_novas}
         return lista
+
+    def _itens_da_lista(self, todas, filtros):
+        """Os controles da lista, de cima para baixo: os filtros, a faixa de resgate, os cartões e o rodapé."""
+        filtradas = self.dados.tarefas_em_ordem(
+            t for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, self.estado_tarefas)
+            and nome_contem(t["nome"], self.busca_tarefas))
+        itens = list(filtros)
+        faixa = self._faixa_resgate(todas)
+        if faixa:
+            itens.append(faixa)
+        itens.extend(self._blocos_tarefas(filtradas))
+        itens.extend(self._rodape_tarefas(todas))
+        itens.append(ft.Container(height=88))  # folga para o botão "+" não cobrir a última linha
+        return itens
+
+    def _filtrar_sem_redesenhar_a_tela(self):
+        """Busca enquanto se digita: troca só os cartões da lista e manda só a lista ao aparelho. O cabeçalho, o
+        botão "+" e os próprios filtros (o campo de busca entre eles) não são tocados. O redesenho completo
+        (render) recriava o que está em volta da lista e, com isso, o Android fechava o teclado a cada letra.
+        Retorna False se não der (a lista da tela não é a guardada): quem chama faz o redesenho completo."""
+        vivo = self._lista_tarefas_viva
+        filtros = getattr(self, "_filtros_vivos", None)
+        if not (vivo and filtros and self._lista_na_tela(vivo["lista"])):
+            return False
+        lista = vivo["lista"]
+        self._linhas_antigas, self._linhas_novas = vivo["linhas"], {}
+        lista.controls = self._itens_da_lista(self.dados.d["tarefas"], filtros)
+        vivo["linhas"] = self._linhas_novas
+        try:
+            lista.update()
+        except Exception:  # lista ainda fora da página (não acontece no aparelho): manda a página inteira
+            self.page.update()
+        return True
 
     def _filtros_tarefas(self, todas):
         """Os dois filtros do topo, como no PC: a categoria (principal) e o estado (fichas pequenas)."""
@@ -300,7 +327,8 @@ class TarefasTela:
         if nova == self.busca_tarefas:
             return  # nada mudou (ex.: só espaços a mais): não redesenha
         self.busca_tarefas = nova
-        self.render()
+        if not self._filtrar_sem_redesenhar_a_tela():
+            self.render()
 
     def escolher_ordem(self, chave):
         self.dados.definir_ordenacao_tarefas(chave)
