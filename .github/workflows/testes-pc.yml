@@ -95,23 +95,25 @@ jobs:
             --collect-all customtkinter --hidden-import pystray._win32 --add-data "fontes;fontes" \
             --distpath saida main.py
 
-      # Abre o programa gerado numa pasta de dados vazia e confere que ele montou a janela (e não fechou com erro).
+      # Abre uma CÓPIA do programa gerado (o .exe guarda os dados ao lado dele: a cópia evita que dados de teste
+      # entrem no zip) e confere que ele montou a janela e não fechou com erro.
       - name: Conferir que o executável abre
         env:
-          LISTA_TAREFAS_DATA_DIR: ${{ runner.temp }}\dados-teste
           LISTA_TAREFAS_SEM_REDE: "1"
         run: |
-          mkdir -p "$LISTA_TAREFAS_DATA_DIR"
-          "saida/Lista de tarefas/Lista de tarefas.exe" &
+          PROVA="$RUNNER_TEMP/prova"
+          cp -r "saida/Lista de tarefas" "$PROVA"
+          "$PROVA/Lista de tarefas.exe" &
           sleep 15
-          cat "$LISTA_TAREFAS_DATA_DIR/log.txt" 2>/dev/null | tail -n 15 || true
+          tail -n 15 "$PROVA/log.txt" 2>/dev/null || true
           if ! tasklist | grep -qi "Lista de tarefas.exe"; then
             echo "::error::O executável fechou sozinho logo depois de abrir."; exit 1
           fi
           taskkill //F //IM "Lista de tarefas.exe" > /dev/null
-          if ! grep -q "Interface montada" "$LISTA_TAREFAS_DATA_DIR/log.txt"; then
+          if ! grep -q "Interface montada" "$PROVA/log.txt"; then
             echo "::error::O executável abriu, mas não registrou a montagem da interface."; exit 1
           fi
+          ls "saida/Lista de tarefas"
 
       - name: Empacotar
         env:
