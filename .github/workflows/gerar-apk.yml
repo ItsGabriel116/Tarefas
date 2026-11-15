@@ -284,8 +284,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # O que mais demora é baixar o Flutter (~1 GB), o Dart/pub e o Gradle. Tudo isso fica em cache entre os builds
-      # (o Gradle fica aqui e não no setup-java: o projeto Android só existe depois do 'flet build').
+      # Ficam em cache entre os builds as dependências do Dart/pub e do Gradle (o Gradle fica aqui e não no setup-java:
+      # o projeto Android só existe depois do 'flet build'). A pasta do Flutter (2,3 GB) NÃO entra: baixá-la de novo é
+      # mais rápido do que restaurá-la do cache. Medido em 15/11/2026: com tudo no cache o job levou 502 s (131 s só
+      # para restaurar); sem a pasta do Flutter, 416 s (66 s para restaurar); sem cache nenhum, de 533 a 752 s.
       # A chave só muda quando mudam as dependências, as configurações do Flet (a linha "version" fica de fora) ou a
       # versão do Flet; acerto exato = nada é regravado. Para forçar um cache novo, suba o CACHE_V.
       - name: Calcular a chave do cache
@@ -295,7 +297,7 @@ jobs:
           HASH="$(grep -v '^version = ' Celular/pyproject.toml | sha256sum | cut -c1-16)"
           echo "valor=flet-${RUNNER_OS}-${FLET_VERSAO}-v${CACHE_V}-${HASH}" >> "$GITHUB_OUTPUT"
 
-      - name: Restaurar cache do Flet, Flutter e Dart
+      - name: Restaurar cache do Flet, Dart e Gradle
         if: inputs.cache != 'nao'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
