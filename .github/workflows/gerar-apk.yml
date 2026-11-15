@@ -82,7 +82,7 @@ permissions:
 # flet_versao acima e o "flet==" do Celular/pyproject.toml). CACHE_V: suba para forçar um cache novo do Flutter/Gradle.
 env:
   FLET_RELEASE: "1.0.4"
-  CACHE_V: "1"
+  CACHE_V: "2"
 
 jobs:
   # 1) Testes: falham em ~30 s, sem subir Java nem restaurar cache de 1 GB.
@@ -281,7 +281,6 @@ jobs:
           path: |
             ~/.cache/flet
             ~/.flet
-            ~/flutter
             ~/.pub-cache
             ~/.gradle/caches
             ~/.gradle/wrapper
