@@ -1,13 +1,15 @@
 name: Testes do PC
 
-# O programa do PC (PC/pontos) roda os testes no Windows a cada envio que mexe nele ou no núcleo compartilhado, e em
-# todo pedido de mudança (pull request). Não gera nem publica nada.
+# O programa do PC (PC/pontos) roda os testes no Windows a cada envio que mexe nele e em todo pedido de mudança
+# (pull request). Na main, depois dos testes, gera o executável (.exe) e o publica num Release "pc-vX.Y.Z" quando a
+# versão do PC (PC/pontos/versao.py) ainda não tem um. Esse Release NÃO vira o "mais recente" do repositório: o app
+# do celular procura o APK no Release mais recente.
 on:
   push:
     branches: [main]
     paths:
       - "PC/**"
-      - "Celular/src/**"
+      - "Celular/src/wifi_cliente.py"  # o teste de sincronização usa o cliente do celular de verdade
       - ".github/workflows/testes-pc.yml"
   pull_request:
   workflow_dispatch:
@@ -46,10 +48,120 @@ jobs:
           grep -v -i '^pyinstaller' requirements.txt > "$RUNNER_TEMP/req.txt"
           pip install -r "$RUNNER_TEMP/req.txt" pyflakes
 
-      - name: Conferir o núcleo compartilhado (igual ao do celular)
-        run: |
-          python atualizar_nucleo.py --conferir
-          python atualizar_nucleo.py --comparar ../../Celular
+      - name: Conferir o núcleo compartilhado
+        run: python atualizar_nucleo.py --conferir
 
       - name: Rodar os testes
         run: python -m unittest discover -s testes -v
+
+  # Executável do Windows, igual ao que o atualizacao.bat gera no PC. Só na main (ou em execução manual).
+  exe:
+    needs: testes-pc
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: PC/pontos
+    env:
+      PYTHONUTF8: "1"
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configurar Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: PC/pontos/requirements.txt
+
+      - name: Ler a versão do PC
+        id: versao
+        run: |
+          VERSAO="$(python -c "import versao; print(versao.VERSAO_PC)")"
+          if [[ ! "$VERSAO" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Versão inválida: $VERSAO"; exit 1; fi
+          echo "versao=$VERSAO" >> "$GITHUB_OUTPUT"
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Gerar o executável
+        run: |
+          python -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico \
+            --collect-all customtkinter --hidden-import pystray._win32 --add-data "fontes;fontes" \
+            --distpath saida main.py
+
+      # Abre uma CÓPIA do programa gerado (o .exe guarda os dados ao lado dele: a cópia evita que dados de teste
+      # entrem no zip) e confere que ele montou a janela e não fechou com erro.
+      - name: Conferir que o executável abre
+        env:
+          LISTA_TAREFAS_SEM_REDE: "1"
+        run: |
+          PROVA="$RUNNER_TEMP/prova"
+          cp -r "saida/Lista de tarefas" "$PROVA"
+          "$PROVA/Lista de tarefas.exe" &
+          sleep 15
+          tail -n 15 "$PROVA/log.txt" 2>/dev/null || true
+          if ! tasklist | grep -qi "Lista de tarefas.exe"; then
+            echo "::error::O executável fechou sozinho logo depois de abrir."; exit 1
+          fi
+          taskkill //F //IM "Lista de tarefas.exe" > /dev/null
+          if ! grep -q "Interface montada" "$PROVA/log.txt"; then
+            echo "::error::O executável abriu, mas não registrou a montagem da interface."; exit 1
+          fi
+          ls "saida/Lista de tarefas"
+
+      - name: Empacotar
+        env:
+          VERSAO: ${{ steps.versao.outputs.versao }}
+        run: |
+          cd "saida/Lista de tarefas"
+          7z a -tzip "../../lista-de-tarefas-pc-v$VERSAO-windows.zip" . > /dev/null
+          cd ../..
+          ls -lh lista-de-tarefas-pc-v*.zip
+          echo "Executável do PC v$VERSAO: $(du -h lista-de-tarefas-pc-v$VERSAO-windows.zip | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar o executável como artefato
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lista-de-tarefas-pc-v${{ steps.versao.outputs.versao }}-windows
+          path: PC/pontos/lista-de-tarefas-pc-v*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  # Único job com permissão de escrita. Publica o executável quando a versão do PC ainda não tem Release.
+  publicar-pc:
+    needs: exe
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSAO: ${{ needs.exe.outputs.versao }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Baixar o executável gerado
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: lista-de-tarefas-pc-v${{ needs.exe.outputs.versao }}-windows
+          path: release
+
+      - name: Publicar o Release do PC quando a versão for nova
+        run: |
+          set -euo pipefail
+          TAG="pc-v$VERSAO"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "O Release $TAG já existe; nada a publicar (o executável ficou como artefato)." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            # --latest=false: o Release "mais recente" continua sendo o do APK (é nele que o celular procura).
+            gh release create "$TAG" release/*.zip --target "$GITHUB_SHA" --latest=false \
+              --title "Lista de Tarefas para PC v$VERSAO" \
+              --notes "Programa do PC (Windows). Extraia o zip por cima da pasta onde está o \"Lista de tarefas.exe\": seus dados (dados.json, imagens) não estão no zip e não são alterados. As novidades estão em PC/pontos/LEIA-ME.md."
+            echo "Release publicado: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

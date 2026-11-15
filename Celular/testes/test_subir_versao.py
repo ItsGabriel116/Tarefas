@@ -37,6 +37,18 @@ class SubirVersaoTests(unittest.TestCase):
             subir_versao.subir("1.2", self.raiz)
         subir_versao.subir(atual, self.raiz, forcar=True)  # de propósito: aceita
 
+    def test_regra_de_numeracao_depois_do_9_sobe_o_numero_anterior(self):
+        self.assertEqual(subir_versao.proxima("1.3.8"), "1.3.9")
+        self.assertEqual(subir_versao.proxima("1.3.9"), "1.4.0")
+        self.assertEqual(subir_versao.proxima("1.9.9"), "2.0.0")
+        atual = subir_versao.situacao(self.raiz)["pyproject.toml"]
+        a, b, _ = atual.split(".")
+        for forcar in (False, True):  # x.y.10 é recusado mesmo com --forcar, e a mensagem diz qual é a certa
+            with self.assertRaises(ValueError) as erro:
+                subir_versao.subir(f"{a}.{b}.10", self.raiz, forcar=forcar)
+            self.assertIn(subir_versao.proxima(atual), str(erro.exception))
+        self.assertEqual(subir_versao.situacao(self.raiz)["pyproject.toml"], atual)
+
     def test_os_arquivos_reais_concordam(self):
         self.assertEqual(len(set(subir_versao.situacao().values())), 1)
 

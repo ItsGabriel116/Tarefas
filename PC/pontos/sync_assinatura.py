@@ -9,9 +9,14 @@ Antes, o código de 6 dígitos ia em texto puro em cada pedido: quem escutasse a
   * PEDIDOS: cada pedido leva um HMAC-SHA256 (chave, momento, caminho, corpo). O PC só aceita momentos crescentes
     de cada aparelho (um pedido copiado da rede não vale de novo) e assina a resposta, que o celular confere.
 
-Limites (só com a biblioteca padrão, sem TLS): os dados continuam legíveis para quem escuta a rede (não há
-criptografia do conteúdo), e alguém que consiga se pôr ENTRE os dois aparelhos durante o pareamento ainda pode
-tentar descobrir o código. Protege contra quem só escuta e contra pedidos forjados ou repetidos."""
+  * CONTEÚDO CIFRADO: o corpo de cada pedido e de cada resposta vai embaralhado com um fluxo de bytes derivado da
+    chave (SHAKE-256, da biblioteca padrão) e de um número aleatório novo a cada mensagem; a assinatura cobre o
+    texto já cifrado. Quem escuta a rede não lê mais as tarefas nem os pontos.
+
+Limites (só com a biblioteca padrão, sem TLS): é uma montagem própria com peças padrão (Diffie-Hellman, HMAC,
+SHAKE), não um protocolo auditado como o TLS; e alguém que consiga se pôr ENTRE os dois aparelhos durante o
+pareamento ainda pode tentar descobrir o código. Protege contra quem escuta e contra pedidos forjados ou
+repetidos. Quem escuta ainda vê que houve sincronização, quando e o tamanho aproximado."""
 import hashlib
 import hmac
 import secrets
@@ -61,6 +66,34 @@ def assinar(chave, momento, caminho, corpo):
     """Assinatura de um pedido (ou de uma resposta: use caminho "resposta:/sync"). `corpo` são os bytes enviados."""
     resumo = hashlib.sha256(corpo or b"").hexdigest()
     return _hmac(chave, f"{momento}|{caminho}|{resumo}".encode("utf-8"))
+
+
+_TAM_SORTEIO = 16
+
+
+def _fluxo(chave, sentido, momento, caminho, sorteio, tamanho):
+    """Bytes pseudoaleatórios que só quem tem a chave consegue refazer; diferentes a cada mensagem (sorteio)."""
+    semente = b"lista-de-tarefas/cifra/1|" + bytes.fromhex(chave) + f"|{sentido}|{momento}|{caminho}|".encode("utf-8")
+    return hashlib.shake_256(semente + sorteio).digest(tamanho)
+
+
+def _misturar(a, b):
+    return (int.from_bytes(a, "big") ^ int.from_bytes(b, "big")).to_bytes(len(a), "big")
+
+
+def cifrar(chave, sentido, momento, caminho, corpo):
+    """Corpo cifrado: 16 bytes sorteados + o conteúdo embaralhado. `sentido` é "pedido" ou "resposta".
+    Assine o resultado (assinar): é a assinatura que garante que ninguém o alterou."""
+    sorteio = secrets.token_bytes(_TAM_SORTEIO)
+    return sorteio + _misturar(corpo, _fluxo(chave, sentido, momento, caminho, sorteio, len(corpo)))
+
+
+def decifrar(chave, sentido, momento, caminho, cifrado):
+    """O inverso de cifrar (confira a assinatura ANTES). ValueError se vier curto demais."""
+    if len(cifrado) < _TAM_SORTEIO:
+        raise ValueError("corpo cifrado inválido")
+    sorteio, resto = cifrado[:_TAM_SORTEIO], cifrado[_TAM_SORTEIO:]
+    return _misturar(resto, _fluxo(chave, sentido, momento, caminho, sorteio, len(resto)))
 
 
 def confere(esperada, recebida):

@@ -4,6 +4,14 @@ Numeração das versões: o último componente vai de 0 a 9 e, ao chegar em 9, v
 
 Testes do núcleo (sem Flet e sem rede): `cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v`. O workflow do GitHub os roda antes de compilar o APK.
 
+## 1.0.9 — sincronização cifrada, núcleo único, testes nos pull requests
+
+- **Conteúdo da sincronização cifrado.** Além de assinados, os pedidos e as respostas agora trafegam embaralhados com a chave do pareamento: quem escuta a rede não lê mais as tarefas nem os pontos (ainda dá para ver que houve sincronização e o tamanho aproximado). Liga sozinho quando os dois lados estão atualizados (PC 1.4.0 + celular 1.0.9), sem parear de novo; com um lado antigo segue como antes. É uma montagem própria com peças padrão (Diffie-Hellman, HMAC, SHAKE-256), só com a biblioteca do Python: não é um protocolo auditado como o TLS.
+- **O núcleo existe uma vez só no repositório**, em `PC/pontos`. A pasta `Celular/src` recebe uma cópia na hora de testar ou gerar o APK (`python atualizar_nucleo.py --copiar`, dentro de `Celular`); os workflows fazem isso sozinhos. Não há mais como as duas cópias ficarem diferentes.
+- **Testes do celular nos pedidos de mudança (pull requests).** Os testes e a fumaça com o Flet real rodam antes de aceitar; o APK continua sendo gerado só na `main`.
+- **Releases:** o do APK é sempre marcado como o mais recente (é nele que o app procura a atualização); os do programa do PC (`pc-vX.Y.Z`) ficam à parte.
+- **Para testar fora do GitHub:** rode `python atualizar_nucleo.py --copiar` dentro de `Celular` antes dos testes.
+
 ## 1.0.8 — medidas no aparelho, busca ao digitar, testes de build
 
 - **Medidas de desempenho no aparelho.** Em Mais → Dados e sincronização, no fim da tela, aparece quanto tempo as últimas telas levaram: para montar (Python) e para enviar ao aparelho (Flet). É o que faltava para saber onde o celular gasta tempo; a parte de montar, medida fora do aparelho, já era rápida (12 ms para 40 cartões).

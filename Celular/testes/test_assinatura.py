@@ -35,6 +35,23 @@ class AssinaturaTests(unittest.TestCase):
                       a.assinar(chave, 10, "/sync", b"{ }"), a.assinar("ef" * 32, 10, "/sync", b"{}")):
             self.assertNotEqual(base, outro)
 
+    def test_cifrar_e_decifrar(self):
+        chave = "ab" * 32
+        for texto in (b"", b"x", b'{"tarefas": ["Varrer quarto"]}' * 5000):
+            cifrado = a.cifrar(chave, "pedido", 10, "/sync", texto)
+            self.assertEqual(len(cifrado), len(texto) + 16)
+            self.assertEqual(a.decifrar(chave, "pedido", 10, "/sync", cifrado), texto)
+        texto = b'{"tarefas": ["Varrer quarto"]}'
+        c1, c2 = a.cifrar(chave, "pedido", 10, "/sync", texto), a.cifrar(chave, "pedido", 10, "/sync", texto)
+        self.assertNotEqual(c1, c2)  # sorteio novo a cada mensagem: a mesma mensagem nunca sai igual
+        self.assertNotIn(b"Varrer", c1)
+        # outra chave, outro sentido, outro momento ou outro caminho: não decifra
+        for args in (("cd" * 32, "pedido", 10, "/sync"), (chave, "resposta", 10, "/sync"),
+                     (chave, "pedido", 11, "/sync"), (chave, "pedido", 10, "/rev")):
+            self.assertNotEqual(a.decifrar(*args, c1), texto)
+        with self.assertRaises(ValueError):
+            a.decifrar(chave, "pedido", 10, "/sync", b"curto")
+
     def test_marca_do_codigo_nao_revela_o_codigo(self):
         self.assertEqual(a.marca_do_codigo("123456"), a.marca_do_codigo(" 123456"))
         self.assertNotEqual(a.marca_do_codigo("123456"), a.marca_do_codigo("654321"))

@@ -139,6 +139,65 @@ class ClienteDoCelularTests(Base):
             self.assertNotIn(TOKEN.encode(), corpo or b"")
         self.assertEqual(sum(1 for url, _, _ in self.vistos if url.endswith("/parear")), 1)  # pareou uma vez só
 
+    def test_conteudo_trafega_cifrado_nos_dois_sentidos(self):
+        _concluir(self.pc, "Tarefa secreta do PC")
+        respostas = []
+        abrir = self.cliente.urllib.request.urlopen
+
+        class Gravada:  # devolve ao cliente a mesma resposta, depois de anotar os bytes que vieram pela rede
+            def __init__(self, resp, url):
+                self.headers, self._bruto = resp.headers, resp.read()
+                respostas.append((url, self._bruto, resp.headers.get("X-Lista-Cifra")))
+
+            def read(self):
+                return self._bruto
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *erro):
+                return False
+
+        def espiar_resposta(req, timeout=None):
+            with abrir(req, timeout=timeout) as resp:
+                return Gravada(resp, req.full_url)
+
+        meu = dados.Dados(os.path.join(self.tmp.name, "celular.json"))
+        _concluir(meu, "Tarefa secreta do celular")
+        self.cliente._post("127.0.0.1", TOKEN, "/sync", {"dados": meu.d, "tenho": []}, self.porta)
+        self.vistos.clear()
+        self.cliente.urllib.request.urlopen = espiar_resposta
+        self.addCleanup(setattr, self.cliente.urllib.request, "urlopen", abrir)
+        resposta = self.cliente._post("127.0.0.1", TOKEN, "/sync", {"dados": meu.d, "tenho": []}, self.porta,
+                                      compactar=True)
+        self.assertIn("Tarefa secreta do PC", json.dumps(resposta, ensure_ascii=False))  # o celular lê normalmente
+        pedidos = [(cab, corpo) for url, cab, corpo in self.vistos if url.endswith("/sync")]
+        self.assertTrue(pedidos)
+        for cab, corpo in pedidos:  # o que foi para a rede
+            self.assertEqual(cab.get("X-Lista-Cifra"), "1")
+            self.assertNotIn(b"secreta", corpo)
+            self.assertNotIn(b'"dados"', corpo)
+        url, bruto, cifra = respostas[0]  # o que voltou pela rede
+        self.assertTrue(url.endswith("/sync"))
+        self.assertEqual(cifra, "1")
+        self.assertNotIn(b"secreta", bruto)
+        self.assertNotIn(b'"dados"', bruto)
+
+    def test_pareado_com_pc_antigo_passa_a_cifrar_quando_o_pc_avisa(self):
+        self.cliente.consultar_rev("127.0.0.1", TOKEN, self.porta)
+        with open(self.arquivo, encoding="utf-8") as f:
+            guardado = json.load(f)
+        self.assertTrue(guardado["cifra"])
+        guardado["cifra"] = False  # como ficou quem pareou com o PC 1.3.8/1.3.9 (sem cifra)
+        with open(self.arquivo, "w", encoding="utf-8") as f:
+            json.dump(guardado, f)
+        self.vistos.clear()
+        self.cliente.consultar_rev("127.0.0.1", TOKEN, self.porta)  # vai sem cifra; o PC responde "cifra": true
+        self.assertNotIn("X-Lista-Cifra", self.vistos[-1][1])
+        self.cliente.consultar_rev("127.0.0.1", TOKEN, self.porta)
+        self.assertEqual(self.vistos[-1][1].get("X-Lista-Cifra"), "1")
+        self.assertEqual(sum(1 for url, _, _ in self.vistos if "/parear" in url), 0)  # sem parear de novo
+
     def test_codigo_errado_da_403_e_nao_guarda_chave(self):
         with self.assertRaises(urllib.error.HTTPError) as erro:
             self.cliente.consultar_rev("127.0.0.1", "000000", self.porta)

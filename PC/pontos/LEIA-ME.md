@@ -1,9 +1,16 @@
-# Lista de tarefas — PC 1.3.9
+# Lista de tarefas — PC 1.4.0
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
 ## Regra de numeração das versões
 A partir da versão 0.9.0, a numeração segue a regra de progressão combinada: o último componente avança de 0 até 9. Ao chegar em 9, ele volta a 0 e incrementa o componente anterior; se este também estiver em 9, o incremento continua para o primeiro componente. Exemplos: `0.9.0` → `0.9.1` → … → `0.9.9` → `1.0.0`; e `0.8.9` → `0.9.0`. Assim, não será criada uma versão `0.9.10` segundo essa convenção.
+
+## PC 1.4.0 — sincronização cifrada, núcleo único, executável pelo GitHub
+
+- **Conteúdo da sincronização cifrado.** Além de assinados, os pedidos e as respostas agora trafegam embaralhados com a chave do pareamento: quem escuta a rede não lê mais as tarefas nem os pontos (ainda dá para ver que houve sincronização e o tamanho aproximado). Liga sozinho quando os dois lados estão atualizados (PC 1.4.0 + celular 1.0.9), sem parear de novo; com um lado antigo segue como antes. É uma montagem própria com peças padrão (Diffie-Hellman, HMAC, SHAKE-256), só com a biblioteca do Python: não é um protocolo auditado como o TLS.
+- **O núcleo existe uma vez só no repositório**, em `PC/pontos`. A pasta `Celular/src` recebe uma cópia na hora de testar ou gerar o APK (`python atualizar_nucleo.py --copiar`, dentro de `Celular`); os workflows fazem isso sozinhos. Não há mais como as duas cópias ficarem diferentes.
+- **Executável pelo GitHub.** Depois dos testes na `main`, o workflow gera o `.exe` (o mesmo comando do `atualizacao.bat`), confere que ele abre e publica o Release `pc-vX.Y.Z` com `lista-de-tarefas-pc-vX.Y.Z-windows.zip`. Para atualizar por ele: feche o programa e extraia o zip por cima da pasta do `Lista de tarefas.exe` (os dados não estão no zip). O `atualizacao.bat` continua funcionando.
+- **Testes:** cifra em `test_assinatura.py` e, em `test_sync_assinado.py`, o conteúdo cifrado nos dois sentidos e a passagem de "pareado sem cifra" para cifrado.
 
 ## PC 1.3.9 — lista de tarefas mais rápida
 
