@@ -127,7 +127,7 @@ def _post(ip, token, caminho, conteudo, porta=PORTA, tempo=8, compactar=False):
     """compactar=True: envia o corpo em gzip. Só use com um PC que avisou aceitar (resposta de /rev com
     "gzip": true): PCs antigos não entendem corpo compactado.
     Com o pareamento ligado (usar_assinatura) e um PC que o conheça, o pedido vai ASSINADO e o código não trafega;
-    senão vai com o código no cabeçalho, como nas versões antigas. Se o PC avisou que entende (a partir do 1.3.10),
+    senão vai com o código no cabeçalho, como nas versões antigas. Se o PC avisou que entende (a partir do 1.4.0),
     o conteúdo também vai CIFRADO, e a resposta volta cifrada."""
     ip, token = ip.strip(), token.strip()
     url = f"http://{ip}:{porta}{caminho}"
