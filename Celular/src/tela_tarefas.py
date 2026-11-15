@@ -227,7 +227,7 @@ class TarefasTela:
         # Linha própria para a busca e a ordem (antes dividiam a linha dos estados e empurravam "Futuras" para baixo).
         # O campo é o MESMO controle a cada redesenho: o Flet não o reenvia, então o teclado e o cursor ficam onde
         # estão e a lista pode filtrar a cada letra.
-        if self._busca_viva is None:
+        if self._campo_busca is None:
             ao_digitar = self.prefs.get("busca_ao_digitar") is not False
             campo = ft.TextField(
                 value=self.busca_tarefas, hint_text="Buscar tarefa", dense=True, height=40, text_size=13, expand=True,
@@ -237,11 +237,11 @@ class TarefasTela:
                 on_change=self.aplicar_busca if ao_digitar else None,
                 suffix_icon=ft.IconButton(icon=ft.Icons.CLOSE, icon_size=16, tooltip="Limpar a busca",
                                           on_click=self.limpar_busca))
-            self._busca_viva = (campo, campo)
+            self._campo_busca = campo
         return [
             ft.Container(tipos, padding=ft.Padding.only(left=10, right=10, top=10, bottom=6)),
             ft.Container(estados, padding=ft.Padding.only(left=12, right=12, top=0, bottom=4)),
-            ft.Container(ft.Row([self._busca_viva[0], ordem], spacing=2,
+            ft.Container(ft.Row([self._campo_busca, ordem], spacing=2,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER),
                          padding=ft.Padding.only(left=12, right=2, top=0, bottom=6)),
         ]
@@ -315,8 +315,8 @@ class TarefasTela:
         return itens
 
     def limpar_busca(self, e=None):
-        if self._busca_viva is not None:
-            self._busca_viva[0].value = ""
+        if self._campo_busca is not None:
+            self._campo_busca.value = ""
         if self.busca_tarefas:
             self.busca_tarefas = ""
         self.render()

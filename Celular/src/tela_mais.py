@@ -87,7 +87,6 @@ class MaisTela:
             padding=ft.Padding.only(left=4, top=4, bottom=2))
 
     def v_historico(self):
-        from datetime import datetime
         linhas = []
         itens = self.dados.historico_exibicao()[:200]
         if not itens:

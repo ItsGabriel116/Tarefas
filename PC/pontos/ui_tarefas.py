@@ -138,12 +138,10 @@ class TarefasMixin:
         # só refaz a linha que mudou, em vez de apagar e recriar a lista inteira.
         self._linhas_tarefas = {}       # as que estão na tela agora
         self._linhas_guardadas = {}     # as de outros filtros, prontas (escondidas) para a troca ser imediata
-        self._cabecalhos_tarefas = []
         self._cabecalhos_guardados = {}  # títulos/avisos da lista, reaproveitados enquanto não mudam
         self._job_lotes = self._job_aquecer = None
         # Compatibilidade com a rotina de atualização existente: todas as referências apontam
         # para a lista única, e a atualização é consolidada em uma única renderização.
-        self.lista_diaria = self.lista_semanal = self.lista_outra = self.lista_tarefas
         self.lista_tarefas.grid_columnconfigure(0, weight=1)
         rodape = ctk.CTkFrame(aba, fg_color="transparent")
         rodape.grid(row=4, column=0, sticky="ew", pady=(6, 0))
@@ -908,7 +906,6 @@ class TarefasMixin:
             if chave not in cabecalhos_usados:
                 widget.destroy()
         self._cabecalhos_guardados = cabecalhos_usados
-        self._cabecalhos_tarefas = list(cabecalhos_usados.values())
         self._empacotar_plano(frame, plano)
         visiveis = {w for w, _ in plano}
         self._linhas_tarefas = {i: r for i, r in guardadas.items() if r[1] in visiveis}

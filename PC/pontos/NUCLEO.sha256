@@ -1,7 +1,7 @@
 # Arquivos IDÊNTICOS no PC e no celular (gerado por atualizar_nucleo.py; não edite à mão).
 # Mudou um deles? Rode atualizar_nucleo.py e copie o arquivo para o outro projeto.
 3a1102a357007c1c2ebb8ce67d52fff9d15c986b8de237722db97b08707e51ec  backups.py
-256366c7f1f0d7ac2b9a84ef0a01c262f70180df22f54966d83be9e0db80464b  dados.py
+6f819ee827ef8ae9f2a81232f15280ee3e487b6912be3321c22ed190e5e23303  dados.py
 2770071e33620eb678d295b2b62595a99a89a8e27b0a6d2cb22ee759a57c3440  dados_backup.py
 8037b89167bf6c530ad06bb7520b126179d3959b55b2ebbac386d7a090a5b30f  dados_configuracao.py
 e74e6d812e7bd4aa2ce52180fe13ee5faf2ec5b1356d85d07f97cf7e2d8b7cc8  dados_estatisticas.py
