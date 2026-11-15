@@ -67,7 +67,6 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.tempos_de_tela = deque(maxlen=60)  # (tela, ms para montar, ms para enviar) das últimas telas
         self._busca_viva = None  # (campo, caixa) da busca aberta: os mesmos controles enquanto se digita
         self.busca_tarefas = ""  # filtro por nome da aba Tarefas (vazio = todas)
-        self.busca_aberta = False
         self.estado_tarefas = "abertas"  # filtro secundário: Em aberto / Concluídas / Futuras
         self.modo_grafico = "Semanas"
         self.cache_imagens = {}  # miniaturas já prontas na memória: (foto, tamanho) -> bytes (None = foto não existe)
