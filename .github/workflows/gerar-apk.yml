@@ -361,6 +361,26 @@ jobs:
           TAMANHO="$(du -h "release/lista-de-tarefas-v$VERSION.apk" | cut -f1)"
           echo "APK v$VERSION: $TAMANHO (Flet $FLET_VERSAO, limpeza: $LIMPAR)" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # O núcleo é copiado para Celular/src antes do build. Aqui se confere, dentro do APK pronto, que os 15 arquivos
+      # entraram mesmo: sem eles o app nem abriria.
+      - name: Conferir que o núcleo entrou no APK
+        run: |
+          set -euo pipefail
+          python3 - release/*.apk <<'PY'
+          import io, sys, zipfile
+          sys.path.insert(0, "Celular")
+          from atualizar_nucleo import NUCLEO
+          apk = zipfile.ZipFile(sys.argv[1])
+          pacotes = [n for n in apk.namelist() if n.endswith("app.zip")]
+          if not pacotes:
+              sys.exit("::error::Não achei o app.zip dentro do APK.")
+          dentro = {n.rsplit("/", 1)[-1].rsplit(".", 1)[0] for n in zipfile.ZipFile(io.BytesIO(apk.read(pacotes[0]))).namelist()}
+          faltam = [n for n in NUCLEO if n[:-3] not in dentro]
+          if faltam:
+              sys.exit("::error::Arquivos do núcleo fora do APK: " + ", ".join(faltam))
+          print(f"Núcleo completo dentro do APK ({len(NUCLEO)} arquivos).")
+          PY
+
       - name: Guardar APK como artefato de teste
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
