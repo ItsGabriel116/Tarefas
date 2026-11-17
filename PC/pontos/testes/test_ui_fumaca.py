@@ -359,6 +359,17 @@ class InterfaceFumacaTests(unittest.TestCase):
         app._mudar_filtro_tipo("Semanais")
         self.assertEqual(bloco.cget("fg_color"), ui_tarefas.CARTAO)
 
+    def test_subtarefas_aparecem_como_andamento(self):
+        import dados
+        d = dados.Dados()
+        d.adicionar_tarefa("Limpar o quarto", "outra", "facil", subtarefas=["Cama", "Chão", "Mesa"])
+        t = d.d["tarefas"][0]
+        d.alternar_subtarefa(t["id"], t["subtarefas"][0]["id"])
+        app = self._abrir()
+        app._mudar_filtro_tipo("Outras")
+        rotulos = self._rotulos_da_linha(app._linhas_tarefas[t["id"]][1])
+        self.assertIn("Subtarefas 1/3", rotulos)
+
     def _criar_recorrentes_com_atrasada(self):
         """'Zebra' (por intervalo, atrasada há 4 dias), 'Alfa' e 'Mamão' (todos os dias, em dia)."""
         import dados

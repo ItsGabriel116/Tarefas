@@ -80,7 +80,7 @@ on:
         type: choice
         options: ["sim", "nao"]
       opcoes_extras:
-        description: "TESTE: opções a mais para o 'flet build' (ex.: --android-legacy-packaging). Com isto o build não é publicado"
+        description: "TESTE: opções a mais para o 'flet build' (ex.: --split-per-abi). Com isto o build não é publicado"
         default: ""
         type: string
       cache:
@@ -221,6 +221,53 @@ jobs:
       - name: Fumaça das telas com o Flet real
         run: cd Celular && PYTHONPATH=src python -m unittest testes.test_fumaca_flet_real -v
 
+  # 2b) Prints das telas (pull request ou execução manual): o app no modo web do Flet, com dados de exemplo, fotografado
+  #     num navegador sem janela no tamanho do S24 Ultra (padrão, Cyberpunk e claro). Ficam no artefato "prints".
+  #     Só informa: se falhar, nada é bloqueado.
+  prints:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Escolher a versão do Flet
+        env:
+          FLET_ENTRADA: ${{ inputs.flet_versao }}
+        run: echo "FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}" >> "$GITHUB_ENV"
+
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configurar Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: .github/workflows/gerar-apk.yml
+
+      - name: Trazer o núcleo compartilhado
+        run: python PC/pontos/atualizar_nucleo.py --levar Celular
+
+      # FastAPI até a 0.140: as mais novas não aceitam mais um argumento que o servidor web do Flet 1.0.4 usa.
+      - name: Instalar Flet (web), Pillow e o navegador
+        run: |
+          set -euo pipefail
+          pip install "flet==${FLET_VERSAO}" "flet-web==${FLET_VERSAO}" "fastapi>=0.115.12,<0.141" "Pillow>=10.0" "playwright==1.63.0"
+          python -m playwright install --with-deps chromium
+
+      - name: Tirar os prints
+        run: cd Celular && python prints/tirar_prints.py "$RUNNER_TEMP/prints"
+
+      - name: Guardar os prints
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prints
+          path: ${{ runner.temp }}/prints/*.png
+          if-no-files-found: error
+          retention-days: 14
+
   # 3) Build do APK (só começa se os testes passaram). Não tem permissão de escrita.
   apk:
     needs: testes
@@ -312,8 +359,10 @@ jobs:
       - name: Aceitar licenças Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      # flet-android-notifications: aqui só para o comando que ajusta o projeto Android (o app recebe o plugin pelo
+      # pyproject.toml). Mesma versão do pyproject.
       - name: Instalar Flet
-        run: pip install "flet==${FLET_VERSAO}" "flet-cli==${FLET_VERSAO}"
+        run: pip install "flet==${FLET_VERSAO}" "flet-cli==${FLET_VERSAO}" "flet-android-notifications==0.12.0"
 
       # Só na cópia do servidor: o pyproject do repositório continua com a versão dos Releases.
       - name: Usar a versão do Flet escolhida no build
@@ -341,15 +390,23 @@ jobs:
 
       # --cleanup-app / --cleanup-packages: o Flet remove arquivos desnecessários do app e das bibliotecas (APK menor).
       # Para desligar, ponha LIMPAR: "nao" no env do job (ou escolha "nao" numa execução manual).
+      # --android-legacy-packaging: as bibliotecas nativas vão comprimidas no APK (medido: 29 MB contra 57,7 MB);
+      # o Android as descompacta uma vez, na instalação.
+      # Notificações: o primeiro "flet build" cria o projeto Android (build/flutter); o comando do plugin acrescenta
+      # nele os receptores do alarme e do reinício do celular, e o segundo "flet build" compila com eles.
       - name: Gerar APK
         run: |
           set -euo pipefail
-          EXTRA=()
+          EXTRA=(--android-legacy-packaging)
           if [[ "$LIMPAR" == "sim" ]]; then EXTRA+=(--cleanup-app --cleanup-packages); fi
           if [[ -n "$OPCOES_EXTRAS" ]]; then read -r -a MAIS <<< "$OPCOES_EXTRAS"; EXTRA+=("${MAIS[@]}"); fi
-          echo "Flet $FLET_VERSAO; limpeza do APK: $LIMPAR; opções extras: ${OPCOES_EXTRAS:-nenhuma}"
+          echo "Flet $FLET_VERSAO; limpeza do APK: $LIMPAR; opções: ${EXTRA[*]}"
           INICIO=$SECONDS
-          cd Celular && flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
+          cd Celular
+          flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
+          flet-android-notifications-patch --project-root build/flutter
+          rm -f build/apk/*.apk
+          flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
           echo "Gerar o APK levou $((SECONDS - INICIO)) s." | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Só informa: quanto pesa cada pasta guardada no cache (para decidir o que vale a pena guardar).
@@ -398,6 +455,21 @@ jobs:
           if faltam:
               sys.exit("::error::Arquivos do núcleo fora do APK: " + ", ".join(faltam))
           print(f"Núcleo completo dentro do APK ({len(NUCLEO)} arquivos).")
+          PY
+
+      # Sem os receptores no manifesto, os lembretes agendados nunca disparariam (e sumiriam ao reiniciar o celular).
+      - name: Conferir que as notificações entraram no APK
+        run: |
+          set -euo pipefail
+          python3 - release/*.apk <<'PY'
+          import sys, zipfile
+          manifesto = zipfile.ZipFile(sys.argv[1]).read("AndroidManifest.xml")  # binário: os textos ficam em UTF-16
+          procurar = ["ScheduledNotificationReceiver", "ScheduledNotificationBootReceiver",
+                      "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]
+          faltam = [p for p in procurar if p.encode("utf-16-le") not in manifesto and p.encode() not in manifesto]
+          if faltam:
+              sys.exit("::error::Faltam no manifesto do APK: " + ", ".join(faltam))
+          print("Notificações configuradas no manifesto do APK.")
           PY
 
       - name: Guardar APK como artefato de teste

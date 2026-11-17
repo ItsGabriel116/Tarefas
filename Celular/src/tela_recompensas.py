@@ -5,7 +5,7 @@ from datetime import datetime
 import flet as ft
 
 from dados import ORDENACOES, custo_por_preco, fmt_num, fmt_reais, parse_reais
-from tela_base import etiqueta, halloween_ativo, moeda, txt
+from tela_base import bloco, etiqueta, halloween_ativo, moeda, txt
 
 
 class RecompensasTela:
@@ -101,7 +101,7 @@ class RecompensasTela:
              ft.Row([etiqueta(moeda(14), txt(r["custo"], 12))] + ([txt(det, 11, cor=ft.Colors.ON_SURFACE_VARIANT)] if det else []), spacing=6, wrap=True),
              ft.Row([ft.ProgressBar(value=pct / 100, expand=True, bar_height=6, border_radius=3), txt(f"{pct}%", 12, True)], spacing=6)],
             spacing=4, expand=True)
-        return ft.Container(
+        return bloco(
             margin=ft.Margin.symmetric(horizontal=12, vertical=4), padding=10, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
             border=ft.Border.all(2, ft.Colors.PRIMARY) if meta_id == r["id"] else None,
             content=ft.Column([ft.Row([foto, meio], spacing=10, vertical_alignment=ft.CrossAxisAlignment.START),
@@ -117,7 +117,7 @@ class RecompensasTela:
             foto.expand = True
             foto = ft.Row([foto])
         det = self.detalhes(r)
-        return ft.Container(
+        return bloco(
             expand=True, padding=8, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
             border=ft.Border.all(2, ft.Colors.PRIMARY) if meta_id == r["id"] else None,
             content=ft.Column(

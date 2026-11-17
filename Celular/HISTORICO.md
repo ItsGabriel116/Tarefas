@@ -2,6 +2,15 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.2.0 — subtarefas, lembrete por notificação, cantos cortados e APK menor
+
+- **Subtarefas.** No formulário da tarefa, o campo "Subtarefas" (uma por linha, até 30). Elas aparecem embaixo do nome com um quadradinho cada e um contador ("Subtarefas 1/3"). Marcar a última marca a tarefa sozinha. Recomeçam junto com a tarefa (a cada dia nas recorrentes, a cada semana nas semanais). Com a tarefa já marcada, ficam travadas; desmarque a tarefa para mexer nelas. Sincronizam com o PC, que mostra o andamento.
+- **Lembrete diário por notificação** (Mais → Configurações, desligado de início). Ao ligar, o Android pede a permissão. Na hora escolhida (padrão 19:00) chega uma notificação, mesmo com o app fechado, dizendo quantas recorrentes faltam e se há tarefas aguardando resgate. Se não faltar nada, não avisa. O app agenda os próximos 7 dias e refaz a agenda sempre que algo muda; os lembretes continuam depois de reiniciar o celular.
+- **Cantos cortados no tema Cyberpunk.** Cartões de tarefas e recompensas, estatísticas, botões, chips, diálogos e o botão "+" ganham os cantos em diagonal das telas do jogo.
+- **APK com cerca de metade do tamanho** (~29 MB em vez de ~58 MB): as bibliotecas nativas vão comprimidas e o Android as descompacta uma vez, na instalação.
+- **Vibração curta** ao marcar uma subtarefa.
+- **Prints automáticos:** a cada pedido de mudança no GitHub, as telas principais (tema padrão, Cyberpunk e claro) são fotografadas no tamanho do S24 Ultra, para conferir a aparência antes de aceitar.
+
 ## 1.1.5 — atualização mais clara
 
 - **Atualização sem o "app fantasma" confuso.** Ao tocar em "Buscar e baixar atualização", antes de abrir o navegador o app troca para uma tela "Atualizando para a versão X", com os três passos (baixar, instalar, abrir pelo instalador) e um botão para voltar. É essa imagem que o Android guarda nos apps recentes, então o card que sobra depois da instalação deixa de mostrar a versão antiga do app. Tocar nele abre a versão nova normalmente.

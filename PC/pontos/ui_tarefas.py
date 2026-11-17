@@ -9,7 +9,7 @@ import ui_avisos as avisos
 from PIL import Image, ImageOps
 from dados import (
     DIFICULDADES, nome_contem, ORDENS_TAREFAS, limite_da_tarefa, resumo_dias, resumo_intervalo, resumo_limite,
-    resumo_recorrencia, rodada_da_semana, texto_progresso, texto_proxima, TIPOS,
+    resumo_recorrencia, rodada_da_semana, subtarefa_feita, subtarefas_feitas, texto_progresso, texto_proxima, TIPOS,
 )
 from ui_base import (
     CaixaMarcacao, CartaoSuave, chave_por_rotulo, desenhar_caixa, desenhar_etiqueta, desenhar_ponto, Dica,
@@ -767,6 +767,7 @@ class TarefasMixin:
             texto_proxima(t) if recorrente else None,
             texto_progresso(t) if recorrente else None,
             rodada_da_semana(self.dados.d, t), self.dados.pode_desfazer_reativacao(t["id"]),
+            subtarefas_feitas(self.dados.d, t),
         )
 
     @medir_tempo_ui
@@ -1319,13 +1320,21 @@ class TarefasMixin:
         rotulo.pack(side="left", fill="x", expand=True)
         rotulo.bind("<Button-1>", lambda _e, i=t["id"]: self._alternar(i))
         rodada = rodada_da_semana(self.dados.d, t)
-        if t["tipo"] == "diaria" or com_limite:  # repetição (dias, intervalo ou limite de vezes), abaixo do nome
+        feitas, total_subs = subtarefas_feitas(self.dados.d, t)
+        repete = t["tipo"] == "diaria" or com_limite
+        if repete:  # repetição (dias, intervalo ou limite de vezes), abaixo do nome
             self._etiquetas_repeticao(bloco, t, (RECUO_ETIQUETAS, 0))
-        elif rodada > 1:  # semanal reativada: mostra que é mais uma vez na mesma semana
+        if (rodada > 1 and not repete) or total_subs:
             sub = ctk.CTkFrame(bloco, fg_color="transparent")
             sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
-            self._etiqueta(sub, f"{rodada}ª vez nesta semana", cor_texto=TEXTO_SUAVE).pack(side="left")
-        else:
+            if rodada > 1 and not repete:  # semanal reativada: mostra que é mais uma vez na mesma semana
+                self._etiqueta(sub, f"{rodada}ª vez nesta semana", cor_texto=TEXTO_SUAVE).pack(side="left", padx=(0, 6))
+            if total_subs:  # subtarefas são marcadas no celular; aqui só o andamento
+                etq = self._etiqueta(sub, f"Subtarefas {feitas}/{total_subs}", cor_texto=TEXTO_SUAVE)
+                etq.pack(side="left")
+                Dica(etq, "\n".join(("✓ " if subtarefa_feita(self.dados.d, t, s) else "○ ") + s["nome"]
+                                     for s in t["subtarefas"]))
+        elif not repete:
             linha.pack_configure(pady=(dens["topo"], dens["base"]))
         bloco.elevar_cantos()
         self._interativa(bloco, mostrar, ocultar)

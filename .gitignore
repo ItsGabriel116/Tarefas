@@ -30,3 +30,6 @@ Celular/testes/test_regras_tarefas.py
 Celular/testes/test_resgatar_todas.py
 Celular/testes/test_resgate.py
 Celular/testes/test_tempo.py
+
+# prints automáticos tirados localmente (no GitHub ficam no artefato "prints")
+Celular/prints/saida/
