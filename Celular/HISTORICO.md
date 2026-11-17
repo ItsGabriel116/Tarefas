@@ -2,6 +2,13 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.1.4 — tema Cyberpunk mais suave, botões e desempenho organizados
+
+- **Tema Cyberpunk mais confortável.** O amarelo neon cheio cansava a vista em botões e barras grandes. O amarelo ficou 31% menos brilhante (`#D9C93B`), o vermelho 14% (`#E0304F`), o ciano 20% (`#3FC1D1`) e o texto 15%. Tudo continua bem legível: texto preto no botão amarelo tem contraste 12,4:1 (o mínimo recomendado é 4,5:1).
+- **Salvar e Sincronizar lado a lado** em Dados e sincronização, do mesmo tamanho.
+- **Quadro de Desempenho organizado.** Em vez do texto corrido: dois números em destaque (montar e enviar, com o pior caso embaixo) e uma tabela por tela (vezes, típico e pior), das mais lentas para as mais rápidas, com nomes legíveis ("Configurações" em vez de "config").
+- **Correção:** a aba Estatísticas era medida com o nome "mais", e por isso não aparecia no desempenho.
+
 ## 1.1.3 — tema Cyberpunk
 
 - **Tema Cyberpunk** (Mais → Configurações → Aparência, só neste aparelho): amarelo e vermelho neon sobre quase preto, com ciano de apoio.
