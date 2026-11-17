@@ -243,7 +243,9 @@ class DadosTela:
                 "(preencha o IP só se isso não funcionar). O programa do PC precisa estar rodando. O celular continua funcionando offline "
                 "e sincroniza ao abrir, depois de cada alteração e a cada 30 segundos quando o PC estiver acessível.", 12, cor=cinza),
             ip_field, token_field,
-            ft.Row([ft.FilledButton("Salvar configuração", icon=ft.Icons.SAVE, on_click=salvar_wifi), ft.OutlinedButton("Sincronizar agora", icon=ft.Icons.SYNC, on_click=sincronizar_agora)], wrap=True),
+            ft.Row([ft.FilledButton("Salvar", icon=ft.Icons.SAVE, on_click=salvar_wifi, expand=True, key="salvar_wifi"),
+                    ft.OutlinedButton("Sincronizar", icon=ft.Icons.SYNC, on_click=sincronizar_agora, expand=True,
+                                      key="sincronizar_agora")], spacing=10),
             status_wifi,
             ft.Divider(),
             txt("Alternativa por arquivo", 13, negrito=True),
@@ -269,8 +271,49 @@ class DadosTela:
             ft.OutlinedButton("Abrir a página de Releases no navegador", icon=ft.Icons.OPEN_IN_NEW, on_click=abrir_releases, key="abrir_releases"),
             status_atu,
             ft.Divider(),
-            ft.Text(preferencias.resumo_desempenho(self.tempos_de_tela), size=11, selectable=True,
-                    color=ft.Colors.ON_SURFACE_VARIANT, key="desempenho")])], expand=True, spacing=0)
+            self._quadro_desempenho()])], expand=True, spacing=0)
+
+    def _quadro_desempenho(self):
+        """Tempos das últimas telas: dois números em destaque (montar e enviar) e uma tabela por tela."""
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        resumo = preferencias.resumo_desempenho(self.tempos_de_tela)
+        titulo = txt("Desempenho", 13, negrito=True)
+        if resumo is None:
+            return ft.Column([titulo, txt("Ainda sem medidas nesta abertura do app.", 12, cor=cinza)],
+                             spacing=4, key="desempenho")
+
+        def destaque(rotulo, explicacao, faixa):
+            tipico, pior = faixa
+            return ft.Container(ft.Column([
+                txt(rotulo, 12, cor=cinza),
+                ft.Row([txt(tipico, 22, True), txt("ms", 12, cor=cinza)], spacing=4,
+                       vertical_alignment=ft.CrossAxisAlignment.END),
+                txt(f"pior: {pior} ms", 11, cor=cinza),
+                txt(explicacao, 10, cor=cinza),
+            ], spacing=2), expand=True, padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH)
+
+        def celula(valor, largura=None, negrito=False, cor=None, direita=True):
+            texto = txt(valor, 12, negrito, cor=cor, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
+                        text_align=ft.TextAlign.RIGHT if direita else ft.TextAlign.LEFT)
+            return ft.Container(texto, width=largura, expand=largura is None)
+
+        cabecalho = ft.Row([celula("Tela", negrito=True, cor=cinza, direita=False),
+                            celula("Vezes", 52, True, cinza), celula("Típico", 64, True, cinza),
+                            celula("Pior", 64, True, cinza)], spacing=8)
+        linhas = [ft.Row([celula(nome, direita=False), celula(f"{vezes}x", 52), celula(f"{tipico} ms", 64),
+                          celula(f"{pior} ms", 64)], spacing=8)
+                  for nome, vezes, tipico, pior in resumo["por_tela"]]
+        tabela = ft.Container(ft.Column([cabecalho, ft.Divider(height=1)] + linhas, spacing=6),
+                              padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH)
+        return ft.Column([
+            titulo,
+            txt(f"Últimas {resumo['telas']} telas desenhadas. “Típico” é o tempo do meio; o primeiro desenho "
+                "costuma ser o pior.", 11, cor=cinza),
+            ft.Row([destaque("Montar a tela", "no app", resumo["montar"]),
+                    destaque("Enviar ao aparelho", "do app para a tela", resumo["enviar"])], spacing=10),
+            txt("Por tela (montar + enviar)", 12, cor=cinza),
+            tabela,
+        ], spacing=8, key="desempenho")
 
     def _linhas_copias(self, cinza):
         """Uma linha por cópia de segurança (as mais recentes), com o botão de restaurar."""
