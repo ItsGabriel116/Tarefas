@@ -24,6 +24,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual({release, padrao, pyproject}, {release},
                          f"FLET_RELEASE={release}, default do input={padrao}, pyproject={pyproject}")
 
+    def test_plugin_de_notificacoes_igual_no_workflow_e_no_pyproject(self):
+        achar = r'"flet-android-notifications==([^"]+)"'
+        pyproject = re.search(achar, _ler(os.path.join(RAIZ, "Celular", "pyproject.toml"))).group(1)
+        self.assertEqual(re.findall(achar, self.wf), [pyproject])
+        self.assertIn("flet-android-notifications-patch --project-root build/flutter", self.wf)
+        self.assertIn("--android-legacy-packaging", self.wf)  # APK de ~29 MB
+
     def test_versao_do_flet_nao_fica_escrita_nos_jobs(self):
         corpo = self.wf.split("jobs:", 1)[1]
         self.assertNotRegex(corpo, r"'\d+\.\d+\.\d+'|== \"\d+\.\d+\.\d+\"")
@@ -46,7 +53,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(problemas, [])
 
     def test_versao_do_flet_resolvida_antes_de_usar(self):
-        self.assertEqual(self.wf.count('FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}'), 2)  # fumaça e apk
+        self.assertEqual(self.wf.count('FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}'), 3)  # fumaça, prints e apk
 
     def test_restore_keys_usa_cache_v(self):
         self.assertIn("-v${{ env.CACHE_V }}-", self.wf)

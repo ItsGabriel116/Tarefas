@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 1.4.1
+# Lista de tarefas — PC 1.4.2
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 

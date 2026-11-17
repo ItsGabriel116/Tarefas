@@ -18,7 +18,7 @@ from dados import ABAS, CONFIG_LOCAL, CONFIG_SINC, PADRAO, VERSAO_DADOS, instant
 
 
 CAMPOS = {
-    "tarefas": ("nome", "tipo", "dificuldade", "dias", "intervalo", "limite", "criada_em"),
+    "tarefas": ("nome", "tipo", "dificuldade", "dias", "intervalo", "limite", "criada_em", "subtarefas"),
     "recompensas": ("nome", "custo", "imagem", "imagem_original", "recorte", "preco_reais", "repetivel", "posicao", "criada_em"),
 }
 
