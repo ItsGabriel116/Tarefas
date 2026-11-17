@@ -7,11 +7,12 @@ import flet as ft
 import atualizador
 import backups
 import fundos
+import notificacoes
 import pacote
 import preferencias
 import wifi_cliente
 from dados import CORES, DIAS_SEMANA, DIFICULDADES, MODOS, TIPOS, fmt_num, parse_reais
-from tela_base import txt
+from tela_base import bloco, txt
 
 
 class DadosTela:
@@ -95,6 +96,7 @@ class DadosTela:
             ft.Switch(label="À noite, lembrar das tarefas que ainda aguardam resgate",
                       value=self.prefs.get("lembrete_resgate") is not False, key="lembrete_resgate",
                       on_change=self.trocar_lembrete_resgate),
+            *self._opcoes_lembrete(cinza),
             ft.Switch(label="Tema de Halloween em outubro", value=bool(self.tema.get("halloween", True)), key="halloween",
                       on_change=self.trocar_halloween),
             ft.Container(height=30)])], expand=True, spacing=0)
@@ -112,6 +114,50 @@ class DadosTela:
 
     def trocar_lembrete_resgate(self, e):
         self._guardar_pref(lembrete_resgate=bool(e.control.value))
+
+    def _opcoes_lembrete(self, cinza):
+        """Lembrete diário de verdade (notificação do Android, chega com o app fechado). Opcional."""
+        if not self.notificador.disponivel:
+            return [ft.Switch(label="Lembrete diário por notificação", value=False, disabled=True, key="notificacoes"),
+                    txt("Só no app instalado no celular (APK).", 11, cor=cinza)]
+        ligado = bool(self.prefs.get("notificacoes"))
+        hora = self.prefs.get("hora_notificacao", notificacoes.HORA_PADRAO)
+        controles = [ft.Switch(label="Lembrete diário por notificação (chega mesmo com o app fechado)", value=ligado,
+                               key="notificacoes", on_change=self.trocar_notificacoes)]
+        if ligado:
+            controles += [
+                ft.Dropdown(label="Hora do lembrete", value=str(hora), dense=True, key="hora_notificacao",
+                            on_select=self.trocar_hora_notificacao,
+                            options=[ft.DropdownOption(key=str(h), text=f"{h:02d}:00") for h in notificacoes.HORAS]),
+                txt("Avisa quantas recorrentes faltam e se há pontos a resgatar. Se não faltar nada, não avisa.",
+                    11, cor=cinza),
+            ]
+        return controles
+
+    def trocar_notificacoes(self, e):
+        if not e.control.value:
+            self._guardar_pref(notificacoes=False)
+            self.page.run_task(self.atualizar_lembretes)  # cancela os já agendados
+            self.render()
+            return
+
+        async def ligar():
+            if await self.notificador.pedir_permissao():
+                self._guardar_pref(notificacoes=True)
+                await self.atualizar_lembretes()
+                self.aviso("Lembrete diário ligado.")
+            else:
+                self.aviso("O Android não deixou o app notificar. Libere as notificações do app nas configurações.")
+            self.render()
+        self.page.run_task(ligar)
+
+    def trocar_hora_notificacao(self, e):
+        try:
+            hora = int(e.control.value)
+        except (TypeError, ValueError):
+            return
+        self._guardar_pref(hora_notificacao=hora)
+        self.page.run_task(self.atualizar_lembretes)
 
     def v_atualizando(self):
         """Tela mostrada enquanto o APK novo é baixado e instalado fora do app."""
@@ -313,7 +359,7 @@ class DadosTela:
 
         def destaque(rotulo, explicacao, faixa):
             tipico, pior = faixa
-            return ft.Container(ft.Column([
+            return bloco(ft.Column([
                 txt(rotulo, 12, cor=cinza),
                 ft.Row([txt(tipico, 22, True), txt("ms", 12, cor=cinza)], spacing=4,
                        vertical_alignment=ft.CrossAxisAlignment.END),
@@ -332,7 +378,7 @@ class DadosTela:
         linhas = [ft.Row([celula(nome, direita=False), celula(f"{vezes}x", 52), celula(f"{tipico} ms", 64),
                           celula(f"{pior} ms", 64)], spacing=8)
                   for nome, vezes, tipico, pior in resumo["por_tela"]]
-        tabela = ft.Container(ft.Column([cabecalho, ft.Divider(height=1)] + linhas, spacing=6),
+        tabela = bloco(ft.Column([cabecalho, ft.Divider(height=1)] + linhas, spacing=6),
                               padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH)
         return ft.Column([
             titulo,

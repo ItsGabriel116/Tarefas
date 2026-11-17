@@ -4,7 +4,7 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
 from regras import (
     ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, conta_na_sequencia, data_proxima, fim_do_dia,
-    date, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, reconstruir,
+    date, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, subtarefas_feitas, reconstruir,
     timedelta, uuid,
 )
 
@@ -62,7 +62,26 @@ class TarefasMixin:
             return limite_semanal(limite)
         return None
 
-    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None):
+    MAX_SUBTAREFAS = 30
+
+    @classmethod
+    def _subtarefas_de(cls, nomes, atuais=()):
+        """Lista de subtarefas a partir dos nomes (um por item, na ordem). Uma que já existia com o mesmo nome
+        mantém o id e o estado."""
+        por_nome = {s["nome"]: s for s in atuais or ()}
+        saida, vistos = [], set()
+        for nome in nomes or ():
+            nome = " ".join(str(nome).split())[:80]
+            if not nome or nome in vistos:
+                continue
+            vistos.add(nome)
+            antiga = por_nome.get(nome)
+            saida.append(dict(antiga) if antiga else {"id": uuid.uuid4().hex[:6], "nome": nome, "feita": None})
+            if len(saida) >= cls.MAX_SUBTAREFAS:
+                break
+        return saida
+
+    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None):
         limite = self._limite_para(tipo, limite)
         intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
         t = {
@@ -74,6 +93,7 @@ class TarefasMixin:
             "intervalo": intervalo,
             "limite": limite,
             "criada_em": agora(),
+            "subtarefas": self._subtarefas_de(subtarefas),
             "concluida": False,
             "concluida_em": None,
             "arquivada": False,
@@ -84,7 +104,8 @@ class TarefasMixin:
         reconstruir(self.d)
         self.salvar()
 
-    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None):
+    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None):
+        """subtarefas=None mantém as que existem (o PC não edita subtarefas); uma lista substitui."""
         t = self._achar("tarefas", id_)
         nome = nome.strip()
         if not t or not nome:
@@ -97,9 +118,35 @@ class TarefasMixin:
         t["limite"] = limite
         t["intervalo"] = intervalo
         t["dias"] = sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo and not limite) else []
+        if subtarefas is not None:
+            t["subtarefas"] = self._subtarefas_de(subtarefas, t.get("subtarefas"))
         self._tocar(t)
         reconstruir(self.d)  # mudou de tipo: o período muda e ela volta como tarefa em aberto
         self.salvar()
+
+    def alternar_subtarefa(self, id_, sub_id):
+        """Marca ou desmarca uma subtarefa no período atual. Marcar a última conclui a tarefa (como tocar na caixa
+        dela): os pontos seguem a regra de sempre. Retorna (ok, mensagem); mensagem vazia se não há o que avisar."""
+        t = self._achar("tarefas", id_)
+        sub = next((s for s in (t or {}).get("subtarefas") or [] if s["id"] == sub_id), None)
+        if not t or not sub:
+            return False, "Subtarefa não encontrada."
+        if t.get("concluida") or t.get("resgate_pendente"):
+            return False, "Desmarque a tarefa para mexer nas subtarefas."
+        periodo = periodo_da_tarefa(self.d, t)
+        sub["feita"] = None if sub.get("feita") == periodo else periodo
+        self._tocar(t)
+        feitas, total = subtarefas_feitas(self.d, t)
+        if feitas < total:
+            self.salvar()
+            return True, ""
+        ok, msg = (self.registrar_tarefa if limite_da_tarefa(t) else self.alternar_tarefa)(id_)
+        if ok and limite_da_tarefa(t):
+            for s in t["subtarefas"]:  # tarefa de várias vezes no período: a lista recomeça para a próxima vez
+                s["feita"] = None
+            self._tocar(t)
+            self.salvar()
+        return ok, msg or "Todas as subtarefas feitas: tarefa marcada."
 
     def remover_tarefa(self, id_):
         t = self._achar("tarefas", id_)

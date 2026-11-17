@@ -535,3 +535,65 @@ class OrdemEBuscaTests(BaseTests):
         self.assertTrue(dados.nome_contem("Lavar louça", "LOUCA"))
         self.assertTrue(dados.nome_contem("Lavar louça", "  "))
         self.assertFalse(dados.nome_contem("Lavar louça", "carro"))
+
+
+class SubtarefasTests(BaseTests):
+    def atual(self, t):
+        return self.m._achar("tarefas", t["id"])
+
+    def test_marcar_todas_conclui_e_volta_no_dia_seguinte(self):
+        t = self.tarefa("Limpar o quarto", "diaria", subtarefas=["Cama", "Chão", " Chão ", "", "Mesa"])
+        subs = self.atual(t)["subtarefas"]
+        self.assertEqual([s["nome"] for s in subs], ["Cama", "Chão", "Mesa"])  # vazias e repetidas ficam de fora
+        self.assertEqual(dados.subtarefas_feitas(self.m.d, self.atual(t)), (0, 3))
+        self.assertEqual(self.m.alternar_subtarefa(t["id"], subs[0]["id"]), (True, ""))
+        self.assertEqual(self.m.alternar_subtarefa(t["id"], subs[1]["id"]), (True, ""))
+        self.assertEqual(dados.subtarefas_feitas(self.m.d, self.atual(t)), (2, 3))
+        ok, msg = self.m.alternar_subtarefa(t["id"], subs[2]["id"])  # a última marca a tarefa
+        self.assertTrue(ok, msg)
+        self.assertTrue(self.atual(t).get("resgate_pendente") or self.atual(t)["concluida"])
+        self.assertFalse(self.m.alternar_subtarefa(t["id"], subs[0]["id"])[0])  # marcada: subtarefas travadas
+        # no dia seguinte (outro período), as subtarefas voltam a ficar em aberto sozinhas
+        amanha = date.today() + timedelta(days=1)
+        self.atual(t)["concluida"] = False
+        self.atual(t).pop("resgate_pendente", None)
+        self.assertEqual(dados.subtarefas_feitas(self.m.d, self.atual(t), amanha), (0, 3))
+
+    def test_desmarcar_uma_subtarefa(self):
+        t = self.tarefa("Limpar", "outra", subtarefas=["A", "B"])
+        a = self.atual(t)["subtarefas"][0]["id"]
+        self.m.alternar_subtarefa(t["id"], a)
+        self.m.alternar_subtarefa(t["id"], a)
+        self.assertEqual(dados.subtarefas_feitas(self.m.d, self.atual(t)), (0, 2))
+        self.assertFalse(self.m.alternar_subtarefa(t["id"], "nao-existe")[0])
+
+    def test_tarefa_com_limite_recomeca_a_lista(self):
+        t = self.tarefa("Treino", "semanal", limite={"vezes": 3, "por": "semana"}, subtarefas=["Aquecer", "Correr"])
+        for _ in range(2):
+            for s in self.atual(t)["subtarefas"]:
+                self.m.alternar_subtarefa(t["id"], s["id"])
+        self.assertEqual(self.m.pontos, 2 * self.pts(t))
+        self.assertEqual(dados.subtarefas_feitas(self.m.d, self.atual(t)), (0, 2))
+
+    def test_editar_mantem_estado_e_o_pc_nao_apaga(self):
+        t = self.tarefa("Limpar", "outra", subtarefas=["A", "B"])
+        a = self.atual(t)["subtarefas"][0]
+        self.m.alternar_subtarefa(t["id"], a["id"])
+        self.m.editar_tarefa(t["id"], "Limpar", "outra", "facil", subtarefas=["A", "C"])
+        subs = self.atual(t)["subtarefas"]
+        self.assertEqual([s["nome"] for s in subs], ["A", "C"])
+        self.assertEqual(subs[0]["id"], a["id"])
+        self.assertEqual(dados.subtarefas_feitas(self.m.d, self.atual(t)), (1, 2))
+        self.m.editar_tarefa(t["id"], "Limpar tudo", "outra", "facil")  # sem subtarefas (como o PC edita): mantém
+        self.assertEqual(len(self.atual(t)["subtarefas"]), 2)
+
+    def test_sincroniza_entre_aparelhos(self):
+        import copy
+        import sync
+        t = self.tarefa("Limpar", "outra", subtarefas=["A", "B"])
+        outro = copy.deepcopy(self.m.d)
+        outro["dispositivo_id"] = "celular"
+        self.m.alternar_subtarefa(t["id"], self.atual(t)["subtarefas"][0]["id"])
+        junto = sync.mesclar(outro, self.m.d)
+        tj = next(x for x in junto["tarefas"] if x["id"] == t["id"])
+        self.assertEqual(dados.subtarefas_feitas(junto, tj), (1, 2))

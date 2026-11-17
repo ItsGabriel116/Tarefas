@@ -1,10 +1,11 @@
 """Lista de tarefas para celular (Flet) - peças comuns das telas: constantes e pequenos componentes."""
+import logging
 import os
 from datetime import date
 
 import flet as ft
 
-VERSAO_APP = "1.1.5"
+VERSAO_APP = "1.2.0"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
@@ -75,6 +76,31 @@ def halloween_ativo():
     return _HALLOWEEN_PERMITIDO and not _CYBERPUNK and date.today().month == HALLOWEEN_MES
 
 
+CYBER_CANTO = 10  # tamanho do corte nos cantos dos cartões do tema Cyberpunk
+CYBER_CONTORNO = "#7A2536"
+
+
+def bloco(content=None, **kw):
+    """Um cartão: ft.Container com cantos redondos; no tema Cyberpunk, um ft.Card com os cantos cortados em
+    diagonal (o Container só sabe arredondar). Recebe os mesmos argumentos do Container: o que é do contorno
+    (margem, cor, borda, opacidade, chave, tamanho) vai para o Card e o resto fica num Container dentro dele."""
+    kw["content"] = content
+    if not _CYBERPUNK:
+        return ft.Container(**kw)
+    fora = {k: kw.pop(k) for k in ("margin", "key", "opacity", "expand", "width", "height", "visible") if k in kw}
+    cor = kw.pop("bgcolor", None)
+    borda = kw.pop("border", None)
+    kw.pop("border_radius", None)
+    fora.setdefault("margin", 0)  # o Card tem margem própria; sem isto a lista ficaria mais espaçada
+    lado = getattr(borda, "top", None) or ft.BorderSide(1, CYBER_CONTORNO)
+    try:
+        return ft.Card(content=ft.Container(**kw, expand=True if "expand" in fora else None), bgcolor=cor, elevation=0, clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+                       shape=ft.BeveledRectangleBorder(radius=CYBER_CANTO, side=lado), **fora)
+    except (TypeError, ValueError, AttributeError):  # Flet sem o formato: fica o cartão comum
+        logging.warning("Este Flet não aceita cantos cortados", exc_info=True)
+        return ft.Container(bgcolor=cor, border=borda, border_radius=4, **fora, **kw)
+
+
 def moeda(tam=16):
     # No tema Cyberpunk os pontos são eurodólares (€$); no sazonal, uma abóbora; senão, a moeda original do app.
     if _CYBERPUNK:
@@ -83,6 +109,18 @@ def moeda(tam=16):
     if halloween_ativo():
         return ft.Text("🎃", size=tam, tooltip="Pontos")
     return ft.Image(src="moeda.png", width=tam, height=tam)
+
+
+def vibrar(page):
+    """Vibração curta de confirmação (no PC e nos testes, se não houver como vibrar, não faz nada)."""
+    try:
+        servico = getattr(page, "_vibrador", None)
+        if servico is None:
+            servico = page._vibrador = ft.HapticFeedback()
+            page.services.append(servico)
+        page.run_task(servico.light_impact)
+    except Exception:
+        pass
 
 
 def etiqueta(*itens, tam=12):

@@ -1,11 +1,14 @@
 [project]
 name = "lista-de-tarefas"
-version = "1.1.5"
+version = "1.2.0"
 description = "Lista de tarefas com pontos e recompensas"
 requires-python = ">=3.10"
 dependencies = [
     "flet==1.0.4",
     "Pillow>=10.0",
+    # lembrete diário por notificação (agendada no Android: chega com o app fechado). MIT.
+    # Ao trocar a versão, mude também o "flet-android-notifications==" do .github/workflows/gerar-apk.yml.
+    "flet-android-notifications==0.12.0",
 ]
 
 [tool.flet]
@@ -29,3 +32,8 @@ packages = true
 # só a arquitetura dos celulares Samsung modernos (S24 Ultra): deixa o APK bem menor
 target_arch = ["arm64-v8a"]
 cleartext_traffic = true
+
+# Notificações: pedir para notificar (Android 13+) e reagendar os lembretes quando o celular reinicia.
+[tool.flet.android.permission]
+"android.permission.POST_NOTIFICATIONS" = true
+"android.permission.RECEIVE_BOOT_COMPLETED" = true

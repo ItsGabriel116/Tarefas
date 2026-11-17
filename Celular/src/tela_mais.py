@@ -4,7 +4,7 @@ from datetime import datetime
 import flet as ft
 
 from dados import fmt_reais
-from tela_base import CYBER_CIANO, CYBER_VERMELHO, VERSAO_APP, cyberpunk_ativo, moeda, txt
+from tela_base import CYBER_CIANO, CYBER_VERMELHO, VERSAO_APP, bloco, cyberpunk_ativo, moeda, txt
 
 
 class MaisTela:
@@ -16,7 +16,7 @@ class MaisTela:
 
         def cartao(titulo, valor, com_moeda=False, sub=None):
             linha = [txt(valor, 20, True)] + ([moeda(18)] if com_moeda else [])
-            return ft.Container(
+            return bloco(
                 expand=True, padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
                 content=ft.Column([txt(titulo, 11, cor=cinza), ft.Row(linha, spacing=4), txt(sub or " ", 10, cor=cinza)], spacing=2))
 
@@ -43,7 +43,7 @@ class MaisTela:
                                  segments=[ft.Segment(value="Semanas", label=ft.Text("Semanas")), ft.Segment(value="Dias", label=ft.Text("Dias"))],
                                  on_change=self.trocar_grafico)
         titulo = "Pontos ganhos por semana (8 últimas)" if self.modo_grafico == "Semanas" else "Pontos ganhos por dia (14 últimos)"
-        grafico = ft.Container(
+        grafico = bloco(
             padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
             content=ft.Column([ft.Row([txt(titulo, 13, True, expand=True), seg]), ft.Container(height=6),
                                ft.Container(ft.Row(barras, spacing=3, vertical_alignment=ft.CrossAxisAlignment.END), height=175)], spacing=4))
@@ -59,7 +59,7 @@ class MaisTela:
                 ], spacing=8))
             linhas.append(txt("Média das 4 semanas anteriores.", 10, cor=cinza))
             controles.append(ft.Container(
-                ft.Container(ft.Column(linhas, spacing=6), padding=12, border_radius=12,
+                bloco(ft.Column(linhas, spacing=6), padding=12, border_radius=12,
                              bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH),
                 padding=ft.Padding.only(left=12, right=12, bottom=12)))
         return ft.ListView(controls=controles, expand=True)

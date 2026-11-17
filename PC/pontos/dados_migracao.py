@@ -42,6 +42,7 @@ class MigracaoMixin:
             t.setdefault("dias", [])
             t.setdefault("intervalo", None)
             t.setdefault("limite", None)
+            t.setdefault("subtarefas", [])
             t.setdefault("ultima_conclusao", None)
             t.setdefault("concluida", False)
             t.setdefault("concluida_em", None)

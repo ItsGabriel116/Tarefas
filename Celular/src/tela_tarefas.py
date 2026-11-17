@@ -6,10 +6,10 @@ import flet as ft
 
 from dados import (
     DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, nome_contem, intervalo_valido, limite_valido,
-    limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, texto_proxima,
-    texto_progresso,
+    limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, subtarefa_feita,
+    subtarefas_feitas, texto_proxima, texto_progresso,
 )
-from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, cyberpunk_ativo, halloween_ativo, moeda, txt
+from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, halloween_ativo, moeda, txt, vibrar
 
 
 LARGURA_SELO = 66  # selo de pontos dos cartões de tarefa: cabe "+100" sem sobrar espaço com "+5"
@@ -253,7 +253,7 @@ class TarefasTela:
         if not aguardando:
             return None
         pontos = sum(self.dados.pontos_da_tarefa(t) for t in aguardando)
-        return ft.Container(
+        return bloco(
             margin=ft.Margin.symmetric(horizontal=10, vertical=4),
             padding=ft.Padding.only(left=14, right=8, top=4, bottom=4),
             bgcolor=ft.Colors.PRIMARY_CONTAINER, border_radius=12,
@@ -430,6 +430,8 @@ class TarefasTela:
         coluna = [titulo]
         if trechos:  # alinhada com o texto do título (10 do ponto + 8 de espaço)
             coluna.append(ft.Container(ft.Text(spans=trechos, size=12), padding=ft.Padding.only(left=18)))
+        if t.get("subtarefas"):
+            coluna.append(self._lista_subtarefas(t, fora or feita or aguardando_resgate))
 
         if aguardando_resgate and not fora:
             fim = ft.FilledButton(
@@ -457,7 +459,7 @@ class TarefasTela:
                 width=LARGURA_SELO if pts < 1000 else None, alignment=ft.Alignment.CENTER,
             )
         menu = ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT, icon_size=20, tooltip="Mais opções")
-        return ft.Container(
+        return bloco(
             margin=ft.Margin.symmetric(horizontal=10, vertical=3),
             padding=ft.Padding.only(left=4, right=2, top=6, bottom=6),
             bgcolor=ft.Colors.SURFACE_CONTAINER, border_radius=12,
@@ -466,6 +468,36 @@ class TarefasTela:
             content=ft.Row([inicio, ft.Column(coluna, spacing=2, expand=True), fim, menu],
                            vertical_alignment=centro, spacing=6),
         )
+
+    def _lista_subtarefas(self, t, travada):
+        """As subtarefas embaixo do nome: cada uma marcável com um toque (travadas com a tarefa já marcada)."""
+        feitas, total = subtarefas_feitas(self.dados.d, t)
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        linhas = [txt(f"Subtarefas {feitas}/{total}", 11, cor=cinza)]
+        for s in t["subtarefas"]:
+            marcada = subtarefa_feita(self.dados.d, t, s)
+            linhas.append(ft.Container(
+                ft.Row([ft.Icon(ft.Icons.CHECK_BOX if marcada else ft.Icons.CHECK_BOX_OUTLINE_BLANK, size=18,
+                                color=ft.Colors.PRIMARY if marcada else cinza),
+                        txt(s["nome"], 13, cor=cinza if marcada else None, expand=True,
+                            style=ft.TextStyle(decoration=ft.TextDecoration.LINE_THROUGH) if marcada else None)],
+                       spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(vertical=3), ink=not travada, border_radius=6,
+                on_click=None if travada else (lambda e, i=t["id"], si=s["id"]: self.alternar_subtarefa(i, si)),
+                key=f"sub_{t['id']}_{s['id']}"))
+        return ft.Container(ft.Column(linhas, spacing=0), padding=ft.Padding.only(left=18, top=2))
+
+    def alternar_subtarefa(self, id_, sub_id):
+        self._esquecer_linha(id_)
+        ok, msg = self.dados.alternar_subtarefa(id_, sub_id)
+        if ok:
+            vibrar(self.page)
+            t = self.dados._achar("tarefas", id_)
+            if t and t.get("resgate_pendente") and self.prefs.get("resgate_automatico"):
+                ok, msg = self.dados.resgatar_tarefa(id_)
+        if msg:
+            self.aviso(msg)
+        self.render()
 
     def alternar(self, id_):
         self._esquecer_linha(id_)
@@ -552,6 +584,10 @@ class TarefasTela:
         dif = ft.Dropdown(label="Dificuldade", value=t["dificuldade"] if t else "media", key="campo_dif",
                           options=[ft.DropdownOption(key=k, text=v) for k, v in DIFICULDADES.items()])
         dias_sel = set(t.get("dias", [])) if t else set()
+        subtarefas = ft.TextField(
+            label="Subtarefas (opcional, uma por linha)", multiline=True, min_lines=2, max_lines=8,
+            value="\n".join(s["nome"] for s in (t or {}).get("subtarefas") or []), key="campo_subtarefas",
+            helper="A última marcada conclui a tarefa.")
         chips = []
 
         def alternar_dia(e, i):
@@ -617,7 +653,7 @@ class TarefasTela:
 
         tipo.on_select = tipo_mudou
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
-        self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana}
+        self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana, "subtarefas": subtarefas}
 
         def salvar():
             if not (nome.value or "").strip():
@@ -664,11 +700,13 @@ class TarefasTela:
                     return False
                 intervalo = {"cada": n, "unidade": unidade.value or "dias", "inicio": primeira.isoformat()}
                 dias = []
+            itens = (subtarefas.value or "").splitlines()
             if t:
-                self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias, intervalo, limite)
+                self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias, intervalo, limite, subtarefas=itens)
             else:
-                self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias, intervalo, limite)
+                self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias, intervalo, limite,
+                                            subtarefas=itens)
                 self.tipo = tipo.value
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
-                     ft.Column([nome, tipo, dif, bloco_dias, bloco_semanal, erro], tight=True, spacing=12, width=340), salvar)
+                     ft.Column([nome, tipo, dif, bloco_dias, bloco_semanal, subtarefas, erro], tight=True, spacing=12, width=340), salvar)

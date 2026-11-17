@@ -2,6 +2,11 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.4.2 — subtarefas do celular
+
+- **Subtarefas criadas no celular (app 1.2.0) aparecem no PC:** embaixo do nome, "Subtarefas 1/3"; passe o mouse para ver a lista, com ✓ nas feitas. Editar a tarefa no PC mantém as subtarefas.
+- **Núcleo compartilhado:** as subtarefas sincronizam nos dois sentidos e recomeçam junto com a tarefa; tarefas antigas ganham a lista vazia ao abrir.
+
 ## PC 1.4.1 — limpeza de código morto
 
 - **Código morto removido (sem mudança de comportamento):**
