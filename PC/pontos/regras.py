@@ -450,6 +450,25 @@ def periodo_da_tarefa(d, t, hoje=None):
     return "unico"
 
 
+def subtarefas_feitas(d, t, hoje=None):
+    """(feitas, total) das subtarefas no período atual da tarefa. Com a tarefa marcada ou concluída, todas contam
+    como feitas. Uma subtarefa está feita quando o seu "feita" é o período atual: no período seguinte (outro dia,
+    outra semana, outra rodada) ela volta a ficar em aberto sozinha."""
+    subs = t.get("subtarefas") or []
+    if not subs:
+        return 0, 0
+    if t.get("concluida") or t.get("resgate_pendente"):
+        return len(subs), len(subs)
+    periodo = periodo_da_tarefa(d, t, hoje)
+    return sum(1 for s in subs if s.get("feita") == periodo), len(subs)
+
+
+def subtarefa_feita(d, t, s, hoje=None):
+    if t.get("concluida") or t.get("resgate_pendente"):
+        return True
+    return s.get("feita") == periodo_da_tarefa(d, t, hoje)
+
+
 def rodada_da_semana(d, t, hoje=None):
     """Quantas vezes a tarefa semanal foi aberta nesta semana (1 = normal; 2 em diante = reativada)."""
     if t.get("tipo") != "semanal":

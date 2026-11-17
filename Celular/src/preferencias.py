@@ -5,6 +5,8 @@
 - redesenho_parcial: False desliga o reaproveitamento dos cartões da aba Tarefas (padrão: ligado).
 - lembrete_resgate: False desliga o lembrete da noite de tarefas aguardando resgate (padrão: ligado).
 - busca_ao_digitar: False faz a busca de tarefas valer só ao confirmar no teclado (padrão: enquanto digita).
+- notificacoes: True liga o lembrete diário por notificação do Android (padrão: desligado; pede permissão).
+- hora_notificacao: hora (6 a 23) do lembrete diário (padrão: 19).
 - lembrete_resgate_dia: dia (aaaa-mm-dd) em que o lembrete já foi mostrado (no máximo uma vez por dia).
 """
 import json

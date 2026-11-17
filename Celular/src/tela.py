@@ -16,12 +16,13 @@ from datetime import date, datetime, time as hora, timedelta
 import flet as ft
 
 import atualizador
+import notificacoes
 import preferencias
 import fundos
 import wifi_cliente
 from dados import Dados
 from tela_base import (
-    CYBER_AMARELO, CYBER_ESQUEMA, CYBER_FUNDO, HALLOWEEN_COR, HALLOWEEN_FUNDO, TEMAS, VERSAO_APP, caminho_dados,
+    CYBER_AMARELO, CYBER_CANTO, CYBER_ESQUEMA, CYBER_FUNDO, HALLOWEEN_COR, HALLOWEEN_FUNDO, TEMAS, VERSAO_APP, caminho_dados,
     definir_cyberpunk, definir_halloween_permitido, halloween_ativo,
 )
 from tela_dados import DadosTela
@@ -73,6 +74,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.cache_imagens = {}  # miniaturas já prontas na memória: (foto, tamanho) -> bytes (None = foto não existe)
         self.campos = {}  # controles do diálogo aberto (usado também pelos testes)
 
+        self.notificador = notificacoes.Notificador(page)  # lembretes do Android (só no APK; senão, fica parado)
         self.seletor = ft.FilePicker()
         page.services.append(self.seletor)
         # No Flet 1.x abrir um endereço é feito pelo serviço UrlLauncher (page.launch_url não existe mais)
@@ -140,7 +142,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
 
     def lembrar_resgate(self):
         """À noite, ao abrir (ou voltar ao) app: lembra das tarefas marcadas e não resgatadas, uma vez por dia.
-        (Notificação do Android com o app fechado precisaria de uma extensão nativa do Flet.)"""
+        (Com o app fechado, quem lembra é a notificação opcional: veja notificacoes.py.)"""
         try:
             self.dados.verificar_resets()  # pendências de dias anteriores já entram sozinhas
             texto = preferencias.lembrete_resgate(self.prefs, self.dados.quantas_aguardando_resgate())
@@ -194,6 +196,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
                 self.dados.backup_diario()  # uma cópia completa por dia; depois da primeira, só confere o dia
             except Exception:
                 logging.exception("Falha ao guardar a cópia diária dos dados")
+            await self.atualizar_lembretes()  # refaz a agenda só se o que falta mudou (barato quando não mudou)
             alterou = self.dados.alteracoes != self._alt_sinc
             espera = min(300, wifi_cliente.INTERVALO * (2 ** min(falhas, 4))) if falhas else wifi_cliente.INTERVALO
             if self._pedir_sync or (alterou and not falhas) or laco.time() - ultimo >= espera:
@@ -212,6 +215,16 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
                 await asyncio.wait_for(evento.wait(), timeout=max(1.0, prazo))
             except asyncio.TimeoutError:
                 pass
+
+    async def atualizar_lembretes(self):
+        """Agenda os lembretes dos próximos dias (ou cancela todos, se estiverem desligados)."""
+        if not self.notificador.disponivel:
+            return
+        planos = []
+        if self.prefs.get("notificacoes"):
+            hora = self.prefs.get("hora_notificacao", notificacoes.HORA_PADRAO)
+            planos = notificacoes.planejar(self.dados, hora=hora)
+        await self.notificador.reagendar(planos)
 
     async def sincronizar_uma_vez(self, ip, token):
         """Uma tentativa de sincronização; guarda o resultado para mostrar na tela. Retorna (deu_certo, mensagem)."""
@@ -279,7 +292,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         definir_cyberpunk(self.tema.get("estilo") == "cyberpunk")
         if self.tema.get("estilo") == "cyberpunk":  # sempre escuro, com as cores próprias (ignora cor e fundo)
             try:
-                tema = ft.Theme(color_scheme_seed=CYBER_AMARELO, color_scheme=ft.ColorScheme(**CYBER_ESQUEMA))
+                tema = ft.Theme(color_scheme_seed=CYBER_AMARELO, color_scheme=ft.ColorScheme(**CYBER_ESQUEMA),
+                                **self._cantos_cortados())
             except (TypeError, ValueError, AttributeError):
                 logging.warning("Este Flet não aceita o esquema de cores do tema Cyberpunk", exc_info=True)
                 tema = ft.Theme(color_scheme_seed=CYBER_AMARELO)
@@ -294,6 +308,27 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self.tema["modo"], ft.ThemeMode.DARK
         )
         self.page.dark_theme, self.page.bgcolor = self._tema_escuro(cor, halloween)
+
+    @staticmethod
+    def _cantos_cortados():
+        """Botões, chips, diálogos e avisos com os cantos cortados em diagonal, como nas telas do Cyberpunk 2077."""
+        def corte(r=CYBER_CANTO):
+            return ft.BeveledRectangleBorder(radius=r)
+        estilo = ft.ButtonStyle(shape=corte(8))
+        return dict(
+            filled_button_theme=ft.FilledButtonTheme(style=estilo),
+            outlined_button_theme=ft.OutlinedButtonTheme(style=estilo),
+            text_button_theme=ft.TextButtonTheme(style=estilo),
+            button_theme=ft.ButtonTheme(style=estilo),
+            segmented_button_theme=ft.SegmentedButtonTheme(style=estilo),
+            chip_theme=ft.ChipTheme(shape=corte(6)),
+            floating_action_button_theme=ft.FloatingActionButtonTheme(shape=corte(14)),
+            dialog_theme=ft.DialogTheme(shape=corte(16)),
+            snackbar_theme=ft.SnackBarTheme(shape=corte(8)),
+            popup_menu_theme=ft.PopupMenuTheme(shape=corte(8)),
+            card_theme=ft.CardTheme(shape=corte()),
+            navigation_bar_theme=ft.NavigationBarTheme(indicator_shape=corte(8)),
+        )
 
     def _tema_escuro(self, cor, halloween):
         """Tema do modo escuro e fundo da página. O fundo escolhido (Ônix, Meia-noite...) só vale no modo escuro, e

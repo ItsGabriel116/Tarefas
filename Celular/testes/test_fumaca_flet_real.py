@@ -185,6 +185,12 @@ class FumacaFletRealTests(unittest.TestCase):
         moeda = tela_base.moeda(14)
         self.assertEqual((type(moeda).__name__, moeda.value), ("Text", "€$"))  # pontos em eurodólares
         self.assertFalse(tela_base.halloween_ativo())  # o tema escolhido vale por cima do sazonal
+        ft = tela_base.ft
+        self.assertIsInstance(t.page.dark_theme.filled_button_theme.style.shape, ft.BeveledRectangleBorder)
+        t.render()
+        cartao = t.linha_tarefa(t.dados.d["tarefas"][0])
+        self.assertIsInstance(cartao, ft.Card)  # cantos cortados nos cartões
+        self.assertIsInstance(cartao.shape, ft.BeveledRectangleBorder)
         for aba in (0, 1, 2):  # tarefas, recompensas e estatísticas montam com o tema
             t.aba = aba
             t.render()
@@ -218,6 +224,31 @@ class FumacaFletRealTests(unittest.TestCase):
         t.page.show_dialog.reset_mock()
         t._avisar_se_atualizou()  # só na primeira abertura
         t.page.show_dialog.assert_not_called()
+
+    def test_subtarefas_no_cartao_e_no_formulario(self):
+        t = self.tela
+        t.tipo = "outra"
+        t.dados.adicionar_tarefa("Limpar o quarto", "outra", "facil", subtarefas=["Cama", "Chão"])
+        tarefa = t.dados.d["tarefas"][0]
+        t.aba, t.sub = 0, None
+        t.render()
+        t.alternar_subtarefa(tarefa["id"], tarefa["subtarefas"][0]["id"])
+        t.alternar_subtarefa(tarefa["id"], tarefa["subtarefas"][1]["id"])  # a última marca a tarefa
+        self.assertTrue(t.dados._achar("tarefas", tarefa["id"]).get("resgate_pendente"))
+        t.dialogo_tarefa(tarefa["id"])
+        self.assertEqual(t.campos["subtarefas"].value, "Cama\nChão")
+
+    def test_configuracoes_com_lembrete_diario(self):
+        t = self.tela
+        t.aba, t.sub = 3, "config"
+        t.render()  # sem o plugin: a opção aparece desligada
+        t.notificador = mock.MagicMock(disponivel=True)
+        t._guardar_pref(notificacoes=True, hora_notificacao=21)
+        t.render()  # com o plugin: o interruptor e a hora
+        t.trocar_hora_notificacao(mock.MagicMock(control=mock.MagicMock(value="7")))
+        self.assertEqual(t.prefs["hora_notificacao"], 7)
+        t.trocar_notificacoes(mock.MagicMock(control=mock.MagicMock(value=False)))
+        self.assertFalse(t.prefs["notificacoes"])
 
     def test_temas_e_fundos(self):
         t = self.tela
