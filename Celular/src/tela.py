@@ -21,7 +21,8 @@ import fundos
 import wifi_cliente
 from dados import Dados
 from tela_base import (
-    HALLOWEEN_COR, HALLOWEEN_FUNDO, TEMAS, VERSAO_APP, caminho_dados, definir_halloween_permitido, halloween_ativo,
+    CYBER_AMARELO, CYBER_ESQUEMA, CYBER_FUNDO, HALLOWEEN_COR, HALLOWEEN_FUNDO, TEMAS, VERSAO_APP, caminho_dados,
+    definir_cyberpunk, definir_halloween_permitido, halloween_ativo,
 )
 from tela_dados import DadosTela
 from tela_mais import MaisTela
@@ -265,6 +266,17 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         # Em outubro, o tema de Halloween é automático e não modifica a preferência
         # normal do usuário. Em novembro, a aparência configurada volta a valer.
         definir_halloween_permitido(self.tema.get("halloween", True))
+        definir_cyberpunk(self.tema.get("estilo") == "cyberpunk")
+        if self.tema.get("estilo") == "cyberpunk":  # sempre escuro, com as cores próprias (ignora cor e fundo)
+            try:
+                tema = ft.Theme(color_scheme_seed=CYBER_AMARELO, color_scheme=ft.ColorScheme(**CYBER_ESQUEMA))
+            except (TypeError, ValueError, AttributeError):
+                logging.warning("Este Flet não aceita o esquema de cores do tema Cyberpunk", exc_info=True)
+                tema = ft.Theme(color_scheme_seed=CYBER_AMARELO)
+            self.page.theme = self.page.dark_theme = tema
+            self.page.theme_mode = ft.ThemeMode.DARK
+            self.page.bgcolor = CYBER_FUNDO
+            return
         halloween = halloween_ativo()
         cor = HALLOWEEN_COR if halloween else self.tema["cor"]
         self.page.theme = ft.Theme(color_scheme_seed=cor)

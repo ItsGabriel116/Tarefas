@@ -4,7 +4,7 @@ from datetime import datetime
 import flet as ft
 
 from dados import fmt_reais
-from tela_base import VERSAO_APP, moeda, txt
+from tela_base import CYBER_CIANO, CYBER_VERMELHO, VERSAO_APP, cyberpunk_ativo, moeda, txt
 
 
 class MaisTela:
@@ -96,7 +96,10 @@ class MaisTela:
                 quando = datetime.fromisoformat(h["data"]).astimezone().strftime("%d/%m %H:%M")
             except ValueError:
                 quando = h["data"][:16]
-            cor = ft.Colors.GREEN_400 if h["pontos"] > 0 else ft.Colors.RED_300
+            if cyberpunk_ativo():
+                cor = CYBER_CIANO if h["pontos"] > 0 else CYBER_VERMELHO
+            else:
+                cor = ft.Colors.GREEN_400 if h["pontos"] > 0 else ft.Colors.RED_300
             sinal = "+" if h["pontos"] > 0 else ""
             linhas.append(ft.Container(
                 padding=ft.Padding.symmetric(horizontal=16, vertical=5),
