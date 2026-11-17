@@ -161,6 +161,36 @@ class FumacaFletRealTests(unittest.TestCase):
         self.assertEqual(len(t.dados.d["tarefas"]), 3)
         self.assertIsNotNone(lista)
 
+    def test_tema_cyberpunk(self):
+        import tela_base
+        t = self.tela
+        t.dados.adicionar_tarefa("Varrer", "diaria", "dificil")
+        t.dados.adicionar_recompensa("Mouse", 100.0)
+        t.aba, t.sub = 0, None
+        t.render()
+        t.trocar_cyberpunk(mock.MagicMock(control=mock.MagicMock(value=True)))
+        self.assertEqual(t.tema["estilo"], "cyberpunk")
+        self.assertTrue(tela_base.cyberpunk_ativo())
+        self.assertEqual(t.page.theme_mode, tela_base.ft.ThemeMode.DARK)
+        self.assertEqual(t.page.bgcolor, tela_base.CYBER_FUNDO)
+        self.assertEqual(t.page.dark_theme.color_scheme.primary, tela_base.CYBER_AMARELO)
+        moeda = tela_base.moeda(14)
+        self.assertEqual((type(moeda).__name__, moeda.value), ("Text", "€$"))  # pontos em eurodólares
+        self.assertFalse(tela_base.halloween_ativo())  # o tema escolhido vale por cima do sazonal
+        for aba in (0, 1, 2):  # tarefas, recompensas e estatísticas montam com o tema
+            t.aba = aba
+            t.render()
+        t.sub = "historico"
+        t.render()
+        t.sub = "config"
+        t.render()
+        t.sub = None
+        cor, modo = t.tema["cor"], t.tema["modo"]
+        t.trocar_cyberpunk(mock.MagicMock(control=mock.MagicMock(value=False)))
+        self.assertFalse(tela_base.cyberpunk_ativo())
+        self.assertEqual((t.tema["cor"], t.tema["modo"]), (cor, modo))  # a aparência de antes volta
+        self.assertEqual(type(tela_base.moeda(14)).__name__, "Image")
+
     def test_temas_e_fundos(self):
         t = self.tela
         for chave in ("onix", "ameixa", "padrao"):
