@@ -2,6 +2,12 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.1.5 — atualização mais clara
+
+- **Atualização sem o "app fantasma" confuso.** Ao tocar em "Buscar e baixar atualização", antes de abrir o navegador o app troca para uma tela "Atualizando para a versão X", com os três passos (baixar, instalar, abrir pelo instalador) e um botão para voltar. É essa imagem que o Android guarda nos apps recentes, então o card que sobra depois da instalação deixa de mostrar a versão antiga do app. Tocar nele abre a versão nova normalmente.
+- **Aviso "Atualizado: versão X → Y"** na primeira abertura depois de instalar uma versão nova. (Começa a valer a partir da próxima atualização: esta versão só anota em qual você está.)
+- **Por que o card não some sozinho:** tirar um app da lista de recentes exige um comando nativo do Android que o Flet não oferece. Se ele continuar lá, é só arrastá-lo para fora; não há outro app rodando.
+
 ## 1.1.4 — tema Cyberpunk mais suave, botões e desempenho organizados
 
 - **Tema Cyberpunk mais confortável.** O amarelo neon cheio cansava a vista em botões e barras grandes. O amarelo ficou 31% menos brilhante (`#D9C93B`), o vermelho 14% (`#E0304F`), o ciano 20% (`#3FC1D1`) e o texto 15%. Tudo continua bem legível: texto preto no botão amarelo tem contraste 12,4:1 (o mínimo recomendado é 4,5:1).
