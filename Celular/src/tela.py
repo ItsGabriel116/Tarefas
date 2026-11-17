@@ -96,6 +96,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         page.navigation_bar = self.nav
         page.add(ft.SafeArea(expand=True, content=ft.Column([self.cabecalho_box, self.corpo], expand=True, spacing=0)))
         self.render()
+        self._avisar_se_atualizou()
         if self.dados.aviso_recuperacao:
             self._mostrar_aviso_recuperacao(self.dados.aviso_recuperacao)
         else:
@@ -127,6 +128,15 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         if "resume" in str(getattr(e, "state", getattr(e, "data", ""))).lower():
             self.pedir_sincronizacao()
             self.lembrar_resgate()
+
+    def _avisar_se_atualizou(self):
+        """Na primeira abertura depois de instalar uma versão nova, confirma que a atualização entrou."""
+        anterior = self.prefs.get("versao_vista")
+        if anterior == VERSAO_APP:
+            return
+        self._guardar_pref(versao_vista=VERSAO_APP)
+        if anterior:
+            self.aviso(f"Atualizado: versão {anterior} → {VERSAO_APP}.")
 
     def lembrar_resgate(self):
         """À noite, ao abrir (ou voltar ao) app: lembra das tarefas marcadas e não resgatadas, uma vez por dia.
@@ -328,7 +338,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.aplicar_tema()
         self.cabecalho_box.content = self.v_cabecalho()
         if self.sub:
-            corpo = {"historico": self.v_historico, "config": self.v_config, "dados": self.v_dados}[self.sub]()
+            corpo = {"historico": self.v_historico, "config": self.v_config, "dados": self.v_dados,
+                     "atualizando": self.v_atualizando}[self.sub]()
             # Subtelas de Configurações/Histórico não participam da navegação por gestos.
             self.corpo.content = corpo
         else:
