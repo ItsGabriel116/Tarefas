@@ -403,7 +403,15 @@ jobs:
           echo "Flet $FLET_VERSAO; limpeza do APK: $LIMPAR; opções: ${EXTRA[*]}"
           INICIO=$SECONDS
           cd Celular
-          flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
+          # a primeira passada falha no Gradle (o plugin pede "desugaring", que o comando abaixo liga): só precisa
+          # deixar o projeto Android pronto em build/flutter
+          if ! flet build apk --yes --no-rich-output -v "${EXTRA[@]}"; then
+            echo "Primeira passada sem o ajuste das notificações falhou (esperado); ajustando o projeto Android."
+          fi
+          if [[ ! -f build/flutter/android/app/build.gradle.kts ]]; then
+            echo "::error::O flet build não gerou o projeto Android (build/flutter)."
+            exit 1
+          fi
           flet-android-notifications-patch --project-root build/flutter
           rm -f build/apk/*.apk
           flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
