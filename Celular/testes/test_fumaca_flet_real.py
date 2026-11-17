@@ -199,6 +199,26 @@ class FumacaFletRealTests(unittest.TestCase):
         self.assertEqual((t.tema["cor"], t.tema["modo"]), (cor, modo))  # a aparência de antes volta
         self.assertEqual(type(tela_base.moeda(14)).__name__, "Image")
 
+    def test_tela_de_atualizacao_e_aviso_de_versao_nova(self):
+        import tela_base
+        t = self.tela
+        t.versao_baixando = "9.9.9"
+        t.sub = "atualizando"
+        t.render()  # a tela que fica nos recentes enquanto o APK é baixado e instalado
+        corpo = t.corpo.content
+        self.assertEqual(corpo.key, "tela_atualizando")
+        textos = [getattr(c, "value", "") for c in corpo.content.controls]
+        self.assertIn("Atualizando para a versão 9.9.9", textos)
+        t.prefs["versao_vista"] = "0.0.1"  # abriu pela primeira vez depois de atualizar
+        t.page.show_dialog.reset_mock()
+        t._avisar_se_atualizou()
+        aviso = t.page.show_dialog.call_args[0][0].content.value
+        self.assertEqual(aviso, f"Atualizado: versão 0.0.1 → {tela_base.VERSAO_APP}.")
+        self.assertEqual(t.prefs["versao_vista"], tela_base.VERSAO_APP)
+        t.page.show_dialog.reset_mock()
+        t._avisar_se_atualizou()  # só na primeira abertura
+        t.page.show_dialog.assert_not_called()
+
     def test_temas_e_fundos(self):
         t = self.tela
         for chave in ("onix", "ameixa", "padrao"):

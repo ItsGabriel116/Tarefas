@@ -113,6 +113,31 @@ class DadosTela:
     def trocar_lembrete_resgate(self, e):
         self._guardar_pref(lembrete_resgate=bool(e.control.value))
 
+    def v_atualizando(self):
+        """Tela mostrada enquanto o APK novo é baixado e instalado fora do app."""
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        versao = getattr(self, "versao_baixando", "")
+        passos = [
+            "O download abre no navegador.",
+            "Quando terminar, toque na notificação do download e instale.",
+            "Abra o app pelo botão “Abrir” do instalador. Se este app ainda aparecer nos recentes, pode fechá-lo.",
+        ]
+        return ft.Container(ft.Column([
+            ft.Icon(ft.Icons.SYSTEM_UPDATE, size=56, color=ft.Colors.PRIMARY),
+            txt(f"Atualizando para a versão {versao}" if versao else "Atualizando o app", 20, True,
+                text_align=ft.TextAlign.CENTER),
+            txt(f"Esta é a versão {self.versao_app}. Seus dados ficam guardados.", 13, cor=cinza,
+                text_align=ft.TextAlign.CENTER),
+            ft.Container(height=8),
+            *[ft.Row([txt(f"{i}.", 14, True, cor=ft.Colors.PRIMARY), txt(p, 14, expand=True)],
+                     vertical_alignment=ft.CrossAxisAlignment.START, spacing=8)
+              for i, p in enumerate(passos, 1)],
+            ft.Container(height=8),
+            ft.OutlinedButton("Voltar ao app", icon=ft.Icons.ARROW_BACK, key="voltar_atualizacao",
+                              on_click=lambda e: self.ir("dados")),
+        ], spacing=10, horizontal_alignment=ft.CrossAxisAlignment.CENTER, scroll=ft.ScrollMode.AUTO),
+            padding=24, expand=True, alignment=ft.Alignment.CENTER, key="tela_atualizando")
+
     def trocar_cyberpunk(self, e):
         self.dados.definir_tema(estilo="cyberpunk" if e.control.value else None)
         self._esquecer_linha()  # os cartões mudam de cor e de moeda: refeitos do zero
@@ -223,9 +248,13 @@ class DadosTela:
                 info, texto = await asyncio.to_thread(atualizador.procurar_atualizacao, repo, token, self.versao_app)
                 if info:
                     link = await asyncio.to_thread(atualizador.link_do_apk, repo, token, info["asset_id"])
-                    texto += (" Abrindo o navegador para baixar… quando terminar, toque na notificação do download para instalar. "
-                              "Se o download não terminar, use o botão da página de Releases abaixo.")
+                    # Antes de ir para o navegador, a tela vira "Atualizando…". É a imagem que o Android guarda nos
+                    # apps recentes: depois de instalar, o card antigo mostra isso, e não a versão velha do app.
+                    self.versao_baixando = info["versao"]
+                    self.sub = "atualizando"
+                    self.render()
                     await self.abrir_endereco(link)
+                    return
                 status_atu.value = texto
                 status_atu.color = ft.Colors.GREEN_400
             except atualizador.ErroAtualizacao as erro:
