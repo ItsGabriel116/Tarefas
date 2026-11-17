@@ -2,6 +2,14 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.1.3 — tema Cyberpunk
+
+- **Tema Cyberpunk** (Mais → Configurações → Aparência, só neste aparelho): amarelo e vermelho neon sobre quase preto, com ciano de apoio.
+  - Os pontos aparecem em **eurodólares (€$)** em todo o app: cabeçalho, selos das tarefas, recompensas, meta e histórico.
+  - As bolinhas de dificuldade viram ciano (fácil), amarelo (média) e vermelho (difícil); no histórico, ganhos em ciano e gastos em vermelho.
+  - Sempre escuro. Enquanto ligado, vale por cima do modo, da cor de destaque, do fundo e do tema de Halloween; ao desligar, a aparência de antes volta como estava.
+- Só o celular: o PC não muda e a sincronização não leva o tema (a aparência já era de cada aparelho).
+
 ## 1.1.2 — limpeza de código morto
 
 - **Código morto removido (sem mudança de comportamento):** `_wifi_em_execucao` (atribuído e nunca usado); duas variáveis sem uso no início do deslize entre abas; `import datetime` repetido dentro de duas funções; e `_busca_viva`, que guardava o mesmo campo duas vezes, virou `_campo_busca`.

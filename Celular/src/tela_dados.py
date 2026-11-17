@@ -80,7 +80,12 @@ class DadosTela:
             txt("Bônus por sequência de dias", 15, True), seq_ativa, ft.Row([seq_bonus, seq_teto], spacing=8),
             txt("A sequência sobe 1 dia quando você conclui todas as recorrentes do dia.", 11, cor=cinza),
             ft.FilledButton("Salvar", icon=ft.Icons.SAVE, on_click=salvar, key="salvar_config"), msg,
-            ft.Divider(), txt("Aparência (só neste aparelho)", 15, True), modo, txt("Cor de destaque", 12, cor=cinza), cores,
+            ft.Divider(), txt("Aparência (só neste aparelho)", 15, True),
+            ft.Switch(label="Tema Cyberpunk (amarelo e vermelho neon, pontos em €$)", key="cyberpunk",
+                      value=self.tema.get("estilo") == "cyberpunk", on_change=self.trocar_cyberpunk),
+            *([txt("Com o tema Cyberpunk ligado, o modo, a cor e o fundo abaixo ficam guardados e voltam ao desligar.",
+                   11, cor=cinza)] if self.tema.get("estilo") == "cyberpunk" else []),
+            modo, txt("Cor de destaque", 12, cor=cinza), cores,
             txt(f"Fundo (modo escuro): {fundos.FUNDOS[escolhido][0]}", 12, cor=cinza), amostras,
             ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
                       key="resgate_automatico", on_change=self.trocar_resgate_automatico),
@@ -107,6 +112,11 @@ class DadosTela:
 
     def trocar_lembrete_resgate(self, e):
         self._guardar_pref(lembrete_resgate=bool(e.control.value))
+
+    def trocar_cyberpunk(self, e):
+        self.dados.definir_tema(estilo="cyberpunk" if e.control.value else None)
+        self._esquecer_linha()  # os cartões mudam de cor e de moeda: refeitos do zero
+        self.render()
 
     def trocar_halloween(self, e):
         self.dados.definir_tema(halloween=bool(e.control.value))
