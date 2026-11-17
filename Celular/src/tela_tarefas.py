@@ -9,7 +9,7 @@ from dados import (
     limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, texto_proxima,
     texto_progresso,
 )
-from tela_base import halloween_ativo, moeda, txt
+from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, cyberpunk_ativo, halloween_ativo, moeda, txt
 
 
 LARGURA_SELO = 66  # selo de pontos dos cartões de tarefa: cabe "+100" sem sobrar espaço com "+5"
@@ -99,7 +99,8 @@ class TarefasTela:
 
     def _assinatura_linha(self, t, fora):
         """Tudo o que muda o desenho de um cartão de tarefa; igual à de antes = o cartão pode ser reaproveitado."""
-        return json.dumps([t, fora, self.dados.pontos_da_tarefa(t), halloween_ativo(), date.today().isoformat()],
+        return json.dumps([t, fora, self.dados.pontos_da_tarefa(t), halloween_ativo(), cyberpunk_ativo(),
+                           date.today().isoformat()],
                           sort_keys=True, default=str)
 
     def _linha_reaproveitada(self, t, fora=False):
@@ -352,7 +353,8 @@ class TarefasTela:
         centro = ft.CrossAxisAlignment.CENTER
         atrasada = self._esta_atrasada(t)
         # Indicador visual compacto de dificuldade: verde=fácil, amarelo=médio, vermelho=difícil.
-        cores_dificuldade = {"facil": "#43A047", "media": "#FBC02D", "dificil": "#E53935"}
+        cores_dificuldade = ({"facil": CYBER_CIANO, "media": CYBER_AMARELO, "dificil": CYBER_VERMELHO} if cyberpunk_ativo()
+                             else {"facil": "#43A047", "media": "#FBC02D", "dificil": "#E53935"})
         cor_dificuldade = cores_dificuldade.get(t["dificuldade"], "#FBC02D")
         ponto = ft.Container(width=10, height=10, bgcolor=cor_dificuldade, border_radius=5)
 
