@@ -338,7 +338,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         montado = time.perf_counter()
         self.page.update()
         # quanto custou montar a tela (Python) e mandá-la ao aparelho (Flet): aparece em Dados e sincronização
-        nome = self.sub or ("tarefas", "recompensas", "mais")[min(self.aba, 2)]
+        nome = self.sub or ("tarefas", "recompensas", "stats", "mais")[min(self.aba, 3)]
         self.tempos_de_tela.append((nome, (montado - inicio) * 1000, (time.perf_counter() - montado) * 1000))
 
     def mudar_aba(self, e):

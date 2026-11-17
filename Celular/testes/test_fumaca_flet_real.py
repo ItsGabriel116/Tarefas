@@ -141,8 +141,16 @@ class FumacaFletRealTests(unittest.TestCase):
         lista = t.v_tarefas(reutilizar=False)
         self.assertEqual(len(t._linhas_novas), 1)
         self.assertGreaterEqual(len(t.tempos_de_tela), 2)
+        t.sub = None
+        t.aba = 2
+        t.render()
+        self.assertEqual(t.tempos_de_tela[-1][0], "stats")  # a aba Estatísticas é medida com o próprio nome
+        t.aba = 0
         t.sub = "dados"
-        t.render()  # a tela de dados mostra o resumo de desempenho
+        t.render()  # a tela de dados mostra o quadro de desempenho
+        quadro = t._quadro_desempenho()
+        self.assertEqual(quadro.key, "desempenho")
+        self.assertGreater(len(quadro.controls), 3)
         t.sub = None
         t.limpar_busca()
         self.assertEqual((t.busca_tarefas, campo.value), ("", ""))

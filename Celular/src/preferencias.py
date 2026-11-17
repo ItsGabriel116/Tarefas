@@ -66,21 +66,29 @@ def lembrete_resgate(prefs, aguardando, agora=None, hora=HORA_LEMBRETE):
             "Resgate agora para os pontos entrarem hoje.")
 
 
+NOMES_DAS_TELAS = {"tarefas": "Tarefas", "recompensas": "Recompensas", "mais": "Mais", "dados": "Dados",
+                   "config": "Configurações", "historico": "Histórico", "stats": "Estatísticas"}
+
+
 def resumo_desempenho(tempos):
-    """Texto com os tempos das últimas telas desenhadas. `tempos`: (tela, ms para montar em Python, ms para o Flet
-    comparar e enviar a tela ao aparelho). Serve para ver, no próprio celular, onde o tempo é gasto."""
+    """Resumo dos tempos das últimas telas desenhadas, para o quadro de Desempenho em Dados e sincronização.
+    `tempos`: (tela, ms para montar em Python, ms para o Flet comparar e enviar a tela ao aparelho).
+    Retorna None sem medidas, ou {"telas": N, "montar": (típico, pior), "enviar": (típico, pior),
+    "por_tela": [(nome, vezes, típico, pior), ...]} com os tempos de cada tela somando montar + enviar,
+    das mais lentas (pelo pior caso) para as mais rápidas. "Típico" é a mediana."""
     tempos = list(tempos)
     if not tempos:
-        return "Desempenho: ainda sem medidas nesta abertura do app."
+        return None
 
     def faixa(valores):
         valores = sorted(valores)
-        return f"{valores[len(valores) // 2]:.0f} ms (pior: {valores[-1]:.0f} ms)"
+        return round(valores[len(valores) // 2]), round(valores[-1])
 
-    linhas = [f"Desempenho das últimas {len(tempos)} telas desenhadas — montar: {faixa([t[1] for t in tempos])}; "
-              f"enviar ao aparelho: {faixa([t[2] for t in tempos])}."]
     por_tela = {}
     for nome, montar, enviar in tempos:
         por_tela.setdefault(nome, []).append(montar + enviar)
-    linhas.extend(f"  {nome}: {faixa(valores)} em {len(valores)}x" for nome, valores in sorted(por_tela.items()))
-    return "\n".join(linhas)
+    linhas = [(NOMES_DAS_TELAS.get(nome, nome.capitalize()), len(valores), *faixa(valores))
+              for nome, valores in por_tela.items()]
+    linhas.sort(key=lambda linha: (-linha[3], linha[0]))
+    return {"telas": len(tempos), "montar": faixa([t[1] for t in tempos]),
+            "enviar": faixa([t[2] for t in tempos]), "por_tela": linhas}

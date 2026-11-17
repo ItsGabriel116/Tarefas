@@ -51,12 +51,12 @@ class LembreteResgateTests(unittest.TestCase):
 
 class ResumoDesempenhoTests(unittest.TestCase):
     def test_sem_medidas(self):
-        self.assertIn("ainda sem medidas", p.resumo_desempenho([]))
+        self.assertIsNone(p.resumo_desempenho([]))
 
-    def test_mediana_pior_caso_e_por_tela(self):
-        texto = p.resumo_desempenho([("tarefas", 10, 30), ("tarefas", 12, 200), ("dados", 5, 20)])
-        self.assertIn("últimas 3 telas", texto)
-        self.assertIn("montar: 10 ms (pior: 12 ms)", texto)
-        self.assertIn("enviar ao aparelho: 30 ms (pior: 200 ms)", texto)
-        self.assertIn("tarefas: 212 ms (pior: 212 ms) em 2x", texto)
-        self.assertIn("dados: 25 ms (pior: 25 ms) em 1x", texto)
+    def test_tipico_pior_caso_e_por_tela(self):
+        r = p.resumo_desempenho([("tarefas", 10, 30), ("tarefas", 12, 200), ("dados", 5, 20), ("xyz", 1, 1)])
+        self.assertEqual(r["telas"], 4)
+        self.assertEqual(r["montar"], (10, 12))
+        self.assertEqual(r["enviar"], (30, 200))
+        # nomes legíveis, das mais lentas (pior caso) para as mais rápidas
+        self.assertEqual(r["por_tela"], [("Tarefas", 2, 212, 212), ("Dados", 1, 25, 25), ("Xyz", 1, 2, 2)])
