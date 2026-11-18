@@ -20,6 +20,9 @@ import sys
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PNG = os.path.join(AQUI, "png")
+# Sem __pycache__ em src/: o flet build veria o app "mudado" e o empacotaria de novo na segunda passada, o que
+# quebra (o pacote Flutter do plugin de notificações some no meio do caminho).
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(AQUI), "src"))
 
 from icone_app import APELIDOS  # noqa: E402  (nome do ícone -> nome do apelido no manifesto)
