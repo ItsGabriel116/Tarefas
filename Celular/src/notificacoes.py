@@ -55,11 +55,11 @@ def planejar(dados, agora=None, hora=HORA_PADRAO):
                 continue
             if faltam and seq:
                 partes.append(f"Sequência de {_plural(seq, 'dia')} em jogo!")
-            planos.append((PRIMEIRO_ID + i, quando, "Lista de tarefas", " ".join(partes)))
+            planos.append((PRIMEIRO_ID + i, quando, "Tarefas", " ".join(partes)))
         else:
             n = len(dados._diarias_do_dia(dia))
             if n:
-                planos.append((PRIMEIRO_ID + i, quando, "Lista de tarefas",
+                planos.append((PRIMEIRO_ID + i, quando, "Tarefas",
                                f"Hora de conferir: {_plural(n, 'tarefa recorrente')} para hoje."))
     return planos
 
