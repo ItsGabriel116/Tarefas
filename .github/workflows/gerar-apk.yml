@@ -413,6 +413,7 @@ jobs:
             exit 1
           fi
           flet-android-notifications-patch --project-root build/flutter
+          python icones/aplicar_android.py --project-root build/flutter  # ícones alternativos e o temático
           rm -f build/apk/*.apk
           flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
           echo "Gerar o APK levou $((SECONDS - INICIO)) s." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -466,18 +467,19 @@ jobs:
           PY
 
       # Sem os receptores no manifesto, os lembretes agendados nunca disparariam (e sumiriam ao reiniciar o celular).
-      - name: Conferir que as notificações entraram no APK
+      - name: Conferir que as notificações e os ícones entraram no APK
         run: |
           set -euo pipefail
           python3 - release/*.apk <<'PY'
           import sys, zipfile
           manifesto = zipfile.ZipFile(sys.argv[1]).read("AndroidManifest.xml")  # binário: os textos ficam em UTF-16
           procurar = ["ScheduledNotificationReceiver", "ScheduledNotificationBootReceiver",
-                      "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"]
+                      "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED",
+                      "lista.icone.Padrao", "lista.icone.Cyberpunk", "lista.icone.Halloween"]  # troca de ícone
           faltam = [p for p in procurar if p.encode("utf-16-le") not in manifesto and p.encode() not in manifesto]
           if faltam:
               sys.exit("::error::Faltam no manifesto do APK: " + ", ".join(faltam))
-          print("Notificações configuradas no manifesto do APK.")
+          print("Notificações e ícones alternativos configurados no manifesto do APK.")
           PY
 
       - name: Guardar APK como artefato de teste
