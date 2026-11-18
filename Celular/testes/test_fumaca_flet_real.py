@@ -250,6 +250,20 @@ class FumacaFletRealTests(unittest.TestCase):
         t.trocar_notificacoes(mock.MagicMock(control=mock.MagicMock(value=False)))
         self.assertFalse(t.prefs["notificacoes"])
 
+    def test_icone_do_app_nas_configuracoes_e_ao_sair(self):
+        t = self.tela
+        t.aba, t.sub = 3, "config"
+        t.render()  # sem pyjnius: só o aviso
+        t.icone = mock.MagicMock(disponivel=True)
+        t.icone.atual.return_value = "padrao"
+        t.render()
+        t.escolher_icone("cyberpunk")
+        self.assertEqual(t.prefs["icone"], "cyberpunk")
+        t._ao_mudar_ciclo(mock.MagicMock(state="AppLifecycleState.RESUME"))
+        t.icone.aplicar.assert_not_called()  # com o app aberto, nunca troca
+        t._ao_mudar_ciclo(mock.MagicMock(state="AppLifecycleState.PAUSE"))
+        t.icone.aplicar.assert_called_once_with("cyberpunk")
+
     def test_temas_e_fundos(self):
         t = self.tela
         for chave in ("onix", "ameixa", "padrao"):
