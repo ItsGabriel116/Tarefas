@@ -2,8 +2,9 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
-## 1.2.1 — ícone do app
+## 1.2.1 — ícone do app e nome "Tarefas"
 
+- **O app se chama "Tarefas" no celular** (embaixo do ícone, na lista de apps e nas notificações). É o mesmo app: atualiza por cima, sem perder nada.
 - **Escolha do ícone** (Mais → Configurações → "Ícone do app"): moeda (o de sempre), Cyberpunk, Halloween ou **Automático**, que segue o tema (Cyberpunk com o tema Cyberpunk, abóbora no Halloween de outubro, moeda no resto do ano).
 - A troca acontece quando você sai do app, porque em alguns celulares ela fecha o app. **No Samsung, trocar o ícone costuma tirar o atalho da tela inicial**: o app continua na gaveta de apps, é só arrastar o atalho de novo. Quem não mexer na opção continua com a moeda e nada muda.
 - **Ícone temático do Android 13+:** o ícone agora tem a versão de uma cor, então segue as cores do papel de parede quando "Ícones de apps" estiver ligado em Papel de parede e estilo → Paleta de cores.
