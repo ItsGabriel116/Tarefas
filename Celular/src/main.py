@@ -5,7 +5,7 @@ from tela import Tela, caminho_dados
 
 
 def main(page: ft.Page):
-    page.title = "Lista de tarefas"
+    page.title = "Tarefas"
     page.padding = 0
     Tela(page, caminho_dados())
 

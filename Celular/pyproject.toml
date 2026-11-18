@@ -13,7 +13,8 @@ dependencies = [
 
 [tool.flet]
 org = "com.listadetarefas"
-product = "Lista de tarefas"
+# nome que aparece embaixo do ícone (o identificador do app vem de "org" + [project].name e não muda)
+product = "Tarefas"
 company = "Lista de tarefas"
 copyright = ""
 # src/assets/icon.png (a moeda) é o ícone do app; esta cor fica atrás dele onde o Android precisa de fundo.
