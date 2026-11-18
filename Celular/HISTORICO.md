@@ -2,6 +2,13 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.2.1 — ícone do app
+
+- **Escolha do ícone** (Mais → Configurações → "Ícone do app"): moeda (o de sempre), Cyberpunk, Halloween ou **Automático**, que segue o tema (Cyberpunk com o tema Cyberpunk, abóbora no Halloween de outubro, moeda no resto do ano).
+- A troca acontece quando você sai do app, porque em alguns celulares ela fecha o app. **No Samsung, trocar o ícone costuma tirar o atalho da tela inicial**: o app continua na gaveta de apps, é só arrastar o atalho de novo. Quem não mexer na opção continua com a moeda e nada muda.
+- **Ícone temático do Android 13+:** o ícone agora tem a versão de uma cor, então segue as cores do papel de parede quando "Ícones de apps" estiver ligado em Papel de parede e estilo → Paleta de cores.
+- Prints automáticos: mais uma tela, a seção do ícone.
+
 ## 1.2.0 — subtarefas, lembrete por notificação, cantos cortados e APK menor
 
 - **Subtarefas.** No formulário da tarefa, o campo "Subtarefas" (uma por linha, até 30). Elas aparecem embaixo do nome com um quadradinho cada e um contador ("Subtarefas 1/3"). Marcar a última marca a tarefa sozinha. Recomeçam junto com a tarefa (a cada dia nas recorrentes, a cada semana nas semanais). Com a tarefa já marcada, ficam travadas; desmarque a tarefa para mexer nelas. Sincronizam com o PC, que mostra o andamento.
