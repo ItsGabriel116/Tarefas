@@ -33,7 +33,42 @@ TELAS = [
     ("08-cyberpunk-recompensas", "cyberpunk", 1, None),
     ("09-cyberpunk-estatisticas", "cyberpunk", 2, None),
     ("10-claro-tarefas", "claro", 0, None),
+    ("11-icone-do-app", "padrao", 3, "config_icone"),
 ]
+
+
+class _IconeFalso:
+    """No navegador não há Android: finge a troca de ícone para a seção aparecer como no celular."""
+    disponivel = True
+
+    @staticmethod
+    def atual():
+        return "padrao"
+
+    @staticmethod
+    def aplicar(nome):
+        return False
+
+
+def _tem(controle, chave):
+    if getattr(controle, "key", None) == chave:
+        return True
+    filhos = list(getattr(controle, "controls", None) or []) + [getattr(controle, "content", None)]
+    return any(_tem(c, chave) for c in filhos if c is not None)
+
+
+def _rolar_ate(controle, chave):
+    """Acha a lista rolável que contém o controle de `chave` (devolve a lista ou None)."""
+    filhos = list(getattr(controle, "controls", None) or [])
+    rolavel = isinstance(controle, ft.ListView) or getattr(controle, "scroll", None)
+    if rolavel and _tem(controle, chave):
+        return controle
+    for c in filhos + [getattr(controle, "content", None)]:
+        if c is not None:
+            achou = _rolar_ate(c, chave)
+            if achou is not None:
+                return achou
+    return None
 BASE = tempfile.mkdtemp(prefix="prints-lt-")
 
 
@@ -83,7 +118,17 @@ def main(page: ft.Page):
         tela.aplicar_tema()
     tela.aba = aba
     tela.nav.selected_index = aba
-    if sub == "nova_tarefa":
+    if sub == "config_icone":
+        tela.icone = _IconeFalso()
+        tela.sub = "config"
+        tela.render()
+        lista = next((r for r in (_rolar_ate(c, "icone_auto") for c in page.controls) if r is not None), None)
+        if lista is not None:
+            async def rolar():
+                await asyncio.sleep(2)  # a tela precisa estar montada no navegador
+                await lista.scroll_to(offset=-1)  # até o fim, onde fica o ícone
+            page.run_task(rolar)
+    elif sub == "nova_tarefa":
         tela.sub = None
         tela.render()
         tela.dialogo_tarefa()

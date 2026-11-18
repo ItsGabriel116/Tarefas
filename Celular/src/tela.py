@@ -16,6 +16,7 @@ from datetime import date, datetime, time as hora, timedelta
 import flet as ft
 
 import atualizador
+import icone_app
 import notificacoes
 import preferencias
 import fundos
@@ -74,6 +75,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.cache_imagens = {}  # miniaturas já prontas na memória: (foto, tamanho) -> bytes (None = foto não existe)
         self.campos = {}  # controles do diálogo aberto (usado também pelos testes)
 
+        self.icone = icone_app.TrocaIcone()  # ícone do app (só no APK)
         self.notificador = notificacoes.Notificador(page)  # lembretes do Android (só no APK; senão, fica parado)
         self.seletor = ft.FilePicker()
         page.services.append(self.seletor)
@@ -126,10 +128,19 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.page.show_dialog(dlg)
 
     def _ao_mudar_ciclo(self, e):
-        """Voltou do segundo plano: sincroniza logo (se a versão do Flet avisar)."""
-        if "resume" in str(getattr(e, "state", getattr(e, "data", ""))).lower():
+        """Voltou do segundo plano: sincroniza logo (se a versão do Flet avisar). Saiu: troca o ícone, se preciso."""
+        estado = str(getattr(e, "state", getattr(e, "data", ""))).lower()
+        if "resume" in estado:
             self.pedir_sincronizacao()
             self.lembrar_resgate()
+        elif "pause" in estado or "hide" in estado:
+            self.aplicar_icone()
+
+    def aplicar_icone(self):
+        """Troca o ícone da tela inicial, se a escolha (ou o tema, no automático) pedir outro. Só com o app saindo
+        da tela: a troca pode fechar o app em alguns celulares."""
+        if self.icone.disponivel:
+            self.icone.aplicar(icone_app.desejado(self.prefs))
 
     def _avisar_se_atualizou(self):
         """Na primeira abertura depois de instalar uma versão nova, confirma que a atualização entrou."""

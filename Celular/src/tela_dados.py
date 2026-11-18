@@ -7,6 +7,7 @@ import flet as ft
 import atualizador
 import backups
 import fundos
+import icone_app
 import notificacoes
 import pacote
 import preferencias
@@ -99,6 +100,7 @@ class DadosTela:
             *self._opcoes_lembrete(cinza),
             ft.Switch(label="Tema de Halloween em outubro", value=bool(self.tema.get("halloween", True)), key="halloween",
                       on_change=self.trocar_halloween),
+            *self._opcoes_icone(cinza),
             ft.Container(height=30)])], expand=True, spacing=0)
 
     def trocar_modo(self, e):
@@ -114,6 +116,42 @@ class DadosTela:
 
     def trocar_lembrete_resgate(self, e):
         self._guardar_pref(lembrete_resgate=bool(e.control.value))
+
+    def _opcoes_icone(self, cinza):
+        """Ícone do app na tela inicial: moeda, Cyberpunk, Halloween ou automático (segue o tema)."""
+        controles = [ft.Divider(), txt("Ícone do app", 15, True)]
+        if not self.icone.disponivel:
+            return controles + [txt("Só no app instalado no celular (APK).", 11, cor=cinza)]
+        escolha = self.prefs.get("icone", icone_app.PADRAO)
+        if escolha != "auto" and escolha not in icone_app.APELIDOS:
+            escolha = icone_app.PADRAO
+
+        def opcao(chave):
+            imagem = icone_app.icone_do_tema() if chave == "auto" else chave
+            marcado = chave == escolha
+            return ft.Container(
+                ft.Column([ft.Image(src=f"icones/{imagem}.png", width=48, height=48),
+                           txt(icone_app.NOMES[chave], 11, marcado)],
+                          horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4),
+                padding=6, border_radius=10, key=f"icone_{chave}", on_click=lambda e: self.escolher_icone(chave),
+                border=ft.Border.all(2, ft.Colors.PRIMARY if marcado else ft.Colors.TRANSPARENT))
+
+        pendente = icone_app.desejado(self.prefs) != self.icone.atual()
+        controles += [
+            ft.Row([opcao(c) for c in ("auto", "padrao", "cyberpunk", "halloween")],
+                   alignment=ft.MainAxisAlignment.SPACE_AROUND),
+            txt("Automático: Cyberpunk com o tema Cyberpunk, abóbora no Halloween, moeda no resto do ano.", 11, cor=cinza),
+            txt(("O ícone troca quando você sair do app. " if pendente else "")
+                + "Em alguns celulares (como os Samsung) a troca tira o atalho da tela inicial: o app continua na "
+                "gaveta de apps, é só pôr o atalho de novo.", 11, cor=cinza),
+        ]
+        return controles
+
+    def escolher_icone(self, chave):
+        self._guardar_pref(icone=chave)
+        if icone_app.desejado(self.prefs) != self.icone.atual():
+            self.aviso("O ícone novo aparece quando você sair do app.")
+        self.render()
 
     def _opcoes_lembrete(self, cinza):
         """Lembrete diário de verdade (notificação do Android, chega com o app fechado). Opcional."""
