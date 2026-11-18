@@ -413,7 +413,8 @@ jobs:
             exit 1
           fi
           flet-android-notifications-patch --project-root build/flutter
-          python icones/aplicar_android.py --project-root build/flutter  # ícones alternativos e o temático
+          # -B: sem __pycache__ em src/ (senão a segunda passada empacota o app de novo e quebra)
+          python -B icones/aplicar_android.py --project-root build/flutter  # ícones alternativos e o temático
           rm -f build/apk/*.apk
           flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
           echo "Gerar o APK levou $((SECONDS - INICIO)) s." | tee -a "$GITHUB_STEP_SUMMARY"
