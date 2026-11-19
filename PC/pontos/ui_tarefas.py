@@ -1,9 +1,12 @@
 """TarefasMixin: métodos da interface separados por responsabilidade."""
 
 import math
+import threading
 import time
+import tkinter as tk
 
 import customtkinter as ctk
+from ui_base import cor_destaque
 import logging
 import ui_avisos as avisos
 from PIL import Image, ImageOps
@@ -171,14 +174,82 @@ class TarefasMixin:
         # Os botões exibem contagens, mas a lógica interna usa rótulos estáveis.
         return valor.split(" (", 1)[0]
 
+    ATALHOS = (
+        ("Ctrl+N", "Nova tarefa (vai para o campo de digitar)"),
+        ("Ctrl+F", "Buscar tarefas"),
+        ("Ctrl+1 / 2 / 3", "Recorrentes / Semanais / Outras"),
+        ("Alt+1 / 2 / 3", "Em aberto / Concluídas / Futuras"),
+        ("Ctrl+Tab", "Próxima aba (Ctrl+Shift+Tab: a anterior)"),
+        ("Ctrl+Z", "Desfazer a remoção de uma tarefa (enquanto o aviso aparece)"),
+        ("F5", "Chamar o celular para sincronizar agora"),
+        ("F1", "Esta lista de atalhos"),
+    )
+
     def _ligar_atalhos_filtros(self):
-        """Ctrl+1/2/3: Recorrentes, Semanais, Outras. Alt+1/2/3: Em aberto, Concluídas, Futuras.
-        Ctrl+N: vai para o campo de nova tarefa."""
+        """Atalhos de teclado (a lista completa fica em ATALHOS e aparece com F1)."""
         for i in range(3):
             self.bind_all(f"<Control-Key-{i + 1}>", lambda e, i=i: self._atalho_filtro("tipo", i))
             self.bind_all(f"<Alt-Key-{i + 1}>", lambda e, i=i: self._atalho_filtro("estado", i))
         self.bind_all("<Control-n>", lambda e: self._atalho_nova_tarefa())
         self.bind_all("<Control-f>", lambda e: self._atalho_busca())
+        self.bind_all("<Control-Tab>", lambda e: self._atalho_trocar_aba(1))
+        for tecla in ("<Control-Shift-Tab>", "<Control-ISO_Left_Tab>"):  # ISO_Left_Tab: o nome no Linux
+            try:
+                self.bind_all(tecla, lambda e: self._atalho_trocar_aba(-1))
+            except Exception:
+                logging.debug("Tecla %s não existe neste sistema", tecla)
+        self.bind_all("<Control-z>", lambda e: self._atalho_desfazer())
+        self.bind_all("<F5>", lambda e: self._atalho_sincronizar())
+        self.bind_all("<F1>", lambda e: self._atalho_ajuda())
+
+    def _atalho_trocar_aba(self, passo):
+        nomes = [n for n in self.dados.d["config"]["ordem_abas"] if n in self._abas_visiveis]
+        if not nomes:
+            return "break"
+        atual = self.abas.get()
+        i = nomes.index(atual) if atual in nomes else -passo
+        self._selecionar_aba_navegacao(nomes[(i + passo) % len(nomes)])
+        return "break"
+
+    def _atalho_desfazer(self):
+        foco = self.focus_get()
+        if isinstance(foco, (tk.Entry, tk.Text)):  # num campo de texto, Ctrl+Z é do campo
+            return None
+        if self._job_desfazer is not None:
+            self._desfazer_remocao()
+            return "break"
+        return None
+
+    def _atalho_sincronizar(self):
+        servidor = getattr(self, "_wifi_server", None)
+        if servidor is None:
+            if self._ui_construida:
+                self._avisar("A sincronização por Wi-Fi não está ligada.")
+            return "break"
+        threading.Thread(target=servidor.acordar_celulares, daemon=True, name="acordar-celulares").start()
+        if self._ui_construida:
+            self._avisar("Chamando o celular para sincronizar…")
+        return "break"
+
+    def _atalho_ajuda(self):
+        janela = getattr(self, "_janela_atalhos", None)
+        if janela is not None and janela.winfo_exists():
+            janela.lift()
+            return "break"
+        janela = ctk.CTkToplevel(self)
+        janela.title("Atalhos de teclado")
+        janela.resizable(False, False)
+        janela.transient(self)
+        quadro = ctk.CTkFrame(janela, fg_color="transparent")
+        quadro.pack(padx=18, pady=14)
+        mono = ctk.CTkFont(family="Roboto Mono", size=13, weight="bold")
+        for linha, (tecla, texto) in enumerate(self.ATALHOS):
+            ctk.CTkLabel(quadro, text=tecla, font=mono, anchor="w").grid(row=linha, column=0, sticky="w", padx=(0, 16), pady=2)
+            ctk.CTkLabel(quadro, text=texto, anchor="w").grid(row=linha, column=1, sticky="w", pady=2)
+        ctk.CTkButton(janela, text="Fechar", width=90, command=janela.destroy).pack(pady=(0, 12))
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        self._janela_atalhos = janela
+        return "break"
 
     def _atalho_filtro(self, nivel, indice):
         if self.abas.get() != "Tarefas":
@@ -378,6 +449,40 @@ class TarefasMixin:
             if tipo:
                 self.atualizar_tarefas()
         elif tipo:
+            self.atualizar_tarefas()
+        else:
+            self.atualizar()
+        if ok and msg:
+            self._avisar(msg)
+
+    def _menu_subtarefas(self, id_, evento=None):
+        """Menu com uma caixa por subtarefa, aberto ao clicar em "Subtarefas N/M"."""
+        t = self.dados._achar("tarefas", id_)
+        if not t or not t.get("subtarefas"):
+            return None
+        menu = tk.Menu(self, tearoff=0)
+        travada = bool(t.get("concluida") or t.get("resgate_pendente"))
+        for s in t["subtarefas"]:
+            var = tk.BooleanVar(master=menu, value=subtarefa_feita(self.dados.d, t, s))
+            menu.add_checkbutton(label=s["nome"], variable=var, state="disabled" if travada else "normal",
+                                 command=lambda sid=s["id"]: self._alternar_subtarefa(id_, sid))
+        if travada:
+            menu.add_separator()
+            menu.add_command(label="Desmarque a tarefa para mexer nas subtarefas", state="disabled")
+        if evento is not None:
+            try:
+                menu.tk_popup(evento.x_root, evento.y_root)
+            finally:
+                menu.grab_release()
+        return menu
+
+    def _alternar_subtarefa(self, id_, sub_id):
+        tipo = self._tipo_tarefa(id_)
+        ok, msg = self.dados.alternar_subtarefa(id_, sub_id)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+        self._invalidar_linha_tarefa(id_)
+        if tipo:
             self.atualizar_tarefas()
         else:
             self.atualizar()
@@ -995,7 +1100,7 @@ class TarefasMixin:
         fonte = ctk.CTkFont(family="Roboto", size=12)
         if outros_dias:
             n = len(outros_dias)
-            cor = self.dados.d["config"]["tema"]["cor"]
+            cor = cor_destaque(self.dados.d["config"]["tema"])
             cabecalho(("link", n, cor), lambda: ctk.CTkButton(
                 frame, text=f"{n} tarefa{'s' if n != 1 else ''} em outros dias · ver futuras  ›", anchor="w",
                 fg_color="transparent", hover_color=CARTAO_HOVER, height=28, cursor="hand2",
@@ -1102,7 +1207,7 @@ class TarefasMixin:
 
     def _caixa_marcacao(self, pai, comando):
         """Caixa de marcação de uma tarefa (imagem com bordas suaves, na cor de destaque do tema)."""
-        cor = self.dados.d["config"]["tema"]["cor"]
+        cor = cor_destaque(self.dados.d["config"]["tema"])
         cache = self.__dict__.setdefault("_cache_caixas", {})
         if cor not in cache:
             vazias, marcadas = [], []
@@ -1329,11 +1434,13 @@ class TarefasMixin:
             sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
             if rodada > 1 and not repete:  # semanal reativada: mostra que é mais uma vez na mesma semana
                 self._etiqueta(sub, f"{rodada}ª vez nesta semana", cor_texto=TEXTO_SUAVE).pack(side="left", padx=(0, 6))
-            if total_subs:  # subtarefas são marcadas no celular; aqui só o andamento
+            if total_subs:  # clique abre a lista para marcar cada uma
                 etq = self._etiqueta(sub, f"Subtarefas {feitas}/{total_subs}", cor_texto=TEXTO_SUAVE)
                 etq.pack(side="left")
+                etq.configure(cursor="hand2")
+                etq.bind("<Button-1>", lambda e, i=t["id"]: self._menu_subtarefas(i, e))
                 Dica(etq, "\n".join(("✓ " if subtarefa_feita(self.dados.d, t, s) else "○ ") + s["nome"]
-                                     for s in t["subtarefas"]))
+                                     for s in t["subtarefas"]) + "\n(clique para marcar)")
         elif not repete:
             linha.pack_configure(pady=(dens["topo"], dens["base"]))
         bloco.elevar_cantos()

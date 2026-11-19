@@ -1,11 +1,16 @@
 """AppCoreMixin: métodos da interface separados por responsabilidade."""
 
+import atualizador_pc
 import bandeja
+import lembrete_pc
 import customtkinter as ctk
+from ui_base import cor_destaque
 import logging
 import os
 import queue
 import sys
+import tempfile
+import threading
 import time
 import tkinter as tk
 import ui_avisos as avisos
@@ -18,6 +23,7 @@ from ui_base import (
 )
 from ui_base import _escurecer
 from fontes_app import aplicar_fontes_tk, STATUS_FONTES
+from versao import VERSAO_PC as VERSAO
 
 # Tempos da abertura (ms, exceto SILENCIO_JANELA_S). Eram 350 / 50 x 30 / 80 / 0,25 s antes da 1.3.0.
 ATRASO_REVELAR_MS = 20       # espera antes de começar a revelar a janela
@@ -31,6 +37,11 @@ SILENCIO_JANELA_S = 0.1      # tempo sem a janela ser exibida/escondida para con
 # comum: o Tk a pinta por inteiro e só então ela entra na posição, já pronta. Nada neste programa usa -alpha.
 FORA_DA_TELA = -20000
 INTERVALO_FILA_MS = 100      # de quanto em quanto tempo a fila de pedidos (bandeja, 2ª execução, rede) é conferida
+
+
+def _hoje_iso():
+    from datetime import date
+    return date.today().isoformat()
 
 
 class AppCoreMixin:
@@ -65,6 +76,11 @@ class AppCoreMixin:
         from wifi_sync import (ControleLocal, ServidorSinc, configuracao, explicar_erro_servidor, ip_local,
                                salvar_configuracao)
         self._wifi_cfg_caminho = os.path.join(self.dados.pasta, "wifi_sync.json")
+        self._atualizacao_cfg_caminho = os.path.join(self.dados.pasta, atualizador_pc.ARQUIVO_CONFIG)
+        self._atualizacao_cfg = atualizador_pc.carregar_config(self._atualizacao_cfg_caminho)
+        self._info_atualizacao = None  # Release mais novo encontrado (dict) ou None
+        self._texto_atualizacao = ""
+        self._atualizando = False
         self._wifi_cfg = configuracao(self._wifi_cfg_caminho)
         self._wifi_ip = ip_local()
         self._var_contato = ctk.StringVar(value="nenhum contato do celular ainda")
@@ -88,6 +104,8 @@ class AppCoreMixin:
         self._controle = ControleLocal(lambda: self.agendar_ui(self._mostrar))
         self.protocol("WM_DELETE_WINDOW", self._fechar)
         self.after(200, self._iniciar_bandeja)
+        self.after(5000, self._conferir_lembrete)  # lembrete diário (se ligado); depois, a cada minuto
+        self.after(20000, self._conferir_atualizacao_do_dia)  # com o token salvo: uma vez por dia
         self.after(5000, self._backup_diario_seguro)  # depois de a janela aparecer: a cópia não atrasa a abertura
 
         self._banner_job = None
@@ -315,15 +333,189 @@ class AppCoreMixin:
                 self._bandeja = bandeja.Bandeja(
                     TITULO, desenhar_moeda(64),
                     lambda: self.agendar_ui(self._mostrar), lambda: self.agendar_ui(self._sair),
+                    ao_nova_tarefa=lambda: self.agendar_ui(self._nova_tarefa_pela_bandeja),
+                    ao_sincronizar=(lambda: self.agendar_ui(self._atalho_sincronizar)) if self._wifi_server else None,
                 )
                 self._bandeja.iniciar()
             except Exception:
                 logging.exception("Não foi possível iniciar o ícone da bandeja")
                 self._bandeja = None
+            self._atualizar_bandeja()
         if "--minimizado" in sys.argv and self._bandeja is not None:
             self.withdraw()
         elif self._ui_adiada and not self._ui_construida:
             self._mostrar()  # a bandeja não iniciou: sem ela não haveria como abrir a janela
+
+    INTERVALO_LEMBRETE_MS = 60_000
+
+    def _conferir_lembrete(self):
+        """Uma vez por minuto: está na hora do lembrete diário? (Também refaz o texto do ícone da bandeja.)"""
+        if self._encerrando:
+            return
+        try:
+            self._atualizar_bandeja()
+            if lembrete_pc.esta_na_hora(self._wifi_cfg):
+                self._mostrar_lembrete()
+        except Exception:
+            logging.exception("Falha ao conferir o lembrete diário")
+        self.after(self.INTERVALO_LEMBRETE_MS, self._conferir_lembrete)
+
+    def _mostrar_lembrete(self):
+        """Mostra o lembrete de hoje (se faltar algo) e anota o dia, para não repetir."""
+        from datetime import date
+        from wifi_sync import salvar_configuracao
+        hoje = date.today()
+        self._wifi_cfg["lembrete_dia"] = hoje.isoformat()
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
+        mensagem = lembrete_pc.texto(self.dados, hoje)
+        if not mensagem:
+            return None
+        if self._bandeja is not None and self._bandeja.notificar(TITULO, mensagem):
+            return "bandeja"
+        if self._ui_construida and self.winfo_viewable():
+            self._avisar(mensagem, ms=15000)
+            self.bell()
+            return "janela"
+        return None
+
+    # ---- atualização do programa (atualizador_pc.py) ----
+
+    def _mostrar_estado_atualizacao(self, texto, info=None):
+        self._texto_atualizacao = texto
+        self._info_atualizacao = info
+        var = getattr(self, "var_atualizacao", None)
+        if var is not None:
+            try:
+                var.set(texto)
+                botao = self.btn_instalar_atualizacao
+                if info:
+                    botao.configure(text=f"Baixar e instalar {info['versao']}", state="normal")
+                    botao.pack(side="left", padx=(8, 0))
+                else:
+                    botao.pack_forget()
+            except Exception:
+                logging.debug("A tela de configurações não está montada", exc_info=True)
+
+    def _ler_campos_atualizacao(self):
+        repo = atualizador_pc.normalizar_repo(self.ent_atu_repo.get())
+        token = self.ent_atu_token.get().strip()
+        if not repo or not token:
+            self._mostrar_estado_atualizacao("Preencha o repositório (dono/nome) e o token.")
+            return None
+        if {"repo": repo, "token": token} != {k: self._atualizacao_cfg.get(k) for k in ("repo", "token")}:
+            self._atualizacao_cfg.update(repo=repo, token=token)
+            atualizador_pc.salvar_config(self._atualizacao_cfg_caminho, self._atualizacao_cfg)
+        return repo, token
+
+    def _buscar_atualizacao(self, automatico=False):
+        if automatico:
+            repo, token = self._atualizacao_cfg.get("repo"), self._atualizacao_cfg.get("token")
+            if not repo or not token:
+                return
+        else:
+            campos = self._ler_campos_atualizacao()
+            if not campos:
+                return
+            repo, token = campos
+            self._mostrar_estado_atualizacao("Procurando…")
+
+        def trabalho():
+            try:
+                info, texto = atualizador_pc.procurar_atualizacao(repo, token, VERSAO)
+            except atualizador_pc.ErroAtualizacao as erro:
+                info, texto = None, f"Não consegui procurar: {erro}."
+            except Exception as erro:
+                logging.exception("Falha ao procurar atualização")
+                info, texto = None, f"Não consegui procurar ({erro})."
+            self.agendar_ui(lambda: self._resultado_busca(info, texto, automatico))
+        threading.Thread(target=trabalho, daemon=True, name="procurar-atualizacao").start()
+
+    def _resultado_busca(self, info, texto, automatico):
+        if automatico and not info:
+            return  # a conferência diária só fala quando há novidade
+        self._mostrar_estado_atualizacao(texto, info)
+        if automatico and info:
+            aviso = f"Versão nova do programa: {info['versao']}. Instale em Configurações > Atualização do programa."
+            if self._bandeja is not None and self._bandeja.notificar(TITULO, aviso):
+                return
+            if self._ui_construida:
+                self._avisar(aviso, ms=15000)
+
+    def _conferir_atualizacao_do_dia(self):
+        from datetime import date
+        hoje = date.today().isoformat()
+        if self._encerrando or self._atualizacao_cfg.get("conferido_em") == hoje:
+            return
+        if self._atualizacao_cfg.get("token"):
+            self._atualizacao_cfg["conferido_em"] = hoje
+            atualizador_pc.salvar_config(self._atualizacao_cfg_caminho, self._atualizacao_cfg)
+            self._buscar_atualizacao(automatico=True)
+
+    def _instalar_atualizacao(self):
+        info = self._info_atualizacao
+        if not info or self._atualizando:
+            return
+        if not atualizador_pc.instalacao_possivel():
+            self._mostrar_estado_atualizacao(
+                "A instalação automática só funciona no .exe. Abrindo a página do Release no navegador.", info)
+            if info.get("pagina"):
+                import webbrowser
+                webbrowser.open(info["pagina"])
+            return
+        campos = self._ler_campos_atualizacao()
+        if not campos:
+            return
+        repo, token = campos
+        self._atualizando = True
+        self.btn_instalar_atualizacao.configure(state="disabled")
+        destino = os.path.join(tempfile.gettempdir(), info["nome"])
+
+        def progresso(feito, total):
+            if total:
+                pct = int(feito * 100 / total)
+                self.agendar_ui(lambda: self.var_atualizacao.set(f"Baixando a versão {info['versao']}… {pct}%"))
+
+        def trabalho():
+            try:
+                atualizador_pc.baixar(repo, token, info, destino, progresso)
+                atualizador_pc.iniciar_instalacao(destino)
+            except Exception as erro:
+                logging.exception("Falha ao baixar/instalar a atualização")
+                texto = str(erro) if isinstance(erro, atualizador_pc.ErroAtualizacao) else repr(erro)
+
+                def falhou():
+                    self._atualizando = False
+                    self._mostrar_estado_atualizacao(f"Não consegui atualizar: {texto}.", info)
+                self.agendar_ui(falhou)
+                return
+            self.agendar_ui(self._fechar_para_atualizar)
+        threading.Thread(target=trabalho, daemon=True, name="baixar-atualizacao").start()
+
+    def _fechar_para_atualizar(self):
+        logging.info("Fechando para instalar a atualização")
+        self._sair()
+
+    def _nova_tarefa_pela_bandeja(self):
+        self._mostrar()
+        self.after(50, self._atalho_nova_tarefa)
+
+    def _atualizar_bandeja(self):
+        """Pontos e o que falta hoje no texto do ícone da bandeja."""
+        if getattr(self, "_bandeja", None) is None:
+            return
+        try:
+            from datetime import date
+            hoje = date.today()
+            faltam = sum(1 for t in self.dados._diarias_do_dia(hoje)
+                         if not t.get("concluida") and not t.get("resgate_pendente") and not t.get("arquivada"))
+            texto = bandeja.resumo(TITULO, self.dados.pontos, faltam, self.dados.quantas_aguardando_resgate())
+        except Exception:
+            logging.debug("Não consegui montar o resumo da bandeja", exc_info=True)
+            texto = TITULO
+        try:
+            self._bandeja.definir_titulo(texto)
+        except Exception:
+            logging.debug("Não consegui mudar o texto do ícone da bandeja", exc_info=True)
 
     def _parar_bandeja(self):
         if self._bandeja is not None:
@@ -397,6 +589,18 @@ class AppCoreMixin:
                 self.var_autostart.set(False)
                 bandeja.definir_inicio_automatico(False)
 
+    def _alternar_lembrete(self):
+        from wifi_sync import salvar_configuracao
+        self._wifi_cfg["lembrete"] = bool(self.var_lembrete.get())
+        if self._wifi_cfg["lembrete"] and lembrete_pc.esta_na_hora(self._wifi_cfg):
+            self._wifi_cfg["lembrete_dia"] = _hoje_iso()  # ligado depois da hora: começa amanhã
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
+
+    def _trocar_hora_lembrete(self, rotulo):
+        from wifi_sync import salvar_configuracao
+        self._wifi_cfg["hora_lembrete"] = int(str(rotulo).split(":")[0])
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
+
     def _alternar_autostart(self):
         ligado = bool(self.var_autostart.get())
         if ligado and not self.var_bandeja.get():
@@ -448,7 +652,7 @@ class AppCoreMixin:
 
     def icone_aba(self, nome, tam=18, selecionada=False):
         """Ícone da aba na cor de destaque (mais escura quando a aba está selecionada)."""
-        cor = self.dados.d["config"]["tema"]["cor"]
+        cor = cor_destaque(self.dados.d["config"]["tema"])
         if selecionada:
             cor = _escurecer(cor, 0.6)
         chave = (nome, cor, tam)
@@ -720,7 +924,7 @@ class AppCoreMixin:
             corpo.pack(fill="both", expand=True, padx=12, pady=(6, 12))
             if visiveis:
                 self._nav_abas = BarraLateral(
-                    corpo, visiveis, self._selecionar_aba_navegacao, self.dados.d["config"]["tema"]["cor"],
+                    corpo, visiveis, self._selecionar_aba_navegacao, cor_destaque(self.dados.d["config"]["tema"]),
                 )
                 self._nav_abas.pack(side="left", fill="y", anchor="n", padx=(0, 10), pady=(2, 0))
             self.abas = PainelAbas(corpo)
@@ -777,6 +981,7 @@ class AppCoreMixin:
 
     def atualizar(self):
         """Atualiza os indicadores globais e invalida abas; desenha apenas a aba visível."""
+        self._atualizar_bandeja()
         if not self._ui_construida:  # iniciado na bandeja: a janela ainda não existe
             return
         self.lbl_pontos.configure(text=str(self.dados.pontos))
@@ -791,6 +996,7 @@ class AppCoreMixin:
 
     def atualizar_tarefas(self):
         """Atualiza os indicadores e a lista de tarefas (a lista é única, com filtros de estado e categoria)."""
+        self._atualizar_bandeja()
         if not self._ui_construida:
             return
         self.lbl_pontos.configure(text=str(self.dados.pontos))

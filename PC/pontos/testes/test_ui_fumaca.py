@@ -3,6 +3,7 @@ otimizações de abertura e de redesenho. Pula sozinho quando não há tela (ex.
 import json
 import logging
 import os
+import time
 import sys
 import tempfile
 import unittest
@@ -369,6 +370,129 @@ class InterfaceFumacaTests(unittest.TestCase):
         app._mudar_filtro_tipo("Outras")
         rotulos = self._rotulos_da_linha(app._linhas_tarefas[t["id"]][1])
         self.assertIn("Subtarefas 1/3", rotulos)
+
+    def test_subtarefas_marcadas_e_editadas_no_pc(self):
+        import dados
+        from ui_dialogos import DialogoTarefa
+        d = dados.Dados()
+        d.adicionar_tarefa("Limpar o quarto", "outra", "facil", subtarefas=["Cama", "Chão"])
+        t = d.d["tarefas"][0]
+        app = self._abrir()
+        menu = app._menu_subtarefas(t["id"])
+        self.assertEqual(menu.index("end"), 1)  # duas caixas
+        menu.destroy()
+        app._alternar_subtarefa(t["id"], t["subtarefas"][0]["id"])
+        app._alternar_subtarefa(t["id"], t["subtarefas"][1]["id"])  # a última marca a tarefa
+        tarefa = app.dados._achar("tarefas", t["id"])
+        self.assertTrue(tarefa["concluida"] or tarefa.get("resgate_pendente"))
+        dialogo = DialogoTarefa(app, tarefa)
+        self.assertEqual(dialogo.txt_subtarefas.get("1.0", "end").strip(), "Cama\nChão")
+        dialogo.txt_subtarefas.delete("1.0", "end")
+        dialogo.txt_subtarefas.insert("1.0", "Cama\nChão\nMesa")
+        dialogo._ok()
+        app.dados.editar_tarefa(t["id"], **dialogo.resultado)
+        self.assertEqual([s["nome"] for s in app.dados._achar("tarefas", t["id"])["subtarefas"]], ["Cama", "Chão", "Mesa"])
+
+    def test_atalhos_novos(self):
+        app = self._abrir()
+        app._selecionar_aba_navegacao("Tarefas")
+        app._atalho_trocar_aba(1)
+        self.assertNotEqual(app.abas.get(), "Tarefas")
+        app._atalho_trocar_aba(-1)
+        self.assertEqual(app.abas.get(), "Tarefas")
+        app._atalho_ajuda()
+        self.assertTrue(app._janela_atalhos.winfo_exists())
+        app._janela_atalhos.destroy()
+        import dados
+        app.dados.adicionar_tarefa("Apagar", "outra", "facil")
+        app.atualizar_tarefas()
+        app._remover_tarefa(app.dados.d["tarefas"][-1]["id"])
+        self.assertEqual(app._atalho_desfazer(), "break")
+        self.assertEqual([t["nome"] for t in app.dados.d["tarefas"]][-1:], ["Apagar"])
+        self.assertIsNone(app._atalho_desfazer())  # sem nada para desfazer: deixa o Ctrl+Z seguir
+        servidor = mock.MagicMock()
+        app._wifi_server = servidor
+        app._atalho_sincronizar()
+        for _ in range(50):
+            if servidor.acordar_celulares.called:
+                break
+            time.sleep(0.02)
+        servidor.acordar_celulares.assert_called_once()
+        del dados
+
+    def test_lembrete_diario_pela_bandeja_ou_na_janela(self):
+        import lembrete_pc
+        from datetime import datetime
+        app = self._abrir()
+        app.dados.adicionar_tarefa("Varrer", "diaria", "facil")
+        app._wifi_cfg.update({"lembrete": True, "hora_lembrete": 6})
+        self.assertTrue(lembrete_pc.esta_na_hora(app._wifi_cfg, datetime.now().replace(hour=7)))
+        app._bandeja = mock.MagicMock()
+        app._bandeja.notificar.return_value = True
+        self.assertEqual(app._mostrar_lembrete(), "bandeja")
+        titulo, texto = app._bandeja.notificar.call_args.args
+        self.assertIn("Falta 1 tarefa recorrente hoje", texto)
+        self.assertFalse(lembrete_pc.esta_na_hora(app._wifi_cfg, datetime.now().replace(hour=23)))  # já avisou hoje
+        app._bandeja.notificar.return_value = False  # sem bandeja: aviso na janela
+        app.update()
+        self.assertIn(app._mostrar_lembrete(), ("janela", None))
+        app._bandeja = None
+        app.var_lembrete = mock.MagicMock(get=mock.MagicMock(return_value=False))
+        app._alternar_lembrete()
+        self.assertFalse(app._wifi_cfg["lembrete"])
+
+    def test_atualizacao_do_programa_nas_configuracoes(self):
+        import atualizador_pc
+        app = self._abrir()
+        app._selecionar_aba_navegacao("Configurações")
+        app.update()
+        self.assertEqual(app.ent_atu_repo.get(), atualizador_pc.REPO_PADRAO)
+        app._buscar_atualizacao()  # sem token: pede para preencher
+        self.assertIn("Preencha", app.var_atualizacao.get())
+        app.ent_atu_token.insert(0, "tok")
+        info = {"versao": "9.9.9", "nome": "x-windows.zip", "asset_id": 1, "tamanho": 0, "sha256": None, "pagina": ""}
+        with mock.patch.object(atualizador_pc, "procurar_atualizacao", return_value=(info, "Há uma versão nova: 9.9.9")):
+            app._buscar_atualizacao()
+            for _ in range(100):
+                app.update()
+                if app._info_atualizacao:
+                    break
+                time.sleep(0.02)
+        self.assertEqual(app._info_atualizacao["versao"], "9.9.9")
+        self.assertEqual(app.btn_instalar_atualizacao.cget("text"), "Baixar e instalar 9.9.9")
+        self.assertEqual(app._atualizacao_cfg["token"], "tok")  # guardado para a conferência diária
+        app._instalar_atualizacao()  # fora do .exe: só avisa (e abriria a página)
+        self.assertIn("só funciona no .exe", app.var_atualizacao.get())
+        app._resultado_busca(None, "em dia", automatico=True)  # conferência diária sem novidade: fica quieta
+        self.assertIn("só funciona no .exe", app.var_atualizacao.get())
+
+    @staticmethod
+    def _esperar_reconstrucao(app):
+        for _ in range(30):  # a reconstrução da janela é adiada alguns ms
+            app.update()
+            time.sleep(0.02)
+
+    def test_tema_cyberpunk_liga_e_desliga(self):
+        import customtkinter as ctk
+        import ui_base
+        app = self._abrir()
+        raio_normal = ctk.ThemeManager.theme["CTkButton"]["corner_radius"]
+        app._selecionar_aba_navegacao("Configurações")
+        app.update()
+        app.var_cyberpunk.set(True)
+        app._alternar_cyberpunk()
+        self._esperar_reconstrucao(app)
+        self.assertEqual(app.dados.d["config"]["tema"]["estilo"], "cyberpunk")
+        self.assertEqual(ctk.ThemeManager.theme["CTkButton"]["corner_radius"], 2)
+        self.assertEqual(ctk.ThemeManager.theme["CTkButton"]["fg_color"][1], ui_base.CYBER_AMARELO)
+        self.assertEqual(ui_base.cor_destaque(app.dados.d["config"]["tema"]), ui_base.CYBER_AMARELO)
+        self.assertEqual(ctk.get_appearance_mode(), "Dark")
+        self.assertTrue(ui_base.cor_no_fundo("gray14", "cyberpunk").startswith("#"))
+        app.var_cyberpunk.set(False)
+        app._alternar_cyberpunk()
+        self._esperar_reconstrucao(app)
+        self.assertEqual(ctk.ThemeManager.theme["CTkButton"]["corner_radius"], raio_normal)
+        self.assertEqual(ctk.ThemeManager.theme["CTkButton"]["fg_color"][1], app.dados.d["config"]["tema"]["cor"])
 
     def _criar_recorrentes_com_atrasada(self):
         """'Zebra' (por intervalo, atrasada há 4 dias), 'Alfa' e 'Mamão' (todos os dias, em dia)."""

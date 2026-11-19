@@ -1,6 +1,8 @@
 """ConfiguracoesMixin: métodos da interface separados por responsabilidade."""
 
+import atualizador_pc
 import bandeja
+import lembrete_pc
 import customtkinter as ctk
 import logging
 import os
@@ -9,7 +11,7 @@ import ui_avisos as avisos
 from dados import CORES, DIAS_SEMANA, DIFICULDADES, fmt_num, MODOS, parse_reais, TIPOS
 from tkinter import colorchooser, filedialog
 from ui_base import (
-    chave_por_rotulo, cor_da_amostra, FILTRO_IMAGENS, fundo_valido, FUNDOS, suavizacao_de_fontes_ativa, TEXTO,
+    chave_por_rotulo, cor_da_amostra, cyberpunk, CYBERPUNK, FILTRO_IMAGENS, fundo_valido, FUNDOS, suavizacao_de_fontes_ativa, TEXTO,
     TITULO,
 )
 from versao import VERSAO_PC as VERSAO
@@ -108,6 +110,17 @@ class ConfiguracoesMixin:
         menu_modo = ctk.CTkOptionMenu(modo, values=list(MODOS.values()), width=120, command=self._mudar_modo)
         menu_modo.set(MODOS[tema["modo"]])
         menu_modo.pack(side="left")
+        self.var_cyberpunk = ctk.BooleanVar(value=cyberpunk(tema))
+        ctk.CTkCheckBox(
+            rolagem, text="Tema Cyberpunk (preto, amarelo, ciano e vermelho; cantos retos)",
+            variable=self.var_cyberpunk, command=self._alternar_cyberpunk,
+        ).pack(anchor="w", pady=(6, 0))
+        if cyberpunk(tema):
+            ctk.CTkLabel(
+                rolagem, text="Com o Cyberpunk ligado, o modo é sempre escuro e o fundo e a cor de destaque abaixo "
+                              "ficam guardados para quando você desligar.",
+                text_color="gray", anchor="w", justify="left", wraplength=700,
+            ).pack(fill="x", pady=(2, 2))
 
         fundo = ctk.CTkFrame(rolagem, fg_color="transparent")
         fundo.pack(anchor="w", pady=(6, 3))
@@ -299,9 +312,66 @@ class ConfiguracoesMixin:
                      "Para encerrar de verdade, use Sair no menu do ícone da bandeja.",
             ).pack(fill="x", pady=(0, 4))
 
+        self._montar_lembrete(rolagem)
+        self._montar_atualizacao(rolagem)
+
         ctk.CTkLabel(rolagem, text=f"{TITULO} · versão {VERSAO}", text_color="gray", anchor="w").pack(
             fill="x", pady=(22, 0)
         )
+
+    def _montar_atualizacao(self, pai):
+        """Buscar atualização do programa no GitHub (repositório privado: token só de leitura, como no celular)."""
+        cfg = self._atualizacao_cfg
+        ctk.CTkLabel(pai, text="Atualização do programa", anchor="w",
+                     font=ctk.CTkFont(family="Roboto", size=15, weight="bold")).pack(fill="x", pady=(18, 4))
+        grade = ctk.CTkFrame(pai, fg_color="transparent")
+        grade.pack(fill="x")
+        ctk.CTkLabel(grade, text="Repositório", anchor="w").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=2)
+        self.ent_atu_repo = ctk.CTkEntry(grade, width=360)
+        self.ent_atu_repo.insert(0, cfg.get("repo") or atualizador_pc.REPO_PADRAO)
+        self.ent_atu_repo.grid(row=0, column=1, sticky="w", pady=2)
+        ctk.CTkLabel(grade, text="Token (só leitura)", anchor="w").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=2)
+        self.ent_atu_token = ctk.CTkEntry(grade, width=360, show="•")
+        self.ent_atu_token.insert(0, cfg.get("token", ""))
+        self.ent_atu_token.grid(row=1, column=1, sticky="w", pady=2)
+        botoes = ctk.CTkFrame(pai, fg_color="transparent")
+        botoes.pack(fill="x", pady=(6, 2))
+        self.btn_buscar_atualizacao = ctk.CTkButton(botoes, text="Buscar atualização", width=160,
+                                                    command=self._buscar_atualizacao)
+        self.btn_buscar_atualizacao.pack(side="left")
+        self.btn_instalar_atualizacao = ctk.CTkButton(botoes, text="Baixar e instalar", width=160,
+                                                      command=self._instalar_atualizacao)
+        self.var_atualizacao = ctk.StringVar(value=self._texto_atualizacao)
+        ctk.CTkLabel(pai, textvariable=self.var_atualizacao, anchor="w", justify="left", wraplength=700).pack(
+            fill="x", pady=(2, 0))
+        if self._info_atualizacao:
+            self.btn_instalar_atualizacao.configure(text=f"Baixar e instalar {self._info_atualizacao['versao']}")
+            self.btn_instalar_atualizacao.pack(side="left", padx=(8, 0))
+        ctk.CTkLabel(
+            pai, anchor="w", justify="left", wraplength=700, text_color="gray",
+            text="O token é o mesmo tipo do celular: em GitHub > Settings > Developer settings > Fine-grained tokens, "
+                 "um token só deste repositório com Contents: somente leitura (pode usar o mesmo do celular). "
+                 "Ao instalar, o programa fecha, troca os arquivos e abre de novo; seus dados não são tocados. "
+                 "Com o token salvo, o programa confere sozinho uma vez por dia.",
+        ).pack(fill="x", pady=(2, 4))
+
+    def _montar_lembrete(self, pai):
+        """Lembrete diário pelo Windows (deste PC; não vai para o celular)."""
+        linha = ctk.CTkFrame(pai, fg_color="transparent")
+        linha.pack(fill="x", pady=(10, 0))
+        self.var_lembrete = ctk.BooleanVar(value=bool(self._wifi_cfg.get("lembrete")))
+        ctk.CTkCheckBox(linha, text="Lembrete diário (notificação do Windows) às", variable=self.var_lembrete,
+                        command=self._alternar_lembrete).pack(side="left")
+        self.menu_hora_lembrete = ctk.CTkOptionMenu(
+            linha, width=84, values=[f"{h:02d}:00" for h in lembrete_pc.HORAS], command=self._trocar_hora_lembrete)
+        self.menu_hora_lembrete.set(f"{lembrete_pc.hora(self._wifi_cfg):02d}:00")
+        self.menu_hora_lembrete.pack(side="left", padx=(6, 0))
+        ctk.CTkLabel(
+            pai, anchor="w", justify="left", wraplength=700, text_color="gray",
+            text="Avisa quantas recorrentes faltam e se há tarefas aguardando resgate; se não faltar nada, não avisa. "
+                 "Com a janela fechada, precisa do ícone na bandeja ligado. Se o PC for ligado depois da hora, avisa "
+                 "ao abrir o programa.",
+        ).pack(fill="x", pady=(2, 4))
 
     def _montar_caixa_pareamento(self, pai):
         """Código de pareamento e endereço do PC em destaque: números grandes, em fonte de largura fixa
@@ -461,6 +531,10 @@ class ConfiguracoesMixin:
 
     def _mudar_modo(self, rotulo):
         self.dados.definir_tema(modo=chave_por_rotulo(MODOS, rotulo))
+        self._reconstruir("Configurações")
+
+    def _alternar_cyberpunk(self):
+        self.dados.definir_tema(estilo=CYBERPUNK if self.var_cyberpunk.get() else None)
         self._reconstruir("Configurações")
 
     def _mudar_fundo(self, chave):
