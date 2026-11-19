@@ -2,6 +2,7 @@
 # O atualizar.ps1 usa esta lista para remover arquivos que saíram do programa.
 app.py
 atualizacao.bat
+atualizador_pc.py
 atualizar.bat
 atualizar.ps1
 atualizar_nucleo.py
@@ -31,6 +32,7 @@ HISTORICO.md
 icone.ico
 icone.py
 LEIA-ME.md
+lembrete_pc.py
 main.py
 pacote.py
 regras.py
@@ -43,6 +45,7 @@ testar.bat
 testes.bat
 testes/test_abertura.py
 testes/test_assinatura.py
+testes/test_atualizador_pc.py
 testes/test_backup.py
 testes/test_dados.py
 testes/test_eventos_separados.py
@@ -51,6 +54,7 @@ testes/test_fundos.py
 testes/test_higiene.py
 testes/test_higiene_ui.py
 testes/test_imagens_diferidas.py
+testes/test_lembrete_bandeja.py
 testes/test_levar_nucleo.py
 testes/test_manutencao.py
 testes/test_nucleo.py

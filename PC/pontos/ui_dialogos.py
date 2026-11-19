@@ -297,6 +297,12 @@ class DialogoTarefa(DialogoBase):
         ctk.CTkLabel(c, text="Vezes por semana (só semanais)", anchor="w").pack(fill="x", pady=(10, 0))
         self.vezes_semana = CampoVezesSemana(c, tarefa.get("limite") if tarefa["tipo"] == "semanal" else None)
         self.vezes_semana.pack(anchor="w", pady=(4, 0))
+        ctk.CTkLabel(c, text="Subtarefas (opcional, uma por linha)", anchor="w").pack(fill="x", pady=(10, 0))
+        self.txt_subtarefas = ctk.CTkTextbox(c, width=440, height=96)
+        self.txt_subtarefas.insert("1.0", "\n".join(s["nome"] for s in tarefa.get("subtarefas") or []))
+        self.txt_subtarefas.pack(pady=(2, 0))
+        ctk.CTkLabel(c, text="Marcar a última conclui a tarefa. Elas recomeçam a cada dia/semana.", anchor="w",
+                     text_color="gray", font=ctk.CTkFont(size=11)).pack(fill="x")
         self._tipo_mudou(self.menu_tipo.get())
         self.botoes()
         self.finalizar(self.ent_nome)
@@ -324,6 +330,7 @@ class DialogoTarefa(DialogoBase):
             "nome": nome,
             "tipo": tipo,
             "dificuldade": chave_por_rotulo(DIFICULDADES, self.menu_dif.get()),
+            "subtarefas": self.txt_subtarefas.get("1.0", "end").splitlines(),
             **repeticao,
         }
         self.confirmado = True
