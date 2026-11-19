@@ -478,7 +478,7 @@ jobs:
           procurar = ["ScheduledNotificationReceiver", "ScheduledNotificationBootReceiver",
                       "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED",
                       "lista.icone.Padrao", "lista.icone.Cyberpunk", "lista.icone.Halloween",  # troca de ícone
-                      "android.app.shortcuts", "lista.widget.WidgetTarefas", "listatarefas"]  # atalhos e widget
+                      "android.app.shortcuts", "lista.widget.WidgetTarefas", "flutter_deeplinking_enabled"]  # atalhos e widget
           faltam = [p for p in procurar if p.encode("utf-16-le") not in manifesto and p.encode() not in manifesto]
           if faltam:
               sys.exit("::error::Faltam no manifesto do APK: " + ", ".join(faltam))
