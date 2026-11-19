@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 1.4.2
+# Lista de tarefas — PC 1.5.0
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -9,6 +9,7 @@ A partir da versão 0.9.0, a numeração segue a regra de progressão combinada:
 Estão em [`HISTORICO.md`](HISTORICO.md), da mais recente para a mais antiga.
 
 ## Como atualizar
+- **Pelo próprio programa (a partir da 1.5.0):** Configurações > Atualização do programa. Informe o repositório (já vem preenchido) e um token do GitHub só de leitura (Settings > Developer settings > Fine-grained tokens, só este repositório, Contents: somente leitura; pode ser o mesmo do celular), clique em **Buscar atualização** e depois em **Baixar e instalar**. O programa fecha, troca os arquivos e abre de novo. Com o token salvo, ele confere sozinho uma vez por dia.
 - **Pelo executável pronto:** em Releases do GitHub, baixe `lista-de-tarefas-pc-vX.Y.Z-windows.zip` (Release `pc-vX.Y.Z`), feche o programa e extraia o zip por cima da pasta onde está o `Lista de tarefas.exe`. Seus dados não estão no zip.
 - **Pelo código (como sempre foi):** `atualizar.bat` aplica um zip do código e `atualizacao.bat` gera o executável. Detalhes nas seções abaixo.
 
@@ -88,6 +89,13 @@ Em Configurações > Sincronização automática por Wi-Fi há duas opções (fi
   verdade, use **Sair** no menu do ícone.
 - **Iniciar com o Windows, já escondido na bandeja**: assim, sempre que o PC estiver ligado, o celular consegue sincronizar.
 O celular só sincroniza com o PC ligado e na mesma rede Wi-Fi (não existe servidor intermediário).
+Parando o mouse no ícone da bandeja, aparecem os pontos e o que falta hoje; o menu dele tem também "Nova tarefa" e "Chamar o celular para sincronizar".
+
+## Lembrete diário pelo Windows
+Em Configurações, "Lembrete diário (notificação do Windows)" e a hora. Uma vez por dia, a partir dessa hora, se ainda faltar alguma recorrente ou houver tarefa aguardando resgate, aparece uma notificação do Windows (com o ícone na bandeja) ou um aviso na janela.
+
+## Atalhos de teclado
+F1 mostra a lista no programa. Ctrl+N nova tarefa · Ctrl+F buscar · Ctrl+1/2/3 Recorrentes/Semanais/Outras · Alt+1/2/3 Em aberto/Concluídas/Futuras · Ctrl+Tab próxima aba (Ctrl+Shift+Tab a anterior) · Ctrl+Z desfazer a remoção de uma tarefa · F5 chamar o celular para sincronizar.
 
 ## Sincronização por Wi-Fi
 - O celular inicia a sincronização: **ao abrir o app, logo depois de cada alteração feita nele, ao voltar do segundo plano e a cada 30 segundos**.
@@ -111,6 +119,8 @@ Os dados ficam no formato de eventos: cada conclusão, resgate, desfazer e bônu
 - `wifi_sync.py` — servidor de sincronização do PC (dados, fotos, resposta à busca do celular)
 - `pacote.py` e `backups.py` — cópia dos dados em .zip (dados + fotos) e cópias de segurança
 - `bandeja.py` — ícone na bandeja e início com o Windows
+- `lembrete_pc.py` — lembrete diário (notificação do Windows)
+- `atualizador_pc.py` — buscar, baixar e instalar a versão nova do programa pelo GitHub
 - `icone.py` e `fontes_app.py` — desenho da moeda e as fontes
 - `versao.py`, `subir_versao.py`, `gerar_manifesto.py`, `atualizar_nucleo.py`, `hash_requirements.py` — versão e ferramentas de manutenção
 - `atualizacao.bat`, `atualizar.bat`/`atualizar.ps1`, `testar.bat`, `testes.bat` — gerar o executável, aplicar um zip do código e rodar os testes

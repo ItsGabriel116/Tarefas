@@ -1,6 +1,7 @@
 """RecompensasMixin: métodos da interface separados por responsabilidade."""
 
 import customtkinter as ctk
+from ui_base import cor_destaque
 import logging
 import os
 import time
@@ -318,7 +319,7 @@ class RecompensasMixin:
         # recompensas mais baratas ficam primeiro mesmo quando o saldo muda.
         return (
             cfg.get("visao_recompensas"), cfg.get("ordenacao_recompensas"),
-            cfg.get("meta_recompensa"), self.dados.d["config"]["tema"].get("cor"),
+            cfg.get("meta_recompensa"), cor_destaque(self.dados.d["config"]["tema"]),
             self._colunas_cartoes() if cfg.get("visao_recompensas") == "cartoes" else None,
             tuple(itens),
         )
@@ -446,7 +447,7 @@ class RecompensasMixin:
 
     def _render_rec_cartoes(self, recs, personalizada, meta_id):
         cols = self._cols_cartoes = self._colunas_cartoes()
-        cor = self.dados.d["config"]["tema"]["cor"]
+        cor = cor_destaque(self.dados.d["config"]["tema"])
         if not recs:
             ctk.CTkLabel(self.lista_rec, text="Nenhuma recompensa na lista.", text_color="gray").pack(pady=10)
         grade = ctk.CTkFrame(self.lista_rec, fg_color="transparent")
@@ -689,7 +690,7 @@ class RecompensasMixin:
         self.after(10, self.atualizar)
 
     def _destacar_alvo(self, alvo):
-        cor = self.dados.d["config"]["tema"]["cor"]
+        cor = cor_destaque(self.dados.d["config"]["tema"])
         for i, (_, quadro) in enumerate(self._linhas_rec):
             quadro.configure(border_width=2 if i == alvo else 0, border_color=cor)
 

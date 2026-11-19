@@ -2,6 +2,15 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.5.0 — subtarefas no PC, atualização pelo programa, lembrete, tema Cyberpunk, atalhos e bandeja
+
+- **Subtarefas no PC.** O diálogo "Editar tarefa" ganhou o campo "Subtarefas" (uma por linha). Clicar na etiqueta "Subtarefas 1/3" abre a lista para marcar cada uma; marcar a última conclui a tarefa, como no celular.
+- **Buscar atualização** (Configurações > Atualização do programa). Com o repositório e um token só de leitura (pode ser o mesmo do celular), o programa procura o Release do PC mais novo. "Baixar e instalar" baixa o zip do executável, confere o SHA-256, fecha o programa, troca os arquivos e abre de novo; seus dados não são tocados. Com o token salvo, ele confere sozinho uma vez por dia e avisa se houver versão nova. Rodando pelo Python, só abre a página do Release.
+- **Lembrete diário pelo Windows** (Configurações, desligado de início): na hora escolhida, uma notificação diz quantas recorrentes faltam e se há tarefas aguardando resgate. Se não faltar nada, não avisa. Com a janela fechada precisa do ícone na bandeja; se o PC for ligado depois da hora, avisa ao abrir.
+- **Tema Cyberpunk no PC** (Configurações > Aparência): preto azulado, botões amarelos, aba selecionada em vermelho, bordas ciano e cantos retos. O fundo e a cor de destaque escolhidos ficam guardados para quando você desligar. O tema é de cada aparelho: ligar no PC não muda o celular.
+- **Bandeja:** parar o mouse no ícone mostra os pontos, quantas recorrentes faltam hoje e quantas aguardam resgate. O menu ganhou "Nova tarefa" e "Chamar o celular para sincronizar".
+- **Atalhos novos:** Ctrl+Tab / Ctrl+Shift+Tab trocam de aba, Ctrl+Z desfaz a remoção de uma tarefa (enquanto o aviso aparece), F5 chama o celular para sincronizar e F1 mostra a lista de atalhos. (Ctrl+N, Ctrl+F, Ctrl+1/2/3 e Alt+1/2/3 continuam.)
+
 ## PC 1.4.2 — subtarefas do celular
 
 - **Subtarefas criadas no celular (app 1.2.0) aparecem no PC:** embaixo do nome, "Subtarefas 1/3"; passe o mouse para ver a lista, com ✓ nas feitas. Editar a tarefa no PC mantém as subtarefas.
