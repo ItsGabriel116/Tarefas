@@ -84,6 +84,7 @@ class TarefasMixin:
     def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None):
         limite = self._limite_para(tipo, limite)
         intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
+        ultima = max([x.get("posicao") or 0.0 for x in self.d["tarefas"]] or [0.0])
         t = {
             "id": uuid.uuid4().hex[:8],
             "nome": nome,
@@ -94,6 +95,7 @@ class TarefasMixin:
             "limite": limite,
             "criada_em": agora(),
             "subtarefas": self._subtarefas_de(subtarefas),
+            "posicao": ultima + 1000.0,  # "Minha ordem": as novas vão para o fim
             "concluida": False,
             "concluida_em": None,
             "arquivada": False,
@@ -172,6 +174,37 @@ class TarefasMixin:
         reconstruir(self.d)
         self.salvar()
         return True, f"“{t['nome']}” voltou para a lista."
+
+    def mover_tarefa(self, id_, anterior_id=None, proximo_id=None):
+        """"Minha ordem": põe a tarefa entre `anterior_id` e `proximo_id` (as vizinhas na lista que a pessoa vê, que
+        pode estar filtrada). Só a tarefa movida muda (duas ordenações em aparelhos diferentes se combinam melhor)."""
+        t = self._achar("tarefas", id_)
+        if t is None:
+            return False
+        def pos(outro_id):
+            o = self._achar("tarefas", outro_id) if outro_id else None
+            return o.get("posicao") if o is not None and isinstance(o.get("posicao"), (int, float)) else None
+        antes, depois = pos(anterior_id), pos(proximo_id)
+        if antes is None and depois is None:
+            nova = 1000.0
+        elif antes is None:
+            nova = depois - 1000.0
+        elif depois is None:
+            nova = antes + 1000.0
+        else:
+            nova = (antes + depois) / 2
+        if antes is not None and depois is not None and abs(depois - antes) < 1e-6:  # posições coladas: reorganiza
+            ordem = ordenar_tarefas([x for x in self.d["tarefas"] if x["id"] != id_], "manual", self.pontos_da_tarefa)
+            i = next((k for k, x in enumerate(ordem) if x["id"] == proximo_id), len(ordem))
+            ordem.insert(i, t)
+            for k, x in enumerate(ordem, start=1):
+                x["posicao"] = 1000.0 * k
+                self._tocar(x)
+        else:
+            t["posicao"] = nova
+            self._tocar(t)
+        self.salvar()
+        return True
 
     def definir_ordenacao_tarefas(self, ordem):
         if ordem in ORDENS_TAREFAS and self.d["config"].get("ordenacao_tarefas") != ordem:

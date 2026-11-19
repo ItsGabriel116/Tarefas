@@ -4,7 +4,7 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois).
 """
 
 from regras import (
-    ABAS, MUITO_ANTIGO, ORDENACOES, TAXA_PADRAO, copy, date, datetime, periodo_da_tarefa, timedelta,
+    ABAS, MUITO_ANTIGO, ORDENACOES, TAXA_PADRAO, chave_nome, copy, date, datetime, periodo_da_tarefa, timedelta,
 )
 
 
@@ -70,6 +70,12 @@ class MigracaoMixin:
             r.setdefault("posicao", 1000.0 * i)  # posição na ordem personalizada (ordem atual da lista)
             r.setdefault("modificado_em", MUITO_ANTIGO)
             r.setdefault("modificado_por", dispositivo)
+        sem_posicao = [t for t in d["tarefas"] if not isinstance(t.get("posicao"), (int, float))]
+        if sem_posicao:  # "Minha ordem": as antigas entram pela ordem do nome, depois das que já têm posição
+            ultima = max([t["posicao"] for t in d["tarefas"] if isinstance(t.get("posicao"), (int, float))] or [0.0])
+            sem_posicao.sort(key=lambda t: (chave_nome(t.get("nome", "")), t.get("id", "")))
+            for k, t in enumerate(sem_posicao, start=1):
+                t["posicao"] = ultima + 1000.0 * k
         if not d["estatisticas"].get("iniciada") and not d["eventos"]:
             MigracaoMixin._backfill_estatisticas(d)
 
