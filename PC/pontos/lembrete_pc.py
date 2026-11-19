@@ -1,0 +1,51 @@
+"""Lembrete diário no PC (opcional, em Configurações): uma notificação do Windows na hora escolhida.
+
+Uma vez por dia, a partir da hora escolhida (padrão 19:00), se ainda faltar alguma recorrente de hoje ou houver
+tarefa aguardando resgate. Sai pelo ícone da bandeja (notificação do Windows); sem a bandeja, aparece como aviso
+na janela do programa, se ela estiver aberta. Se o PC for ligado depois da hora, o aviso vem ao abrir o programa.
+
+As opções ficam no wifi_sync.json (são deste PC, não vão para o celular): "lembrete" (liga/desliga),
+"hora_lembrete" e "lembrete_dia" (o último dia avisado).
+"""
+from datetime import datetime
+
+HORA_PADRAO = 19
+HORAS = list(range(6, 24))
+
+
+def _plural(n, palavras):
+    if n == 1:
+        return f"1 {palavras}"
+    return f"{n} " + " ".join(p + "s" for p in palavras.split())
+
+
+def texto(dados, hoje):
+    """O texto do lembrete de hoje, ou None se não falta nada."""
+    faltam = sum(1 for t in dados._diarias_do_dia(hoje)
+                 if not t.get("concluida") and not t.get("resgate_pendente") and not t.get("arquivada"))
+    aguardando = dados.quantas_aguardando_resgate()
+    partes = []
+    if faltam:
+        partes.append(f"{'Faltam' if faltam != 1 else 'Falta'} {_plural(faltam, 'tarefa recorrente')} hoje.")
+    if aguardando:
+        partes.append(f"{_plural(aguardando, 'tarefa')} aguardando resgate.")
+    if not partes:
+        return None
+    seq = dados.sequencia_atual()
+    if faltam and seq:
+        partes.append(f"Sequência de {_plural(seq, 'dia')} em jogo!")
+    return " ".join(partes)
+
+
+def hora(cfg):
+    try:
+        h = int(cfg.get("hora_lembrete", HORA_PADRAO))
+    except (TypeError, ValueError):
+        return HORA_PADRAO
+    return h if h in HORAS else HORA_PADRAO
+
+
+def esta_na_hora(cfg, agora=None):
+    """Ligado, já passou da hora e ainda não avisou hoje."""
+    agora = agora or datetime.now()
+    return bool(cfg.get("lembrete")) and agora.hour >= hora(cfg) and cfg.get("lembrete_dia") != agora.date().isoformat()

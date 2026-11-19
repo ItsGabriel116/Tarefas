@@ -171,6 +171,8 @@ def cor_no_fundo(cor, fundo):
 
 def _calcular_cor_no_fundo(cor, fundo):
     nivel = _nivel_de_cinza(cor)
+    if fundo == CYBERPUNK:
+        return cor if nivel is None else _cor_cyberpunk(nivel)
     if fundo not in FUNDOS or fundo == FUNDO_PADRAO or nivel is None or nivel >= 135:
         return cor
     if fundo == "onix":
@@ -200,7 +202,7 @@ def cor_da_amostra(cinza, chave):
 
 def definir_fundo(chave):
     global _fundo_ativo
-    _fundo_ativo = fundo_valido(chave)
+    _fundo_ativo = CYBERPUNK if chave == CYBERPUNK else fundo_valido(chave)
 
 
 def cor_do_modo(par):
@@ -226,14 +228,48 @@ def _aplicar_modo_com_fundo(self, cor):
 CTkAppearanceModeBaseClass._apply_appearance_mode = _aplicar_modo_com_fundo
 
 
+# --- Tema Cyberpunk (como o do celular): sempre escuro, preto azulado, amarelo, ciano e vermelho, cantos retos -------
+CYBER_AMARELO = "#D9C93B"
+CYBER_CIANO = "#3FC1D1"
+CYBER_VERMELHO = "#E0304F"
+CYBER_PRETO = "#0A0A0D"
+CYBERPUNK = "cyberpunk"  # tema["estilo"]; também é o "fundo" interno usado por ele (fora da paleta de fundos)
+_TEMA_ORIGINAL = None  # cópia do tema do CustomTkinter antes de qualquer mudança (para voltar do Cyberpunk)
+
+
+def cyberpunk(tema):
+    return (tema or {}).get("estilo") == CYBERPUNK
+
+
+def cor_destaque(tema):
+    """A cor de destaque que vale: a escolhida ou, no tema Cyberpunk, o amarelo."""
+    return CYBER_AMARELO if cyberpunk(tema) else tema["cor"]
+
+
+def _cor_cyberpunk(nivel):
+    """Cinzas do modo escuro no Cyberpunk: fundos quase pretos com um toque de azul; textos claros puxando ao ciano."""
+    if nivel >= 170:  # textos e ícones claros
+        return "#%02x%02x%02x" % (round(nivel * 0.84), nivel, min(255, round(nivel * 1.0)))
+    v = _interpolar(nivel, _ONIX)
+    return "#%02x%02x%02x" % (round(v * 0.9) + 10, round(v * 0.9) + 10, round(v) + 13)
+
+
 def aplicar_tema(tema):
     """Aplica modo (claro/escuro), fundo do modo escuro e cor de destaque. Vale para os widgets criados a partir daqui."""
-    definir_fundo(tema.get("fundo"))
-    ctk.set_appearance_mode(tema["modo"])
-    cor = tema["cor"]
+    global _TEMA_ORIGINAL
+    import copy
+    base = ctk.ThemeManager.theme
+    if _TEMA_ORIGINAL is None:
+        _TEMA_ORIGINAL = copy.deepcopy(base)
+    else:  # volta ao tema de fábrica antes de aplicar (senão os cantos retos do Cyberpunk ficariam para sempre)
+        base.clear()
+        base.update(copy.deepcopy(_TEMA_ORIGINAL))
+    cyber = cyberpunk(tema)
+    definir_fundo(CYBERPUNK if cyber else tema.get("fundo"))
+    ctk.set_appearance_mode("dark" if cyber else tema["modo"])
+    cor = cor_destaque(tema)
     hover = _escurecer(cor)
     escuro = _escurecer(cor, 0.65)
-    base = ctk.ThemeManager.theme
 
     def definir(widget, **valores):
         if widget in base:
@@ -245,6 +281,19 @@ def aplicar_tema(tema):
     definir("CTkProgressBar", progress_color=cor)
     definir("CTkOptionMenu", fg_color=cor, button_color=hover, button_hover_color=escuro)
     definir("CTkSegmentedButton", selected_color=cor, selected_hover_color=hover)
+    if cyber:
+        # texto preto sobre o amarelo; abas selecionadas em vermelho (o texto claro continua legível)
+        definir("CTkButton", text_color=CYBER_PRETO, border_color=CYBER_CIANO)
+        definir("CTkOptionMenu", text_color=CYBER_PRETO)
+        definir("CTkCheckBox", checkmark_color=CYBER_PRETO, border_color=CYBER_CIANO)
+        definir("CTkSwitch", progress_color=cor)
+        definir("CTkSegmentedButton", selected_color=CYBER_VERMELHO, selected_hover_color=_escurecer(CYBER_VERMELHO))
+        definir("CTkEntry", border_color="#2A5A62")
+        for widget, raio in (("CTkButton", 2), ("CTkFrame", 3), ("CTkEntry", 2), ("CTkOptionMenu", 2),
+                             ("CTkSegmentedButton", 2), ("CTkCheckBox", 2), ("CTkTextbox", 2),
+                             ("CTkComboBox", 2), ("CTkScrollbar", 2), ("CTkProgressBar", 0)):
+            if widget in base and "corner_radius" in base[widget]:
+                base[widget]["corner_radius"] = raio
 
 def caminho_icone():
     """Arquivo .ico da moeda (gerado em pasta temporária) para as janelas do programa."""

@@ -1,6 +1,7 @@
 """EstatisticasMixin: métodos da interface separados por responsabilidade."""
 
 import customtkinter as ctk
+from ui_base import cor_destaque
 import tkinter as tk
 from dados import fmt_reais
 from datetime import datetime
@@ -128,7 +129,7 @@ class EstatisticasMixin:
             self.lbl_titulo_grafico.configure(text="Pontos ganhos por dia (últimos 14)")
         cor_texto = self._cor(("gray25", "gray75"))
         cor_linha = self._cor(("gray65", "gray35"))
-        cor_barra = self.dados.d["config"]["tema"]["cor"]
+        cor_barra = cor_destaque(self.dados.d["config"]["tema"])
         fonte = ("TkDefaultFont", 9)
         m_esq, m_dir, m_cima, m_baixo = 40, 14, 22, 26
         base = altura - m_baixo
