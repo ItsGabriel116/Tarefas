@@ -597,3 +597,56 @@ class SubtarefasTests(BaseTests):
         junto = sync.mesclar(outro, self.m.d)
         tj = next(x for x in junto["tarefas"] if x["id"] == t["id"])
         self.assertEqual(dados.subtarefas_feitas(junto, tj), (1, 2))
+
+
+class MinhaOrdemTests(unittest.TestCase):
+    """"Minha ordem": posição manual das tarefas (arrastar no celular), sincronizada."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+        for nome in ("Banho", "Arroz", "Cama"):
+            self.m.adicionar_tarefa(nome, "outra", "facil")
+        self.ids = {t["nome"]: t["id"] for t in self.m.d["tarefas"]}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _ordem(self):
+        return [t["nome"] for t in dados.ordenar_tarefas(self.m.d["tarefas"], "manual", self.m.pontos_da_tarefa)]
+
+    def test_novas_vao_para_o_fim_na_ordem_de_criacao(self):
+        self.assertEqual(self._ordem(), ["Banho", "Arroz", "Cama"])
+        self.assertIn("manual", dados.ORDENS_TAREFAS)
+
+    def test_mover_entre_vizinhas_e_para_as_pontas(self):
+        self.m.mover_tarefa(self.ids["Cama"], None, self.ids["Banho"])  # para o começo
+        self.assertEqual(self._ordem(), ["Cama", "Banho", "Arroz"])
+        self.m.mover_tarefa(self.ids["Cama"], self.ids["Banho"], self.ids["Arroz"])  # para o meio
+        self.assertEqual(self._ordem(), ["Banho", "Cama", "Arroz"])
+        self.m.mover_tarefa(self.ids["Banho"], self.ids["Arroz"], None)  # para o fim
+        self.assertEqual(self._ordem(), ["Cama", "Arroz", "Banho"])
+
+    def test_so_a_movida_e_tocada_e_a_posicao_sincroniza(self):
+        import sync
+        antes = {t["id"]: t["modificado_em"] for t in self.m.d["tarefas"]}
+        self.m.mover_tarefa(self.ids["Cama"], None, self.ids["Banho"])
+        mudaram = [t["nome"] for t in self.m.d["tarefas"] if t["modificado_em"] != antes[t["id"]]]
+        self.assertEqual(mudaram, ["Cama"])
+        self.assertIn("posicao", sync.CAMPOS["tarefas"])
+
+    def test_posicoes_coladas_sao_reorganizadas(self):
+        for t in self.m.d["tarefas"]:
+            t["posicao"] = 5.0
+        self.m.mover_tarefa(self.ids["Cama"], self.ids["Arroz"], self.ids["Banho"])
+        posicoes = [t["posicao"] for t in self.m.d["tarefas"]]
+        self.assertEqual(len(set(posicoes)), 3)
+        self.assertEqual(self._ordem().index("Cama"), self._ordem().index("Arroz") + 1)
+
+    def test_tarefas_antigas_ganham_posicao_pelo_nome(self):
+        for t in self.m.d["tarefas"]:
+            del t["posicao"]
+        self.m.salvar()
+        m2 = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+        self.assertEqual([t["nome"] for t in dados.ordenar_tarefas(m2.d["tarefas"], "manual", m2.pontos_da_tarefa)],
+                         ["Arroz", "Banho", "Cama"])

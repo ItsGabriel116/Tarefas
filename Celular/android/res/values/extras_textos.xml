@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_tarefas_titulo">Tarefas</string>
+    <string name="widget_tarefas_abra">Abra o app para atualizar</string>
+    <string name="widget_tarefas_descricao">Pontos, o que falta hoje e a meta</string>
+    <string name="atalho_nova_curto">Nova tarefa</string>
+    <string name="atalho_nova">Nova tarefa</string>
+    <string name="atalho_resgatar_curto">Resgatar tudo</string>
+    <string name="atalho_resgatar">Resgatar todas as tarefas marcadas</string>
+    <string name="atalho_sincronizar_curto">Sincronizar</string>
+    <string name="atalho_sincronizar">Sincronizar com o PC</string>
+</resources>

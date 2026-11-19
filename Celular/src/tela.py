@@ -16,6 +16,7 @@ from datetime import date, datetime, time as hora, timedelta
 import flet as ft
 
 import atualizador
+import atalhos_app
 import icone_app
 import notificacoes
 import preferencias
@@ -76,7 +77,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.campos = {}  # controles do diálogo aberto (usado também pelos testes)
 
         self.icone = icone_app.TrocaIcone()  # ícone do app (só no APK)
-        self.notificador = notificacoes.Notificador(page)  # lembretes do Android (só no APK; senão, fica parado)
+        self.notificador = notificacoes.Notificador(page, ao_tocar=lambda acao: self.ao_tocar_notificacao(acao))  # lembretes do Android (só no APK; senão, fica parado)
         self.seletor = ft.FilePicker()
         page.services.append(self.seletor)
         # No Flet 1.x abrir um endereço é feito pelo serviço UrlLauncher (page.launch_url não existe mais)
@@ -109,6 +110,15 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self.page.on_app_lifecycle_state_change = self._ao_mudar_ciclo
         except Exception:
             logging.warning("Esta versão do Flet não avisa a volta do segundo plano", exc_info=True)
+        # atalhos do ícone (segurar o ícone): chegam como rota da página; o widget é alimentado no laço
+        self.widget = atalhos_app.Widget()
+        try:
+            self.page.on_route_change = self._ao_mudar_rota
+        except Exception:
+            logging.warning("Esta versão do Flet não avisa mudança de rota", exc_info=True)
+        acao = atalhos_app.acao_da_rota(getattr(self.page, "route", "")) or atalhos_app.acao_da_abertura()
+        if acao:
+            self.executar_atalho(acao)
         # o PC avisa por Wi-Fi quando é aberto: com o app aberto, sincroniza na hora (sem esperar os 30 s)
         self._escuta_acordar = wifi_cliente.iniciar_escuta_acordar(self.pedir_sincronizacao)
         try:
@@ -208,6 +218,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             except Exception:
                 logging.exception("Falha ao guardar a cópia diária dos dados")
             await self.atualizar_lembretes()  # refaz a agenda só se o que falta mudou (barato quando não mudou)
+            self.widget.publicar(self.dados)  # widget da tela inicial (só grava se os textos mudaram)
             alterou = self.dados.alteracoes != self._alt_sinc
             espera = min(300, wifi_cliente.INTERVALO * (2 ** min(falhas, 4))) if falhas else wifi_cliente.INTERVALO
             if self._pedir_sync or (alterou and not falhas) or laco.time() - ultimo >= espera:
@@ -226,6 +237,48 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
                 await asyncio.wait_for(evento.wait(), timeout=max(1.0, prazo))
             except asyncio.TimeoutError:
                 pass
+
+    def _ao_mudar_rota(self, e):
+        acao = atalhos_app.acao_da_rota(getattr(e, "route", None) or getattr(self.page, "route", ""))
+        if acao:
+            self.executar_atalho(acao)
+
+    def executar_atalho(self, acao):
+        """Atalho do ícone: nova tarefa, resgatar tudo ou sincronizar."""
+        try:
+            self.page.route = "/"  # o mesmo atalho de novo (com o app aberto) volta a ser uma mudança de rota
+        except Exception:
+            logging.debug("Não consegui limpar a rota", exc_info=True)
+        if acao == "nova":
+            self.sub, self.aba = None, 0
+            self.render()
+            self.dialogo_tarefa()
+        elif acao == "resgatar":
+            self.sub, self.aba = None, 0
+            if self.dados.quantas_aguardando_resgate():
+                ok, msg = self.dados.resgatar_todas()
+                self._esquecer_linha()
+                self.render()
+                self.aviso(msg or "Pontos resgatados.")
+            else:
+                self.render()
+                self.aviso("Nenhuma tarefa aguardando resgate.")
+        elif acao == "sincronizar":
+            if self.wifi_config.get("token"):
+                self.pedir_sincronizacao()
+                self.aviso("Sincronizando com o PC…")
+            else:
+                self.aviso("A sincronização com o PC não está ligada (Mais > Dados e sincronização).")
+
+    def ao_tocar_notificacao(self, acao):
+        """Botão "Resgatar tudo" da notificação: o app abre e os pontos entram."""
+        if acao != "resgatar":
+            return
+        if self.dados.quantas_aguardando_resgate():
+            ok, msg = self.dados.resgatar_todas()
+            self._esquecer_linha()
+            self.render()
+            self.aviso(msg or "Pontos resgatados.")
 
     async def atualizar_lembretes(self):
         """Agenda os lembretes dos próximos dias (ou cancela todos, se estiverem desligados)."""
