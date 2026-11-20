@@ -179,6 +179,7 @@ class RecompensasMixin:
                 avisos.aviso(TITULO, msg)
             self.atualizar()
             if ok:
+                self.som.tocar("resgatar")
                 self._avisar(f"Resgatado: {rec['nome']}")
 
     def _desfazer_resgate(self, id_):

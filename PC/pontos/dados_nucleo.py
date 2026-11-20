@@ -2,10 +2,11 @@
 
 ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
-from datetime import datetime, timedelta
+import copy
+from datetime import date, datetime, timedelta
 
 from regras import (
-    agora, duplicados_atuais, inicio_da_semana, instante, uuid,
+    agora, duplicados_atuais, inicio_da_semana, instante, reconstruir, uuid,
 )
 
 
@@ -46,9 +47,74 @@ class NucleoMixin:
         for chave in chaves:
             self.d["config_mod"][chave] = agora()
 
+    DIAS_LIXEIRA = 30
+
     def _remover(self, lista, id_):
+        """Remove (a remoção sincroniza) e guarda uma cópia na lixeira deste aparelho por DIAS_LIXEIRA dias."""
+        item = self._achar(lista, id_)
+        momento = agora()
         self.d[lista] = [x for x in self.d[lista] if x["id"] != id_]
-        self.d["removidos"][lista][id_] = agora()
+        self.d["removidos"].setdefault(lista, {})[id_] = momento
+        if item is not None and lista in ("tarefas", "recompensas"):
+            self.d.setdefault("lixeira", []).append({"lista": lista, "item": copy.deepcopy(item), "removida_em": momento})
+            self._limpar_lixeira()
+
+    def lixeira(self):
+        """Itens removidos que ainda dá para recuperar, do mais recente ao mais antigo (sem repetir o mesmo item)."""
+        self._limpar_lixeira()
+        vistos, saida = set(), []
+        for entrada in reversed(self.d.get("lixeira", [])):
+            chave = (entrada["lista"], entrada["item"]["id"])
+            if chave in vistos or self._achar(entrada["lista"], entrada["item"]["id"]):
+                continue
+            vistos.add(chave)
+            saida.append(entrada)
+        return saida
+
+    def _limpar_lixeira(self, hoje=None):
+        """Tira da lixeira o que passou de DIAS_LIXEIRA dias (e apaga as fotos que só aquelas recompensas usavam)."""
+        lixo = self.d.get("lixeira")
+        if not lixo:
+            return
+        limite = (hoje or date.today()) - timedelta(days=self.DIAS_LIXEIRA)
+        ficam = [e for e in lixo if str(e.get("removida_em", ""))[:10] >= limite.isoformat()]
+        if len(ficam) == len(lixo):
+            return
+        em_uso = {r.get(c) for r in self.d["recompensas"] for c in ("imagem", "imagem_original")}
+        em_uso |= {e["item"].get(c) for e in ficam if e["lista"] == "recompensas" for c in ("imagem", "imagem_original")}
+        for e in lixo:
+            if e not in ficam and e["lista"] == "recompensas" and hasattr(self, "_apagar_imagem"):
+                for campo in ("imagem", "imagem_original"):
+                    if e["item"].get(campo) and e["item"][campo] not in em_uso:
+                        self._apagar_imagem(e["item"][campo])
+        self.d["lixeira"] = ficam
+
+    def restaurar_da_lixeira(self, lista, id_):
+        """Devolve um item removido. Volta com carimbo novo: na sincronização, "alterado depois de removido" vence
+        a remoção e ele reaparece nos outros aparelhos também. Retorna (ok, mensagem)."""
+        entrada = next((e for e in self.lixeira() if e["lista"] == lista and e["item"]["id"] == id_), None)
+        if entrada is None:
+            return False, "Não está mais na lixeira."
+        item = copy.deepcopy(entrada["item"])
+        removida_em = self.d["removidos"].get(lista, {}).pop(id_, None)
+        if removida_em and instante(removida_em) > instante(item.get("modificado_em", "")):
+            item["modificado_em"] = removida_em  # o carimbo novo (abaixo) fica estritamente depois da remoção
+        self.d[lista].append(item)
+        self._tocar(item)
+        self._tirar_da_lixeira(lista, id_)
+        reconstruir(self.d)
+        self.salvar()
+        return True, f"“{item.get('nome', '')}” voltou."
+
+    def _tirar_da_lixeira(self, lista, id_):
+        self.d["lixeira"] = [e for e in self.d.get("lixeira", []) if not (e["lista"] == lista and e["item"]["id"] == id_)]
+
+    def esvaziar_lixeira(self):
+        n = len(self.lixeira())
+        self._limpar_lixeira(hoje=date.today() + timedelta(days=self.DIAS_LIXEIRA + 1))
+        self.d["lixeira"] = []
+        self.salvar()
+        return n
 
     def _achar(self, lista, id_):
         for item in self.d[lista]:

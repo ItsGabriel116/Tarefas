@@ -106,6 +106,11 @@ class EstatisticasMixin:
              f"Melhor sequência: {plural_dias(info['melhor_sequencia'])}"),
             ("Recompensas resgatadas", str(info["resgates"]), False, None),
         ]
+        produtivo = self.dados.horario_produtivo()
+        if produtivo:  # 7º cartão: a hora em que você mais marca tarefas (últimos 60 dias)
+            h = produtivo["hora"]
+            cartoes.append(("Horário mais produtivo", f"{h:02d}h–{(h + 1) % 24:02d}h", False,
+                            f"{round(produtivo['parte'] * 100)}% das tarefas dos últimos 60 dias"))
         for i, (titulo, valor, com_moeda, sub) in enumerate(cartoes):
             lin, col = divmod(i, 3)
             cartao = ctk.CTkFrame(self.frm_cards, corner_radius=10, fg_color=FUNDO_GRAFICO)

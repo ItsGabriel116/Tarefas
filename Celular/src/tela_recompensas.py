@@ -156,6 +156,8 @@ class RecompensasTela:
 
         def fazer():
             ok, msg = self.dados.resgatar(id_)
+            if ok:
+                self.som.tocar("resgatar")
             self.aviso(f"Resgatado: {r['nome']}" if ok else msg)
 
         self.dialogo("Resgatar", ft.Text(f"Resgatar “{r['nome']}” por {r['custo']} pontos?"), fazer, "Resgatar")

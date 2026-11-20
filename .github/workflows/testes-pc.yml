@@ -92,7 +92,7 @@ jobs:
       - name: Gerar o executável
         run: |
           python -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico \
-            --collect-all customtkinter --collect-data certifi --hidden-import pystray._win32 --add-data "fontes;fontes" \
+            --collect-all customtkinter --collect-data certifi --collect-submodules qrcode --hidden-import pystray._win32 --add-data "fontes;fontes" \
             --distpath saida main.py
 
       # Abre uma CÓPIA do programa gerado (o .exe guarda os dados ao lado dele: a cópia evita que dados de teste

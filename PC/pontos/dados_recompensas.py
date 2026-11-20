@@ -68,10 +68,7 @@ class RecompensasMixin:
             self.salvar()
 
     def remover_recompensa(self, id_):
-        r = self._achar("recompensas", id_)
-        if r:
-            self._apagar_imagem(r.get("imagem"))
-            self._apagar_imagem(r.get("imagem_original"))
+        # a foto fica: a recompensa vai para a lixeira e pode voltar (a foto sai junto quando a lixeira a esquece)
         self._remover("recompensas", id_)
         if self.d["config"]["meta_recompensa"] == id_:
             self.d["config"]["meta_recompensa"] = None

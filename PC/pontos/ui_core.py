@@ -1,8 +1,10 @@
 """AppCoreMixin: métodos da interface separados por responsabilidade."""
 
+import atalho_global
 import atualizador_pc
 import bandeja
 import lembrete_pc
+import som
 import customtkinter as ctk
 from ui_base import cor_destaque
 import logging
@@ -76,12 +78,15 @@ class AppCoreMixin:
         from wifi_sync import (ControleLocal, ServidorSinc, configuracao, explicar_erro_servidor, ip_local,
                                salvar_configuracao)
         self._wifi_cfg_caminho = os.path.join(self.dados.pasta, "wifi_sync.json")
+        self.som = som.Som(self.dados.pasta)
+        self._atalho_global = None
         self._atualizacao_cfg_caminho = os.path.join(self.dados.pasta, atualizador_pc.ARQUIVO_CONFIG)
         self._atualizacao_cfg = atualizador_pc.carregar_config(self._atualizacao_cfg_caminho)
         self._info_atualizacao = None  # Release mais novo encontrado (dict) ou None
         self._texto_atualizacao = ""
         self._atualizando = False
         self._wifi_cfg = configuracao(self._wifi_cfg_caminho)
+        self.som.ligado = bool(self._wifi_cfg.get("som"))
         self._wifi_ip = ip_local()
         self._var_contato = ctk.StringVar(value="nenhum contato do celular ainda")
         self._bandeja = None
@@ -105,6 +110,8 @@ class AppCoreMixin:
         self.protocol("WM_DELETE_WINDOW", self._fechar)
         self.after(200, self._iniciar_bandeja)
         self.after(5000, self._conferir_lembrete)  # lembrete diário (se ligado); depois, a cada minuto
+        if self._wifi_cfg.get("atalho_global"):
+            self.after(300, self._ligar_atalho_global)
         self.after(20000, self._conferir_atualizacao_do_dia)  # com o token salvo: uma vez por dia
         self.after(5000, self._backup_diario_seguro)  # depois de a janela aparecer: a cópia não atrasa a abertura
 
@@ -519,6 +526,45 @@ class AppCoreMixin:
         self._wifi_cfg["lembretes_tarefas"] = bool(self.var_lembretes_tarefas.get())
         salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
 
+    # ---- atalho global (Ctrl+Alt+T) e sons ----
+
+    def _ligar_atalho_global(self):
+        """Registra o Ctrl+Alt+T. Devolve None se deu certo ou o motivo de não ter dado."""
+        if self._atalho_global is not None:
+            return None
+        atalho = atalho_global.AtalhoGlobal(lambda: self.agendar_ui(self._nova_tarefa_pela_bandeja))
+        if atalho.iniciar():
+            self._atalho_global = atalho
+            return None
+        logging.warning("Atalho global indisponível: %s", atalho.erro)
+        return atalho.erro
+
+    def _desligar_atalho_global(self):
+        if self._atalho_global is not None:
+            self._atalho_global.parar()
+            self._atalho_global = None
+
+    def _alternar_atalho_global(self):
+        from wifi_sync import salvar_configuracao
+        ligar = bool(self.var_atalho_global.get())
+        if ligar:
+            erro = self._ligar_atalho_global()
+            if erro:
+                self.var_atalho_global.set(False)
+                avisos.aviso(TITULO, f"Não deu para ligar o atalho: {erro}.")
+                return
+        else:
+            self._desligar_atalho_global()
+        self._wifi_cfg["atalho_global"] = ligar
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
+
+    def _alternar_som(self):
+        from wifi_sync import salvar_configuracao
+        self.som.ligado = bool(self.var_som.get())
+        self._wifi_cfg["som"] = self.som.ligado
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
+        self.som.tocar("marcar")  # amostra
+
     def _nova_tarefa_pela_bandeja(self):
         self._mostrar()
         self.after(50, self._atalho_nova_tarefa)
@@ -592,6 +638,7 @@ class AppCoreMixin:
 
     def _sair(self):
         self._encerrando = True
+        self._desligar_atalho_global()
         try:
             if self._wifi_server:
                 self._wifi_server.fechar()
@@ -648,7 +695,7 @@ class AppCoreMixin:
             return self._icone_edicao
         if glifo == "↶":
             return self._icone_desfazer
-        nomes = {"★": "estrela", "☆": "estrela_vazia", "✕": "x", "◀": "seta_esq", "▶": "seta_dir"}
+        nomes = {"★": "estrela", "☆": "estrela_vazia", "✕": "x", "◀": "seta_esq", "▶": "seta_dir", "ⓘ": "info"}
         nome = nomes.get(glifo)
         if nome is None:
             return None
