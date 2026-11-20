@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 1.5.1
+# Lista de tarefas — PC 1.6.0
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -93,6 +93,11 @@ Parando o mouse no ícone da bandeja, aparecem os pontos e o que falta hoje; o m
 
 ## Lembrete diário pelo Windows
 Em Configurações, "Lembrete diário (notificação do Windows)" e a hora. Uma vez por dia, a partir dessa hora, se ainda faltar alguma recorrente ou houver tarefa aguardando resgate, aparece uma notificação do Windows (com o ícone na bandeja) ou um aviso na janela.
+
+## Hábitos a evitar, lembretes das tarefas e limite nas recompensas
+- **Hábito a evitar** ("A evitar" no tipo da criação rápida): cada "Aconteceu" tira os pontos da dificuldade; o ↶ desfaz a última de hoje.
+- **Lembrete às** (Editar tarefa): notificação naquela hora, nos dias em que a tarefa está em aberto. Desliga em Configurações > "Lembretes das tarefas".
+- **Limite** (Editar recompensa, só repetíveis): até N vezes por dia, semana ou mês.
 
 ## Atalhos de teclado
 F1 mostra a lista no programa. Ctrl+N nova tarefa · Ctrl+F buscar · Ctrl+1/2/3 Recorrentes/Semanais/Outras · Alt+1/2/3 Em aberto/Concluídas/Futuras · Ctrl+Tab próxima aba (Ctrl+Shift+Tab a anterior) · Ctrl+Z desfazer a remoção de uma tarefa · F5 chamar o celular para sincronizar.

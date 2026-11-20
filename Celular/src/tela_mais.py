@@ -40,13 +40,20 @@ class MaisTela:
                  txt(rotulo, 8 if self.modo_grafico == "Dias" else 10, cor=cinza)],
                 spacing=2, expand=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.END))
         seg = ft.SegmentedButton(selected=[self.modo_grafico], show_selected_icon=False, key="grafico",
-                                 segments=[ft.Segment(value="Semanas", label=ft.Text("Semanas")), ft.Segment(value="Dias", label=ft.Text("Dias"))],
+                                 segments=[ft.Segment(value="Semanas", label=ft.Text("Semanas")),
+                                           ft.Segment(value="Dias", label=ft.Text("Dias")),
+                                           ft.Segment(value="Constância", label=ft.Text("Constância"))],
                                  on_change=self.trocar_grafico)
-        titulo = "Pontos ganhos por semana (8 últimas)" if self.modo_grafico == "Semanas" else "Pontos ganhos por dia (14 últimos)"
+        if self.modo_grafico == "Constância":
+            titulo = "Constância: recorrentes feitas por dia"
+            corpo = self._quadro_constancia()
+        else:
+            titulo = "Pontos ganhos por semana (8 últimas)" if self.modo_grafico == "Semanas" else "Pontos ganhos por dia (14 últimos)"
+            corpo = ft.Container(ft.Row(barras, spacing=3, vertical_alignment=ft.CrossAxisAlignment.END), height=175)
         grafico = bloco(
             padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
-            content=ft.Column([ft.Row([txt(titulo, 13, True, expand=True), seg]), ft.Container(height=6),
-                               ft.Container(ft.Row(barras, spacing=3, vertical_alignment=ft.CrossAxisAlignment.END), height=175)], spacing=4))
+            content=ft.Column([txt(titulo, 13, True), ft.Row([seg], alignment=ft.MainAxisAlignment.END),
+                               ft.Container(height=6), corpo], spacing=4))
         controles = [ft.Container(grade, padding=ft.Padding.only(left=12, right=12, top=12)),
                      ft.Container(grafico, padding=12)]
         freq = d.frequencia_semanais()
@@ -63,6 +70,40 @@ class MaisTela:
                              bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH),
                 padding=ft.Padding.only(left=12, right=12, bottom=12)))
         return ft.ListView(controls=controles, expand=True)
+
+    SEMANAS_CONSTANCIA = 15
+
+    def _quadro_constancia(self):
+        """Um quadradinho por dia (colunas = semanas): mais forte nos dias em que fez mais recorrentes. Tocar num dia
+        mostra quantas foram feitas."""
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        colunas = self.dados.calendario_constancia(self.SEMANAS_CONSTANCIA)
+        opacidade = {1: 0.35, 2: 0.6, 3: 0.82, 4: 1.0}
+
+        def cor(nivel):
+            if nivel is None:
+                return ft.Colors.SURFACE_CONTAINER_HIGHEST
+            if nivel == 0:
+                return ft.Colors.OUTLINE_VARIANT
+            return ft.Colors.with_opacity(opacidade[nivel], ft.Colors.PRIMARY)
+
+        lado = 14
+        grade = []
+        for coluna in colunas:
+            celulas = []
+            for dia in coluna:
+                if dia is None:
+                    celulas.append(ft.Container(width=lado, height=lado))
+                else:
+                    celulas.append(ft.Container(width=lado, height=lado, border_radius=3, bgcolor=cor(dia["nivel"]),
+                                                tooltip=dia["texto"], key=f"dia_{dia['dia']}"))
+            grade.append(ft.Column(celulas, spacing=3, tight=True))
+        legenda = ft.Row([txt("menos", 10, cor=cinza)]
+                         + [ft.Container(width=10, height=10, border_radius=2, bgcolor=cor(n)) for n in (0, 1, 2, 3, 4)]
+                         + [txt("mais", 10, cor=cinza)], spacing=3, alignment=ft.MainAxisAlignment.END)
+        return ft.Column([ft.Row(grade, spacing=3, alignment=ft.MainAxisAlignment.CENTER, key="quadro_constancia"),
+                          legenda, txt("Toque e segure num dia para ver quantas recorrentes foram feitas.", 10, cor=cinza)],
+                         spacing=6, tight=True)
 
     def trocar_grafico(self, e):
         sel = e.control.selected
@@ -105,4 +146,19 @@ class MaisTela:
                 padding=ft.Padding.symmetric(horizontal=16, vertical=5),
                 content=ft.Row([ft.Column([txt(h["descricao"], 14), txt(quando, 11, cor=ft.Colors.ON_SURFACE_VARIANT)], spacing=1, expand=True),
                                 txt(f"{sinal}{h['pontos']}", 14, True, cor=cor), moeda(14)], spacing=4)))
-        return ft.Column([self.barra_sub("Histórico"), ft.ListView(controls=linhas, expand=True)], expand=True, spacing=0)
+        async def exportar(e):
+            nome = f"historico-tarefas-{datetime.now():%Y-%m-%d}.csv"
+            try:
+                destino = await self.seletor.save_file(
+                    dialog_title="Salvar histórico (planilha)", file_name=nome, file_type=ft.FilePickerFileType.CUSTOM,
+                    allowed_extensions=["csv"], src_bytes=self.dados.exportar_csv().encode("utf-8"))
+            except Exception as erro:
+                self.aviso(f"Não consegui salvar a planilha: {erro}")
+                return
+            if destino:
+                self.aviso("Planilha salva. Abre no Excel, no Google Planilhas ou no app de planilhas do celular.")
+
+        barra = ft.Row([ft.Container(self.barra_sub("Histórico"), expand=True),
+                        ft.TextButton("Exportar CSV", icon=ft.Icons.DOWNLOAD, on_click=exportar, key="exportar_csv")],
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        return ft.Column([barra, ft.ListView(controls=linhas, expand=True)], expand=True, spacing=0)

@@ -165,7 +165,8 @@ class RecompensasMixin:
         self.wait_window(dialogo)
         if dialogo.confirmado:
             res = dialogo.resultado
-            self.dados.editar_recompensa(id_, res["nome"], res["custo"], res["preco"], res["repetivel"])
+            self.dados.editar_recompensa(id_, res["nome"], res["custo"], res["preco"], res["repetivel"],
+                                         limite=res.get("limite"))
             self.atualizar()
 
     def _resgatar(self, id_):
@@ -310,11 +311,11 @@ class RecompensasMixin:
         cfg = self.dados.d["config"]
         campos = (
             "id", "nome", "custo", "imagem", "imagem_original", "preco_reais", "repetivel",
-            "posicao", "criada_em", "resgates", "ultimo_resgate", "custo_pago", "finalizada",
+            "posicao", "criada_em", "resgates", "ultimo_resgate", "custo_pago", "finalizada", "resgates_periodo",
         )
         itens = []
         for r in self.dados.d["recompensas"]:
-            itens.append(tuple(r.get(c) for c in campos) + (tuple(r.get("recorte") or ()),))
+            itens.append(tuple(r.get(c) for c in campos) + (tuple(r.get("recorte") or ()), str(r.get("limite"))))
         # O critério de progresso mantém a ordenação relativa estável pelo custo:
         # recompensas mais baratas ficam primeiro mesmo quando o saldo muda.
         return (
@@ -502,6 +503,8 @@ class RecompensasMixin:
                 detalhes.append(fmt_reais(r["preco_reais"]))
             if r.get("repetivel"):
                 detalhes.append("repetível" + (f" · {r['resgates']}×" if r.get("resgates") else ""))
+                if self.dados.texto_limite_recompensa(r):
+                    detalhes.append(self.dados.texto_limite_recompensa(r))
             if detalhes:
                 ctk.CTkLabel(
                     cartao, text=" · ".join(detalhes), text_color="gray", font=ctk.CTkFont(family="Roboto", size=11),
@@ -609,6 +612,8 @@ class RecompensasMixin:
                 detalhes.append(fmt_reais(r["preco_reais"]))
             if r.get("repetivel"):
                 detalhes.append("repetível" + (f" · resgatada {r['resgates']}×" if r.get("resgates") else ""))
+                if self.dados.texto_limite_recompensa(r):
+                    detalhes.append("limite " + self.dados.texto_limite_recompensa(r))
             if detalhes:
                 ctk.CTkLabel(subtitulo, text="  " + " · ".join(detalhes), text_color="gray", anchor="w").pack(side="left")
             barra = ctk.CTkProgressBar(linha)

@@ -494,6 +494,75 @@ class InterfaceFumacaTests(unittest.TestCase):
         self.assertEqual(ctk.ThemeManager.theme["CTkButton"]["corner_radius"], raio_normal)
         self.assertEqual(ctk.ThemeManager.theme["CTkButton"]["fg_color"][1], app.dados.d["config"]["tema"]["cor"])
 
+    def test_novidades_6_a_12_no_pc(self):
+        import dados
+        from ui_dialogos import DialogoRecompensa, DialogoTarefa
+        d = dados.Dados()
+        for nome in ("Alfa", "Beta", "Gama"):
+            d.adicionar_tarefa(nome, "outra", "facil")
+        d.adicionar_tarefa("Roer unha", "outra", "media", evitar=True)
+        app = self._abrir()
+        app.deiconify()
+        app._mudar_filtro_tipo("Outras")
+        app.update()
+        evitar = next(t for t in app.dados.d["tarefas"] if t["evitar"])
+        rotulos = self._rotulos_da_linha(app._linhas_tarefas[evitar["id"]][1])
+        self.assertIn("Hábito a evitar", rotulos)
+        app._alternar(evitar["id"])  # "Aconteceu"
+        self.assertLess(app.dados.pontos, 0)
+        self.assertIn("1x hoje", self._rotulos_da_linha(app._linhas_tarefas[evitar["id"]][1]))
+        app._desfazer_deslize(evitar["id"])
+        self.assertEqual(app.dados.pontos, 0)
+        # criação rápida como "A evitar"
+        app.ent_tarefa.insert(0, "Dormir tarde")
+        app.menu_tipo.set("A evitar")
+        app._add_tarefa()
+        self.assertTrue(next(t for t in app.dados.d["tarefas"] if t["nome"] == "Dormir tarde")["evitar"])
+        # lembrete e hábito no diálogo de edição
+        alfa = next(t for t in app.dados.d["tarefas"] if t["nome"] == "Alfa")
+        dialogo = DialogoTarefa(app, alfa)
+        dialogo.ent_lembrete.insert(0, "25:00")
+        dialogo._ok()
+        self.assertFalse(dialogo.confirmado)  # hora inválida
+        dialogo.ent_lembrete.delete(0, "end")
+        dialogo.ent_lembrete.insert(0, "7h30")
+        dialogo._ok()
+        app.dados.editar_tarefa(alfa["id"], **dialogo.resultado)
+        self.assertEqual(app.dados._achar("tarefas", alfa["id"])["lembrete"], "07:30")
+        # limite na recompensa
+        app.dados.adicionar_recompensa("Cinema", 10, repetivel=True)
+        rec = app.dados.d["recompensas"][0]
+        dr = DialogoRecompensa(app, rec, app.dados.taxa, app.moeda(22))
+        dr.ent_limite.insert(0, "1")
+        dr.menu_por.set("por semana")
+        dr._ok()
+        self.assertEqual(dr.resultado["limite"], {"vezes": 1, "por": "semana"})
+        # arrastar: Gama vai para o topo
+        app.dados.definir_ordenacao_tarefas("manual")
+        app.atualizar_tarefas()
+        app.update()
+        ids = list(app._ordem_tarefas_visiveis)
+        gama = next(t["id"] for t in app.dados.d["tarefas"] if t["nome"] == "Gama")
+        app._arrasto_inicio(gama)
+        primeiro = app._linhas_tarefas[ids[0]][1]
+        app._arrasto_mover(mock.MagicMock(y_root=primeiro.winfo_rooty() + 1))
+        ordem = app._arrasto_fim()
+        self.assertEqual(ordem[0], gama)
+        app.update()
+        self.assertEqual(app._ordem_tarefas_visiveis[0], gama)
+        # calendário de constância e CSV
+        app._selecionar_aba_navegacao("Estatísticas")
+        app.update()
+        app._mudar_grafico("Constância")
+        app.update()
+        self.assertTrue(app._celulas_constancia)
+        app._selecionar_aba_navegacao("Histórico")
+        app.update()
+        destino = os.path.join(self.tmp.name, "historico.csv")
+        self.assertEqual(app._exportar_csv(destino), destino)
+        with open(destino, encoding="utf-8-sig") as f:
+            self.assertTrue(f.readline().startswith("Data;Hora;Tipo"))
+
     def _criar_recorrentes_com_atrasada(self):
         """'Zebra' (por intervalo, atrasada há 4 dias), 'Alfa' e 'Mamão' (todos os dias, em dia)."""
         import dados

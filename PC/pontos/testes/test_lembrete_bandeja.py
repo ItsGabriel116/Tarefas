@@ -38,6 +38,23 @@ class LembreteTests(unittest.TestCase):
         self.assertFalse(lembrete_pc.esta_na_hora({"hora_lembrete": 6}, datetime(2026, 11, 20, 19, 30)))  # desligado
         self.assertEqual(lembrete_pc.hora({"hora_lembrete": "lixo"}), 19)
 
+    def test_lembretes_das_tarefas(self):
+        self.d.adicionar_tarefa("Remédio", "diaria", "facil", lembrete="08:00")
+        self.d.adicionar_tarefa("Ligar", "outra", "facil", lembrete="20:00")
+        cfg = {}
+        hoje = date.today()
+        cedo = datetime.combine(hoje, datetime.min.time()).replace(hour=7)
+        self.assertEqual(lembrete_pc.tarefas_na_hora(self.d, cfg, cedo), [])
+        manha = cedo.replace(hour=9)
+        tarefas = lembrete_pc.tarefas_na_hora(self.d, cfg, manha)
+        self.assertEqual([t["nome"] for t in tarefas], ["Remédio"])
+        lembrete_pc.anotar_avisados(cfg, tarefas, hoje)
+        self.assertEqual(lembrete_pc.tarefas_na_hora(self.d, cfg, manha), [])  # uma vez por dia
+        noite = lembrete_pc.tarefas_na_hora(self.d, cfg, cedo.replace(hour=21))
+        self.assertEqual([t["nome"] for t in noite], ["Ligar"])
+        self.assertEqual(lembrete_pc.texto_tarefas(tarefas + noite), "Lembretes: Remédio e Ligar")
+        self.assertEqual(lembrete_pc.tarefas_na_hora(self.d, {"lembretes_tarefas": False}, manha), [])
+
     def test_resumo_da_bandeja(self):
         self.assertEqual(bandeja.resumo("Lista de tarefas", 1, 0, 0), "Lista de tarefas: 1 ponto")
         self.assertEqual(bandeja.resumo("Lista de tarefas", 120, 2, 1),

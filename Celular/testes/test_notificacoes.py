@@ -85,27 +85,59 @@ class NotificadorTests(unittest.TestCase):
         self.assertFalse(asyncio.run(n.pedir_permissao()))
         self.assertFalse(asyncio.run(n.reagendar([])))
 
-    def test_reagenda_so_quando_muda(self):
+    def _notificador(self, pendentes=()):
         servico = mock.MagicMock()
         servico.cancel = mock.AsyncMock()
         servico.schedule_notification = mock.AsyncMock()
+        servico.get_pending_notifications = mock.AsyncMock(return_value=[{"id": i} for i in pendentes])
         falso = mock.MagicMock(FletAndroidNotifications=mock.MagicMock(return_value=servico))
         with mock.patch.dict("sys.modules", {"flet_android_notifications": falso}):
             n = notificacoes.Notificador(mock.MagicMock(services=[]))
+        return n, servico
+
+    def test_reagenda_so_o_que_muda(self):
+        n, servico = self._notificador(pendentes=[4101, 5003, 9999])  # 9999 não é deste app
         self.assertTrue(n.disponivel)
         quando = datetime.now() + timedelta(hours=1)
-        planos = [(4100, quando, "Lista de tarefas", "Faltam 1 tarefa")]
+        planos = [(4100, quando, "Tarefas", "Falta 1 tarefa", [])]
         self.assertTrue(asyncio.run(n.reagendar(planos)))
+        # primeira vez: limpa só o que era deste app e ficou de uma execução anterior
+        self.assertEqual(sorted(c.args[0] for c in servico.cancel.await_args_list), [4101, 5003])
         self.assertTrue(asyncio.run(n.reagendar(planos)))  # igual: não refaz
         self.assertEqual(servico.schedule_notification.await_count, 1)
-        self.assertEqual(servico.cancel.await_count, notificacoes.DIAS)
         args = servico.schedule_notification.await_args
         self.assertIsNotNone(args.args[3].tzinfo)  # vai com fuso: o instante não depende do fuso do Python
         self.assertEqual(args.kwargs["channel_id"], "lembretes")
-        asyncio.run(n.reagendar([]))  # desligado: só cancela
-        self.assertEqual(servico.schedule_notification.await_count, 1)
-        self.assertEqual(servico.cancel.await_count, 2 * notificacoes.DIAS)
+        lembrete = (5000, quando + timedelta(minutes=5), "Tarefas", "Lembrete: Remédio", [])
+        asyncio.run(n.reagendar(planos + [lembrete]))  # entrou um: só ele é agendado
+        self.assertEqual(servico.schedule_notification.await_count, 2)
+        servico.cancel.reset_mock()
+        asyncio.run(n.reagendar([lembrete]))  # saiu um que ainda não tocou: é cancelado
+        self.assertEqual([c.args[0] for c in servico.cancel.await_args_list], [4100])
 
+    def test_o_que_ja_tocou_nao_e_cancelado(self):
+        n, servico = self._notificador()
+        tocou = (5000, datetime.now() - timedelta(minutes=1), "Tarefas", "Lembrete: X", [])
+        n._agendados = {5000: (tocou[1], notificacoes._sig(tocou))}
+        asyncio.run(n.reagendar([]))
+        servico.cancel.assert_not_awaited()  # continua na tela do celular
+
+    def test_lembretes_das_tarefas_e_foco(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        m = dados.Dados(os.path.join(tmp.name, "dados.json"))
+        m.adicionar_tarefa("Remédio", "diaria", "facil", lembrete="23:59")
+        m.adicionar_tarefa("Comer besteira", "outra", "facil", evitar=True, lembrete="23:58")
+        agora = datetime.now().replace(hour=0, minute=1)
+        planos = notificacoes.planejar_tarefas(m, agora)
+        self.assertEqual(len(planos), 2 * notificacoes.DIAS)  # um por dia para cada
+        textos = {p[3] for p in planos}
+        self.assertEqual(textos, {"Lembrete: Remédio", "Hora de evitar: Comer besteira"})
+        self.assertEqual(len({p[0] for p in planos}), len(planos))  # ids diferentes
+        self.assertTrue(all(notificacoes.ids_reservados(p[0]) for p in planos))
+        fim = (datetime.now() + timedelta(minutes=25)).isoformat()
+        self.assertEqual(notificacoes.plano_foco({"nome": "Estudar", "fim": fim})[0][0], notificacoes.ID_FOCO)
+        self.assertEqual(notificacoes.plano_foco({"nome": "x", "fim": "2000-01-01T00:00:00"}), [])
 
 if __name__ == "__main__":
     unittest.main()

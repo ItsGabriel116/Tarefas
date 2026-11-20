@@ -45,6 +45,8 @@ DENSIDADE = {  # medidas da linha da tarefa: normal e compacto (ligado em Config
 LADO_CAIXA, LADO_BOLINHA, ESPACO_ITENS, RECUO_LINHA = 24, 14, 8, 10
 RECUO_ETIQUETAS = RECUO_LINHA + LADO_CAIXA + ESPACO_ITENS + LADO_BOLINHA + ESPACO_ITENS
 ROTULOS_DIFICULDADE = {"facil": "Fácil", "media": "Média", "dificil": "Difícil"}
+ROTULO_EVITAR = "A evitar"  # no menu de tipo da criação rápida: hábito a evitar (tira pontos)
+COR_EVITAR = ("#b0313f", "#e0566a")
 
 
 class TarefasMixin:
@@ -62,8 +64,8 @@ class TarefasMixin:
         self.ent_tarefa.bind("<Return>", lambda e: self._add_tarefa())
         menu_neutro = dict(fg_color=NEUTRO_BOTAO, button_color=NEUTRO_HOVER, button_hover_color=("gray58", "gray42"),
                            text_color=TEXTO)
-        self.menu_tipo = ctk.CTkOptionMenu(barra, values=list(TIPOS.values()), width=100, command=self._tipo_nova_mudou,
-                                           **menu_neutro)
+        self.menu_tipo = ctk.CTkOptionMenu(barra, values=list(TIPOS.values()) + [ROTULO_EVITAR], width=100,
+                                           command=self._tipo_nova_mudou, **menu_neutro)
         self.menu_tipo.pack(side="left", padx=3)
         self.menu_dif = ctk.CTkOptionMenu(barra, values=list(DIFICULDADES.values()), width=100, **menu_neutro)
         self.menu_dif.pack(side="left", padx=3)
@@ -422,8 +424,14 @@ class TarefasMixin:
         nome = self.ent_tarefa.get().strip()
         if not nome:
             return
-        tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
         dif = chave_por_rotulo(DIFICULDADES, self.menu_dif.get())
+        if self.menu_tipo.get() == ROTULO_EVITAR:
+            self.dados.adicionar_tarefa(nome, "outra", dif, evitar=True)
+            self.ent_tarefa.delete(0, "end")
+            self.atualizar_tarefas()
+            self._avisar("Hábito a evitar criado (em Outras): marque cada vez que acontecer; tira os pontos.")
+            return
+        tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
         self.dados.adicionar_tarefa(
             nome, tipo, dif, self._dias_nova if tipo == "diaria" else [],
             self._intervalo_nova if tipo == "diaria" else None,
@@ -873,7 +881,12 @@ class TarefasMixin:
             texto_progresso(t) if recorrente else None,
             rodada_da_semana(self.dados.d, t), self.dados.pode_desfazer_reativacao(t["id"]),
             subtarefas_feitas(self.dados.d, t),
+            bool(t.get("evitar")), t.get("deslizes_hoje", 0), t.get("lembrete"), self._ordem_manual(),
         )
+
+    def _ordem_manual(self):
+        """"Minha ordem": as linhas ganham a alça de arrastar."""
+        return self.dados.d["config"].get("ordenacao_tarefas") == "manual"
 
     @medir_tempo_ui
     def _render_tarefas(self, frame, tipo):
@@ -928,6 +941,7 @@ class TarefasMixin:
                     logging.debug("Ignorado em _render_tarefas_interno (ui_tarefas.py)", exc_info=True)
                 setattr(self, job, None)
         todas = atrasadas + lista
+        self._ordem_tarefas_visiveis = [t["id"] for t in todas] if variante != "futura" else []
         desejadas = {t["id"]: self._assinatura_tarefa(t, variante) for t in todas}
         guardadas = self._linhas_guardadas
         guardadas.update(self._linhas_tarefas)
@@ -1160,16 +1174,17 @@ class TarefasMixin:
         ).pack(padx=9, pady=1)
         return caixa
 
-    def _etiqueta_pontos(self, parent, pontos, concluida=False):
+    def _etiqueta_pontos(self, parent, pontos, concluida=False, negativo=False):
         """Pontos da tarefa numa etiqueta com borda (mesmo estilo das outras) e largura fixa, para formar uma coluna."""
         dens = self._dens()
+        texto = f"−{pontos}" if negativo else f"+{pontos}"
         try:
             img, larg, alt = self._imagem_etiqueta(
-                f"+{pontos}", dens["pontos_fonte"], TEXTO_SUAVE if concluida else TEXTO, dens["pontos_altura"],
-                moeda=True, negrito=True, largura=LARGURA_PONTOS,
+                texto, dens["pontos_fonte"], COR_EVITAR if negativo else (TEXTO_SUAVE if concluida else TEXTO),
+                dens["pontos_altura"], moeda=True, negrito=True, largura=LARGURA_PONTOS,
             )
             rotulo = ctk.CTkLabel(parent, text="", image=img, width=larg, height=alt, fg_color="transparent")
-            rotulo.texto_etiqueta = f"+{pontos}"
+            rotulo.texto_etiqueta = texto
             return rotulo
         except Exception:
             logging.exception("Não consegui desenhar a etiqueta de pontos como imagem; usando o desenho padrão")
@@ -1178,7 +1193,7 @@ class TarefasMixin:
             border_color=BORDA_ETIQUETA, corner_radius=8,
         )
         ctk.CTkLabel(
-            caixa, text=f"+{pontos}", image=self.moeda(16), compound="right", height=dens["pontos_altura"] - 6,
+            caixa, text=texto, image=self.moeda(16), compound="right", height=dens["pontos_altura"] - 6,
             font=ctk.CTkFont(family="Roboto", size=dens["pontos_fonte"], weight="bold"),
             text_color=TEXTO_SUAVE if concluida else TEXTO,
         ).place(relx=0.5, rely=0.5, anchor="center")
@@ -1357,6 +1372,8 @@ class TarefasMixin:
         if not t["concluida"] and not aguardando:  # só tarefas em aberto (e não pendentes) podem ser editadas
             acoes.append(("✎", lambda i=t["id"]: self._editar_tarefa(i), ("gray75", "gray30")))
         mostrar, ocultar = self._montar_acoes(linha, acoes)
+        if t.get("evitar"):
+            return self._linha_evitar(bloco, linha, t, pts, mostrar, ocultar)
         # Empacotar os pontos primeiro e depois os controles faz com que -1/+1
         # apareçam imediatamente à esquerda dos pontos (lado direito da linha).
         if aguardando:
@@ -1413,6 +1430,8 @@ class TarefasMixin:
         cor_dificuldade = cores_dificuldade.get(str(dificuldade).lower(), "#F2C744")
         indicador = self._ponto_dificuldade(linha, cor_dificuldade)
         Dica(indicador, f"Dificuldade: {ROTULOS_DIFICULDADE.get(str(dificuldade).lower(), 'Média')}")
+        if self._ordem_manual():
+            self._alca_arrastar(linha, t["id"])
         cb = self._caixa_marcacao(linha, lambda i=t["id"]: self._alternar(i))
         cb.pack(side="left")
         if t["concluida"] or aguardando:
@@ -1429,9 +1448,13 @@ class TarefasMixin:
         repete = t["tipo"] == "diaria" or com_limite
         if repete:  # repetição (dias, intervalo ou limite de vezes), abaixo do nome
             self._etiquetas_repeticao(bloco, t, (RECUO_ETIQUETAS, 0))
-        if (rodada > 1 and not repete) or total_subs:
+        if (rodada > 1 and not repete) or total_subs or t.get("lembrete"):
             sub = ctk.CTkFrame(bloco, fg_color="transparent")
             sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
+            if t.get("lembrete"):
+                etq = self._etiqueta(sub, f"Lembrete {t['lembrete']}", cor_texto=TEXTO_SUAVE)
+                etq.pack(side="left", padx=(0, 6))
+                Dica(etq, "Lembrete desta tarefa (notificação do Windows e do celular)")
             if rodada > 1 and not repete:  # semanal reativada: mostra que é mais uma vez na mesma semana
                 self._etiqueta(sub, f"{rodada}ª vez nesta semana", cor_texto=TEXTO_SUAVE).pack(side="left", padx=(0, 6))
             if total_subs:  # clique abre a lista para marcar cada uma
@@ -1446,6 +1469,122 @@ class TarefasMixin:
         bloco.elevar_cantos()
         self._interativa(bloco, mostrar, ocultar)
         return bloco
+
+    def _linha_evitar(self, bloco, linha, t, pts, mostrar, ocultar):
+        """Hábito a evitar: em vez da caixa, "Aconteceu" (tira os pontos) e, se já aconteceu hoje, o ↶."""
+        dens = self._dens()
+        self._etiqueta_pontos(linha, pts, negativo=True).pack(side="right", padx=(4, 2))
+        bt = ctk.CTkButton(linha, text="Aconteceu", width=86, height=24, fg_color=COR_EVITAR,
+                           hover_color=("#8f2833", "#c44a5c"), text_color="white",
+                           command=lambda i=t["id"]: self._alternar(i))
+        bt.pack(side="right", padx=(4, 2))
+        Dica(bt, f"Registrar mais uma vez (−{pts} pontos)")
+        vezes = t.get("deslizes_hoje", 0)
+        if vezes:
+            desfazer = ctk.CTkButton(
+                linha, text="↶", width=30, height=24, command=lambda i=t["id"]: self._desfazer_deslize(i),
+                fg_color="transparent", border_width=1, border_color=("gray60", "gray40"),
+                hover_color=("gray80", "gray30"), text_color=TEXTO,
+            )
+            desfazer.pack(side="right", padx=(4, 2))
+            Dica(desfazer, "Desfazer a última vez de hoje (devolve os pontos)")
+        if self._ordem_manual():
+            self._alca_arrastar(linha, t["id"])
+        ctk.CTkLabel(linha, text="⊘", width=LADO_CAIXA, text_color=COR_EVITAR,
+                     font=ctk.CTkFont(family="Roboto", size=18, weight="bold")).pack(side="left")
+        ctk.CTkLabel(
+            linha, text=t["nome"], anchor="w", font=ctk.CTkFont(family="Roboto", size=dens["fonte"]), text_color=TEXTO,
+        ).pack(side="left", fill="x", expand=True, padx=(ESPACO_ITENS + LADO_BOLINHA + ESPACO_ITENS, 0))
+        sub = ctk.CTkFrame(bloco, fg_color="transparent")
+        sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
+        self._etiqueta(sub, "Hábito a evitar", cor_texto=COR_EVITAR).pack(side="left", padx=(0, 6))
+        self._etiqueta(sub, f"{vezes}x hoje" if vezes else "Nenhuma vez hoje", cor_texto=TEXTO_SUAVE).pack(side="left")
+        bloco.elevar_cantos()
+        self._interativa(bloco, mostrar, ocultar)
+        return bloco
+
+    # ---- "Minha ordem": arrastar pela alça ≡ ----
+
+    def _alca_arrastar(self, linha, id_):
+        alca = ctk.CTkLabel(linha, text="≡", width=16, text_color=TEXTO_SUAVE, cursor="fleur",
+                            font=ctk.CTkFont(family="Roboto", size=18, weight="bold"))
+        alca.pack(side="left", padx=(0, 4))
+        alca.bind("<ButtonPress-1>", lambda e, i=id_: self._arrasto_inicio(i))
+        alca.bind("<B1-Motion>", self._arrasto_mover)
+        alca.bind("<ButtonRelease-1>", self._arrasto_fim)
+        Dica(alca, "Arraste para mudar a ordem")
+        return alca
+
+    def _blocos_visiveis(self):
+        return [(i, self._linhas_tarefas[i][1]) for i in getattr(self, "_ordem_tarefas_visiveis", [])
+                if i in self._linhas_tarefas]
+
+    def _arrasto_inicio(self, id_):
+        ids = [i for i, _ in self._blocos_visiveis()]
+        if id_ not in ids:
+            return
+        self._arrasto_tarefa = {"id": id_, "idx": ids.index(id_), "alvo": ids.index(id_)}
+
+    def _arrasto_mover(self, evento):
+        arrasto = getattr(self, "_arrasto_tarefa", None)
+        blocos = self._blocos_visiveis()
+        if not arrasto or not blocos:
+            return
+        alvo = len(blocos)  # depois da última
+        for i, (_, bloco) in enumerate(blocos):
+            if evento.y_root < bloco.winfo_rooty() + bloco.winfo_height() / 2:
+                alvo = i
+                break
+        arrasto["alvo"] = alvo
+        self._marcar_destino(blocos, alvo)
+        try:  # rola a lista quando o mouse chega perto da borda
+            area = self.lista_tarefas._parent_canvas
+            topo = area.winfo_rooty()
+            if evento.y_root < topo + 24:
+                area.yview_scroll(-1, "units")
+            elif evento.y_root > topo + area.winfo_height() - 24:
+                area.yview_scroll(1, "units")
+        except Exception:
+            logging.debug("Ignorado em _arrasto_mover (ui_tarefas.py)", exc_info=True)
+
+    def _marcar_destino(self, blocos, alvo):
+        """Uma faixa na cor de destaque mostra onde a tarefa vai cair."""
+        marcador = getattr(self, "_marcador_destino", None)
+        if marcador is None or not marcador.winfo_exists():
+            marcador = self._marcador_destino = ctk.CTkFrame(
+                self.lista_tarefas, height=3, corner_radius=0, fg_color=cor_destaque(self.dados.d["config"]["tema"]))
+        if alvo < len(blocos):
+            marcador.place(in_=blocos[alvo][1], x=0, y=-3, relwidth=1)
+        else:
+            marcador.place(in_=blocos[-1][1], x=0, rely=1.0, y=1, relwidth=1)
+        marcador.lift()
+
+    def _arrasto_fim(self, _evento=None):
+        arrasto, self._arrasto_tarefa = getattr(self, "_arrasto_tarefa", None), None
+        marcador = getattr(self, "_marcador_destino", None)
+        if marcador is not None and marcador.winfo_exists():
+            marcador.place_forget()
+        if not arrasto:
+            return None
+        ids = [i for i, _ in self._blocos_visiveis()]
+        if arrasto["id"] not in ids:
+            return None
+        ordem = [i for i in ids if i != arrasto["id"]]
+        destino = arrasto["alvo"] - (1 if arrasto["alvo"] > arrasto["idx"] else 0)
+        if destino == arrasto["idx"]:
+            return None
+        ordem.insert(destino, arrasto["id"])
+        anterior = ordem[destino - 1] if destino > 0 else None
+        proximo = ordem[destino + 1] if destino + 1 < len(ordem) else None
+        self.dados.mover_tarefa(arrasto["id"], anterior, proximo)
+        self.atualizar_tarefas()
+        return ordem
+
+    def _desfazer_deslize(self, id_):
+        ok, msg = self.dados.desfazer_deslize(id_)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+        self.atualizar_tarefas()
 
     def _criar_linha_futura(self, frame, t):
         """Linha de uma tarefa do filtro Futuras ("em outros dias")."""
