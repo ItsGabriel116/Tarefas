@@ -2,6 +2,13 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.8.0 — gráfico por mês, tarefas com quantidade e desfazer qualquer ação
+
+- **Gráfico por mês:** em Estatísticas, nova opção "Meses" (pontos dos últimos 12 meses).
+- **Tarefa com quantidade:** no formulário da tarefa, "Meta" e "Unidade" (ex.: 2000 ml). O cartão mostra "500/2000 ml" e uma barra; o "+" pergunta quanto você fez (com atalhos de ¼, ½ e o que falta) e o menu ⋮ tem "Tirar o último registro". Ao chegar na meta, a tarefa fica marcada (ou já resgatada, com o resgate automático ligado). Os registros do PC e do celular se somam.
+- **Desfazer qualquer ação:** o botão ↶ ao lado dos pontos, no topo, volta a última ação (marcar, resgatar, criar, editar, remover, fixar, pausar, quantidade, resgatar recompensa…), enquanto o app está aberto.
+- **Gravação mais rápida:** salvar os dados ficou cerca de 2x mais rápido.
+
 ## 1.7.0 — mais rápido
 
 - **Contas da tarefa mais rápidas:** o bônus da sequência, o histórico da tarefa, o horário produtivo e o resumo da semana usam um índice montado uma vez, em vez de reler todo o histórico a cada toque.

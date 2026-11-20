@@ -9,6 +9,15 @@ from datetime import datetime
 from ui_base import FUNDO_GRAFICO, medir_tempo_ui, plural_dias
 
 
+def fmt_num_curto(valor):
+    """1234 -> "1,2 mil" (rótulos das barras: os meses passam de mil pontos)."""
+    if valor >= 10000:
+        return f"{valor / 1000:.0f} mil"
+    if valor >= 1000:
+        return f"{valor / 1000:.1f} mil".replace(".", ",")
+    return str(int(valor)) if float(valor).is_integer() else f"{valor:.1f}".replace(".", ",")
+
+
 class EstatisticasMixin:
     def _montar_aba_estatisticas(self, aba):
         aba.grid_columnconfigure(0, weight=1)
@@ -27,7 +36,7 @@ class EstatisticasMixin:
         topo.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 0))
         self.lbl_titulo_grafico = ctk.CTkLabel(topo, text="", font=ctk.CTkFont(family="Roboto", size=14, weight="bold"))
         self.lbl_titulo_grafico.pack(side="left")
-        seg = ctk.CTkSegmentedButton(topo, values=["Semanas", "Dias", "Semanais", "Constância"],
+        seg = ctk.CTkSegmentedButton(topo, values=["Meses", "Semanas", "Dias", "Semanais", "Constância"],
                                      command=self._mudar_grafico)
         seg.set(self._stats_modo)
         seg.pack(side="right")
@@ -195,7 +204,10 @@ class EstatisticasMixin:
         if self._stats_modo == "Constância":
             self._desenhar_constancia(c, largura, altura)
             return
-        if self._stats_modo == "Semanas":
+        if self._stats_modo == "Meses":
+            serie = self.dados.serie_meses(12)
+            self.lbl_titulo_grafico.configure(text="Pontos ganhos por mês (últimos 12)")
+        elif self._stats_modo == "Semanas":
             serie = self.dados.serie_semanas(8)
             self.lbl_titulo_grafico.configure(text="Pontos ganhos por semana (últimas 8, pelo dia de início)")
         else:
@@ -211,7 +223,7 @@ class EstatisticasMixin:
         maximo = max([v for _, v in serie] + [1])
         c.create_line(m_esq, base, largura - m_dir, base, fill=cor_linha)
         c.create_text(m_esq - 6, base, text="0", anchor="e", fill=cor_texto, font=fonte)
-        c.create_text(m_esq - 6, m_cima, text=str(maximo), anchor="e", fill=cor_texto, font=fonte)
+        c.create_text(m_esq - 6, m_cima, text=fmt_num_curto(maximo), anchor="e", fill=cor_texto, font=fonte)
         c.create_line(m_esq, m_cima, largura - m_dir, m_cima, fill=cor_linha, dash=(2, 4))
         larg_barra = (largura - m_esq - m_dir) / len(serie)
         for i, (rotulo, valor) in enumerate(serie):
@@ -221,7 +233,7 @@ class EstatisticasMixin:
             y0 = base - (valor / maximo) * area
             if valor > 0:
                 c.create_rectangle(x0, y0, x1, base, fill=cor_barra, outline="")
-                c.create_text((x0 + x1) / 2, y0 - 8, text=str(valor), fill=cor_texto, font=fonte)
+                c.create_text((x0 + x1) / 2, y0 - 8, text=fmt_num_curto(valor), fill=cor_texto, font=fonte)
             c.create_text((x0 + x1) / 2, base + 12, text=rotulo, fill=cor_texto, font=fonte)
 
     def _mostrar_mais_historico(self):

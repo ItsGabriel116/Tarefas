@@ -409,6 +409,8 @@ class InterfaceFumacaTests(unittest.TestCase):
         app._remover_tarefa(app.dados.d["tarefas"][-1]["id"])
         self.assertEqual(app._atalho_desfazer(), "break")
         self.assertEqual([t["nome"] for t in app.dados.d["tarefas"]][-1:], ["Apagar"])
+        self.assertEqual(app._atalho_desfazer(), "break")  # o Ctrl+Z seguinte desfaz a criação
+        self.assertNotIn("Apagar", [t["nome"] for t in app.dados.d["tarefas"]])
         self.assertIsNone(app._atalho_desfazer())  # sem nada para desfazer: deixa o Ctrl+Z seguir
         servidor = mock.MagicMock()
         app._wifi_server = servidor
