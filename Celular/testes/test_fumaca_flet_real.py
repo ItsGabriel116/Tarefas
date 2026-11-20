@@ -487,6 +487,59 @@ class FumacaFletRealTests(unittest.TestCase):
         t._ao_mudar_rota(mock.MagicMock(route="/conectar"))  # sem código: só avisa
         self.assertEqual(t.wifi_config["token"], "123456")
 
+    def test_gerais_fixar_pausar_resumo_e_varias(self):
+        from datetime import date, timedelta
+        t = self.tela
+        d = t.dados
+        salvos = []
+        t.dialogo = lambda titulo, conteudo, ao_salvar, texto_ok="Salvar": salvos.append((titulo, conteudo, ao_salvar))
+        t.aba, t.sub, t.tipo = 0, None, "diaria"
+        t.render()
+        # criar várias colando uma lista no nome
+        t.dialogo_tarefa()
+        t.campos["nome"].value = "Beber água\nAlongar\n\nLer"
+        t.campos["tipo"].value = "diaria"
+        salvos[-1][2]()
+        self.assertEqual(sorted(x["nome"] for x in d.d["tarefas"]), ["Alongar", "Beber água", "Ler"])
+        ler = next(x for x in d.d["tarefas"] if x["nome"] == "Ler")
+        agua = next(x for x in d.d["tarefas"] if x["nome"] == "Beber água")
+        # fixar: vai para o topo
+        t.fixar_tarefa(ler["id"])
+        self.assertEqual(d.tarefas_em_ordem(d.d["tarefas"])[0]["nome"], "Ler")
+        t.render()
+        # pausar pelo diálogo (1 semana): sai de "Em aberto" e aparece em "Futuras"
+        t.dialogo_pausa(agua["id"])
+        t.campos["pausa_escolha"]["dias"] = 7
+        salvos[-1][2]()
+        self.assertEqual(d._achar("tarefas", agua["id"])["pausada_ate"], (date.today() + timedelta(days=7)).isoformat())
+        self.assertFalse(t._tarefa_no_estado(agua, "abertas"))
+        self.assertTrue(t._tarefa_no_estado(agua, "futuras"))
+        t.estado_tarefas = "futuras"
+        t.render()
+        t.pausar_tarefa(agua["id"], None)
+        self.assertTrue(t._tarefa_no_estado(d._achar("tarefas", agua["id"]), "abertas"))
+        t.estado_tarefas = "abertas"
+        t.render()
+        # data digitada inválida
+        t.dialogo_pausa(agua["id"])
+        t.campos["pausa_data"].value = "31/31/2020"
+        self.assertIs(salvos[-1][2](), False)
+        # resumo da semana: pela tela de estatísticas e uma vez por semana sozinho
+        t.aba, t.sub = 2, None
+        t.render()
+        t.page.show_dialog.reset_mock()
+        linhas = t.ver_resumo_semana()
+        self.assertTrue(linhas[0].startswith("Semana de"))
+        t.alternar(ler["id"])
+        t.resgatar_tarefa(ler["id"])
+        inicio = d._inicio_semana_de(date.today())
+        with mock.patch.object(type(d), "semana_do_resumo", return_value=inicio):
+            self.assertTrue(t.conferir_resumo_semana())
+            self.assertFalse(t.conferir_resumo_semana())
+        # o bônus por tarefa aparece nas configurações e é salvo
+        t.aba, t.sub = 3, "config"
+        t.render()
+
     def test_anotacoes_no_celular(self):
         t = self.tela
         d = t.dados

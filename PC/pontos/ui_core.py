@@ -364,6 +364,7 @@ class AppCoreMixin:
             if lembrete_pc.esta_na_hora(self._wifi_cfg):
                 self._mostrar_lembrete()
             self._lembrar_tarefas()
+            self._conferir_resumo_semana()
         except Exception:
             logging.exception("Falha ao conferir o lembrete diário")
         self.after(self.INTERVALO_LEMBRETE_MS, self._conferir_lembrete)

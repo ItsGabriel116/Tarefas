@@ -2,6 +2,14 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.6.0 — fixar no topo, pausar tarefa, bônus por sequência da tarefa, resumo da semana e criar várias
+
+- **Fixar no topo:** menu ⋮ do cartão > "Fixar no topo". A tarefa ganha um alfinete e fica sempre em cima, em qualquer ordem. Sincroniza com o PC.
+- **Pausar uma tarefa até uma data:** menu ⋮ > "Pausar…" (amanhã, 1 ou 2 semanas, 1 mês ou uma data). Pausada, ela vai para Futuras com "pausada até dd/mm", não avisa e não quebra a sequência; volta sozinha depois. "Retomar" no menu tira a pausa antes.
+- **Bônus pela sequência de cada recorrente:** 7 dias seguidos rendem +10% de pontos; 30 dias, +20%; 100 dias, +30%. Desliga em Configurações > Bônus por sequência de dias.
+- **Resumo da semana:** em Estatísticas, botão "Resumo da semana" (com as semanas anteriores). A partir das 18h do último dia da semana ele aparece sozinho, uma vez, ao abrir o app.
+- **Criar várias tarefas colando uma lista:** no "Nova tarefa", cole vários nomes no campo Nome, um por linha: cria uma tarefa por linha com o tipo, a dificuldade e os dias escolhidos.
+
 ## 1.5.0 — histórico da tarefa, hora feita, modelos de rotina, lixeira, som, tamanho do texto e QR code
 
 - **Histórico de uma tarefa:** no menu ⋮ do cartão, "Histórico": quantas vezes foi feita no mês, nos últimos 30 dias e no total, a sequência dela e as últimas vezes com data e hora.
