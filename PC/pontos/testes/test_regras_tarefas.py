@@ -1048,3 +1048,77 @@ class GeraisFixarPausarTests(unittest.TestCase):
         t2 = next(x for x in r["tarefas"] if x["nome"] == "Ler")
         self.assertTrue(t2["fixada"])
         self.assertEqual(t2["pausada_ate"], t["pausada_ate"])
+
+
+class OtimizacoesTests(unittest.TestCase):
+    """Abertura rápida (sem recalcular quando nada mudou), índice de conclusões por tarefa e gravação em lote."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.caminho = os.path.join(self.tmp.name, "dados.json")
+        self.m = dados.Dados(self.caminho)
+        for nome in ("Ler", "Correr"):
+            self.m.adicionar_tarefa(nome, "diaria", "facil")
+        t = self.m.d["tarefas"][0]
+        self.m.alternar_tarefa(t["id"])
+        self.m.resgatar_tarefa(t["id"])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _abrir_contando(self):
+        from unittest import mock
+        import dados_persistencia
+        with mock.patch.object(dados_persistencia, "reconstruir", wraps=dados_persistencia.reconstruir) as r:
+            outro = dados.Dados(self.caminho)
+        return outro, r.call_count
+
+    def test_abre_sem_recalcular_quando_nada_mudou(self):
+        outro, chamadas = self._abrir_contando()
+        self.assertEqual(chamadas, 0)
+        self.assertEqual(outro.pontos, self.m.pontos)
+        self.assertEqual([t["concluida"] for t in outro.d["tarefas"]], [t["concluida"] for t in self.m.d["tarefas"]])
+        self.assertTrue(regras.derivados_em_dia(outro.d))
+
+    def test_recalcula_se_o_dia_ou_as_tarefas_mudaram(self):
+        import json
+        with open(self.caminho, encoding="utf-8") as f:
+            bruto = json.load(f)
+        bruto["derivados"]["dia"] = "2000-01-01"
+        with open(self.caminho, "w", encoding="utf-8") as f:
+            json.dump(bruto, f)
+        self.assertEqual(self._abrir_contando()[1], 1)
+        bruto["derivados"]["dia"] = date.today().isoformat()
+        bruto["tarefas"][0]["limite"] = {"vezes": 3, "por": "semana"}
+        with open(self.caminho, "w", encoding="utf-8") as f:
+            json.dump(bruto, f)
+        self.assertEqual(self._abrir_contando()[1], 1)
+
+    def test_recalcula_se_ha_evento_novo_no_arquivo(self):
+        e = self.m._evento("bonus", "x", 3, dia=date.today().isoformat(), dias=1)
+        with open(self.m.caminho_eventos, "a", encoding="utf-8") as f:
+            f.write(self.m._linha_evento(e))
+        outro, chamadas = self._abrir_contando()
+        self.assertEqual(chamadas, 1)
+
+    def test_indice_de_conclusoes_acompanha_os_eventos(self):
+        t = self.m.d["tarefas"][1]
+        self.assertEqual(regras.conclusoes_por_tarefa(self.m.d).get(t["id"], []), [])
+        self.m.alternar_tarefa(t["id"])
+        self.m.resgatar_tarefa(t["id"])
+        self.assertEqual(len(regras.conclusoes_por_tarefa(self.m.d)[t["id"]]), 1)
+        self.assertEqual(self.m.historico_da_tarefa(t["id"])["total"], 1)
+        self.m.alternar_tarefa(t["id"])  # desfaz
+        self.assertNotIn(t["id"], regras.conclusoes_por_tarefa(self.m.d))
+
+    def test_lote_grava_uma_vez(self):
+        from unittest import mock
+        with mock.patch.object(self.m, "_salvar_agora", wraps=self.m._salvar_agora) as gravar:
+            with self.m.lote():
+                t = self.m.d["tarefas"][1]
+                self.m.alternar_tarefa(t["id"])
+                with self.m.lote():
+                    self.m.resgatar_tarefa(t["id"])
+                self.assertEqual(gravar.call_count, 0)
+            self.assertEqual(gravar.call_count, 1)
+        self.assertEqual(dados.Dados(self.caminho).pontos, self.m.pontos)
