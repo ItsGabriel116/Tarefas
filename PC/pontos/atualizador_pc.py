@@ -6,10 +6,15 @@ que o GitHub informa e, no .exe, instala sozinho: um script do PowerShell espera
 por cima da pasta do "Lista de tarefas.exe" e abre o programa de novo. Os dados (dados.json, imagens, wifi_sync.json)
 não estão no zip e não são tocados.
 
+Desde o PC 1.9.0, o Release também traz o executável em partes (partes_pc.py): o programa confere os arquivos que
+já tem e baixa só as partes que mudaram (em geral só o .exe e a biblioteca base, ~6 MB, em vez do zip inteiro de
+~17 MB).
+
 Rodando pelo Python (sem .exe), só avisa e abre a página do Release.
 """
 import hashlib
 import json
+import logging
 import os
 import re
 import ssl
@@ -18,6 +23,8 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+
+import partes_pc
 
 API = "https://api.github.com"
 ARQUIVO_CONFIG = "atualizacao_config.json"  # mesmo nome e formato do celular: {"repo": "dono/nome", "token": "..."}
@@ -131,14 +138,24 @@ def escolher_release(releases):
         if not numeros or not ativo:
             continue
         if melhor is None or numeros > melhor[0]:
-            digest = str(ativo.get("digest") or "")
-            melhor = (numeros, {
-                "versao": ".".join(map(str, numeros)), "asset_id": ativo["id"], "nome": ativo["name"],
-                "tamanho": int(ativo.get("size") or 0),
-                "sha256": digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else None,
-                "pagina": rel.get("html_url") or "",
-            })
+            versao = ".".join(map(str, numeros))
+            info = {"versao": versao, "pagina": rel.get("html_url") or "", **_dados_do_ativo(ativo)}
+            # atualização em partes (PC 1.9.0+): o manifesto e um zip por parte (partes_pc.py)
+            ativos = {str(a.get("name", "")): a for a in rel.get("assets") or []}
+            manifesto = ativos.get(partes_pc.nome_ativo_manifesto(versao))
+            if manifesto:
+                info["manifesto"] = _dados_do_ativo(manifesto)
+                prefixo = f"lista-de-tarefas-pc-v{versao}-parte-"
+                info["ativos_partes"] = {nome: _dados_do_ativo(a) for nome, a in ativos.items()
+                                         if nome.startswith(prefixo) and nome.endswith(".zip")}
+            melhor = (numeros, info)
     return melhor[1] if melhor else None
+
+
+def _dados_do_ativo(ativo):
+    digest = str(ativo.get("digest") or "")
+    return {"asset_id": ativo["id"], "nome": ativo["name"], "tamanho": int(ativo.get("size") or 0),
+            "sha256": digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else None}
 
 
 def buscar_ultima(repo, token, api=API, tempo=15):
@@ -170,8 +187,9 @@ class _NaoSeguir(urllib.request.HTTPRedirectHandler):
 
 
 def baixar(repo, token, info, destino, progresso=None, api=API, tempo=30):
-    """Baixa o zip para `destino` e confere o SHA-256. O GitHub responde com um link temporário (sem o token: mandar
-    o token para lá faz o download falhar), então o redirecionamento é seguido à mão."""
+    """Baixa o ativo (`info`: asset_id, tamanho, sha256) para `destino` e confere o SHA-256. O GitHub responde com
+    um link temporário (sem o token: mandar o token para lá faz o download falhar), então o redirecionamento é
+    seguido à mão."""
     req = urllib.request.Request(f"{api}/repos/{repo}/releases/assets/{info['asset_id']}",
                                  headers=_cabecalhos(token, "application/octet-stream"))
     try:
@@ -212,15 +230,72 @@ def baixar(repo, token, info, destino, progresso=None, api=API, tempo=30):
     return destino
 
 
+LIMITE_PARCIAL = 0.8  # se as partes somarem mais que 80% do zip inteiro, baixa o inteiro (mais simples)
+MAX_MANIFESTO = 2 * 1024 * 1024
+
+
+def planejar(repo, token, info, pasta, api=API):
+    """Quais downloads fazem a atualização: [ativo das partes que mudaram] ou [o zip inteiro]. Qualquer problema
+    (Release sem partes, manifesto estranho, parte faltando) volta para o zip inteiro."""
+    inteiro = [info]
+    if not info.get("manifesto") or not info.get("ativos_partes") or not pasta or not os.path.isdir(pasta):
+        return inteiro
+    try:
+        m = info["manifesto"]
+        if not m.get("sha256") or not (0 < m.get("tamanho", 0) <= MAX_MANIFESTO):
+            return inteiro
+        with tempfile.TemporaryDirectory() as tmp:
+            caminho = baixar(repo, token, m, os.path.join(tmp, "arquivos.json"), api=api)
+            with open(caminho, encoding="utf-8") as f:
+                manifesto = json.load(f)
+        if not partes_pc.manifesto_valido(manifesto) or manifesto.get("versao") != info["versao"]:
+            return inteiro
+        ativos = []
+        for parte in partes_pc.partes_necessarias(pasta, manifesto):
+            esperado = manifesto["partes"][parte]
+            ativo = info["ativos_partes"].get(esperado["ativo"])
+            if not ativo or not ativo.get("sha256") or ativo["sha256"] != esperado["sha256"]:
+                return inteiro
+            ativos.append(ativo)
+        if not ativos:  # nada diferente (já instalada?): o zip inteiro resolve qualquer dúvida
+            return inteiro
+        if sum(a["tamanho"] for a in ativos) > LIMITE_PARCIAL * (info.get("tamanho") or 0):
+            return inteiro
+        return ativos
+    except (ErroAtualizacao, OSError, ValueError, KeyError, TypeError):
+        logging.warning("Não consegui planejar a atualização em partes; baixando o zip inteiro", exc_info=True)
+        return inteiro
+
+
+def baixar_atualizacao(repo, token, info, pasta_tmp, pasta_instalada=None, progresso=None, api=API):
+    """Baixa o necessário para atualizar (só as partes que mudaram, quando dá) e devolve os zips baixados."""
+    ativos = planejar(repo, token, info, pasta_instalada, api=api)
+    total = sum(a.get("tamanho") or 0 for a in ativos)
+    feito_antes = 0
+    zips = []
+    for ativo in ativos:
+        def passo(feito, _t, base=feito_antes):
+            if progresso:
+                progresso(base + feito, total)
+        zips.append(baixar(repo, token, ativo, os.path.join(pasta_tmp, ativo["nome"]), passo, api=api))
+        feito_antes += ativo.get("tamanho") or 0
+    return zips
+
+
 def instalacao_possivel():
     """Só o .exe do Windows se instala sozinho (rodando pelo Python, a pasta é a do código)."""
     return sys.platform == "win32" and getattr(sys, "frozen", False)
 
 
-def script_instalacao(zip_, pasta, pid, exe=EXE):
-    """O PowerShell que espera o programa fechar, extrai o zip por cima da pasta e abre o programa de novo."""
+def script_instalacao(zips, pasta, pid, exe=EXE):
+    """O PowerShell que espera o programa fechar, extrai os zips (o inteiro, ou só as partes que mudaram) por cima
+    da pasta e abre o programa de novo."""
     def q(texto):
         return "'" + str(texto).replace("'", "''") + "'"
+    if isinstance(zips, str):
+        zips = [zips]
+    extrair = "\n".join(f"    Expand-Archive -LiteralPath {q(z)} -DestinationPath $temp -Force" for z in zips)
+    apagar = "\n".join(f"    Remove-Item -LiteralPath {q(z)} -Force -ErrorAction SilentlyContinue" for z in zips)
     return f"""$ErrorActionPreference = 'Stop'
 $log = Join-Path $env:TEMP 'lista-de-tarefas-atualizacao.log'
 function Anotar($t) {{ Add-Content -LiteralPath $log -Value ("{{0:s}} {{1}}" -f (Get-Date), $t) -Encoding UTF8 }}
@@ -229,12 +304,12 @@ try {{
     try {{ Wait-Process -Id {int(pid)} -Timeout 90 -ErrorAction SilentlyContinue }} catch {{}}
     Start-Sleep -Milliseconds 800
     $temp = Join-Path $env:TEMP ('lista-de-tarefas-nova-' + [guid]::NewGuid().ToString('N'))
-    Expand-Archive -LiteralPath {q(zip_)} -DestinationPath $temp -Force
-    if (-not (Test-Path -LiteralPath (Join-Path $temp {q(exe)}))) {{ throw 'O zip não tem o {exe}.' }}
+{extrair}
+    if (-not (Test-Path -LiteralPath (Join-Path $temp {q(exe)})) -and -not (Test-Path -LiteralPath (Join-Path {q(pasta)} {q(exe)}))) {{ throw 'O zip não tem o {exe}.' }}
     Anotar 'Copiando os arquivos novos'
     Copy-Item -Path (Join-Path $temp '*') -Destination {q(pasta)} -Recurse -Force
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath {q(zip_)} -Force -ErrorAction SilentlyContinue
+{apagar}
     Anotar 'Atualizado; abrindo o programa'
     Start-Process -FilePath (Join-Path {q(pasta)} {q(exe)})
 }} catch {{
@@ -248,14 +323,19 @@ try {{
 """
 
 
-def iniciar_instalacao(zip_):
+def pasta_instalada():
+    """A pasta do .exe (onde a atualização é instalada), ou None rodando pelo Python."""
+    return os.path.dirname(sys.executable) if instalacao_possivel() else None
+
+
+def iniciar_instalacao(zips):
     """Deixa o script rodando (escondido) e volta; quem chama fecha o programa logo em seguida."""
     if not instalacao_possivel():
         raise ErroAtualizacao("a instalação automática só funciona no .exe")
     pasta = os.path.dirname(sys.executable)
     caminho = os.path.join(tempfile.gettempdir(), "lista-de-tarefas-instalar.ps1")
     with open(caminho, "w", encoding="utf-8-sig") as f:  # com BOM: o PowerShell 5 lê acentos certo
-        f.write(script_instalacao(zip_, pasta, os.getpid()))
+        f.write(script_instalacao(zips, pasta, os.getpid()))
     subprocess.Popen(
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", caminho],
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

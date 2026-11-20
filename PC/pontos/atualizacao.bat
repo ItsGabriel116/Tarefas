@@ -82,8 +82,10 @@ REM publica em dist\ sem tocar em dados.json, imagens, logs: o executavel contin
 REM agora acompanhado da pasta dist\_internal (as duas precisam ficar juntas).
 set "SAIDA=%CD%\build-saida"
 if exist "%SAIDA%" rd /s /q "%SAIDA%"
-"%VENV_PY%" -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico --collect-all customtkinter --collect-data certifi --collect-submodules qrcode --hidden-import pystray._win32 --add-data "fontes\;fontes" --distpath "%SAIDA%" main.py
+"%VENV_PY%" -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico --collect-all customtkinter --collect-data certifi --collect-submodules qrcode --hidden-import pystray._win32 --add-data "fontes\;fontes" --exclude-module PIL._avif --exclude-module PIL.AvifImagePlugin --distpath "%SAIDA%" main.py
 if errorlevel 1 goto erro
+REM fuso horario do Tcl: o programa nao usa (1 MB a menos)
+if exist "%SAIDA%\Lista de tarefas\_internal\_tcl_data\tzdata" rd /s /q "%SAIDA%\Lista de tarefas\_internal\_tcl_data\tzdata"
 if not exist "dist" mkdir "dist"
 if exist "dist\_internal" rd /s /q "dist\_internal"
 robocopy "%SAIDA%\Lista de tarefas" "dist" /E /NFL /NDL /NJH /NJS /NP >nul

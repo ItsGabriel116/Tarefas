@@ -684,12 +684,14 @@ class TarefasTela:
 
     def alternar_subtarefa(self, id_, sub_id):
         self._esquecer_linha(id_)
-        ok, msg = self.dados.alternar_subtarefa(id_, sub_id)
+        with self.dados.lote():  # marcar e já resgatar: uma gravação só
+            ok, msg = self.dados.alternar_subtarefa(id_, sub_id)
+            if ok:
+                t = self.dados._achar("tarefas", id_)
+                if t and t.get("resgate_pendente") and self.prefs.get("resgate_automatico"):
+                    ok, msg = self.dados.resgatar_tarefa(id_)
         if ok:
             vibrar(self.page)
-            t = self.dados._achar("tarefas", id_)
-            if t and t.get("resgate_pendente") and self.prefs.get("resgate_automatico"):
-                ok, msg = self.dados.resgatar_tarefa(id_)
         if msg:
             self.aviso(msg)
         self.render()
@@ -707,11 +709,12 @@ class TarefasTela:
             self.render()
             return
         marcava = bool(antes) and not (antes.get("concluida") or antes.get("resgate_pendente"))
-        ok, msg = self.dados.alternar_tarefa(id_)
-        if ok and self.prefs.get("resgate_automatico"):
-            t = self.dados._achar("tarefas", id_)
-            if t and t.get("resgate_pendente"):  # opção ligada: os pontos entram na hora, sem o segundo toque
-                ok, msg = self.dados.resgatar_tarefa(id_)
+        with self.dados.lote():  # marcar e já resgatar: uma gravação só
+            ok, msg = self.dados.alternar_tarefa(id_)
+            if ok and self.prefs.get("resgate_automatico"):
+                t = self.dados._achar("tarefas", id_)
+                if t and t.get("resgate_pendente"):  # opção ligada: os pontos entram na hora, sem o segundo toque
+                    ok, msg = self.dados.resgatar_tarefa(id_)
         if ok and marcava:
             depois = self.dados._achar("tarefas", id_) or {}
             self.som.tocar("marcar" if depois.get("resgate_pendente") else "resgatar")
