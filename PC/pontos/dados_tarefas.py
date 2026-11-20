@@ -2,8 +2,10 @@
 
 ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
+import copy
+
 from regras import (
-    ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, conta_na_sequencia, data_proxima, fim_do_dia,
+    ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, chave_nome, conta_na_sequencia, data_proxima, fim_do_dia,
     date, hora_valida, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, subtarefas_feitas, reconstruir,
     timedelta, uuid,
 )
@@ -193,6 +195,7 @@ class TarefasMixin:
             self._ultima_removida = None
             return False, "A tarefa já está na lista."
         self.d["tarefas"].append(t)
+        self._tirar_da_lixeira("tarefas", t["id"])
         removida_em = self.d["removidos"]["tarefas"].pop(t["id"], None)
         if removida_em and instante(removida_em) > instante(t.get("modificado_em", "")):
             t["modificado_em"] = removida_em  # o carimbo novo (abaixo) fica estritamente depois da remoção
@@ -257,6 +260,56 @@ class TarefasMixin:
         if removidas or arquivadas:
             self.salvar()
         return removidas, arquivadas
+
+    # ---- modelos de rotina ----
+    CAMPOS_MODELO = ("nome", "tipo", "dificuldade", "dias", "intervalo", "limite", "lembrete", "evitar", "notas")
+
+    def salvar_modelo(self, nome, ids):
+        """Guarda as tarefas `ids` como um modelo ("Rotina da manhã") para criar todas de novo depois."""
+        nome = str(nome or "").strip()[:60]
+        tarefas = []
+        for id_ in ids:
+            t = self._achar("tarefas", id_)
+            if t:
+                copia = {c: copy.deepcopy(t.get(c)) for c in self.CAMPOS_MODELO}
+                copia["subtarefas"] = [s["nome"] for s in t.get("subtarefas") or []]
+                tarefas.append(copia)
+        if not nome or not tarefas:
+            return False, "Dê um nome e escolha pelo menos uma tarefa."
+        m = {"id": uuid.uuid4().hex, "nome": nome, "tarefas": tarefas, "criada_em": agora()}
+        self.d.setdefault("modelos", []).append(m)
+        self._tocar(m)
+        self.salvar()
+        return True, f"Modelo “{nome}” salvo com {len(tarefas)} tarefa{'s' if len(tarefas) != 1 else ''}."
+
+    def aplicar_modelo(self, id_):
+        """Cria as tarefas do modelo. Pula as que já existem com o mesmo nome (e não arquivadas). (ok, mensagem)"""
+        m = self._achar("modelos", id_)
+        if not m:
+            return False, "Modelo não encontrado."
+        mesmo = lambda nome: " ".join(str(nome).split()).casefold()  # noqa: E731
+        existentes = {mesmo(t["nome"]) for t in self.d["tarefas"] if not t.get("arquivada")}
+        criadas = puladas = 0
+        for x in m["tarefas"]:
+            if mesmo(x.get("nome", "")) in existentes:
+                puladas += 1
+                continue
+            self.adicionar_tarefa(x["nome"], x.get("tipo") or "outra", x.get("dificuldade") or "facil", x.get("dias"),
+                                  x.get("intervalo"), x.get("limite"), subtarefas=x.get("subtarefas"),
+                                  lembrete=x.get("lembrete"), evitar=bool(x.get("evitar")), notas=x.get("notas") or "")
+            existentes.add(mesmo(x["nome"]))
+            criadas += 1
+        msg = f"{criadas} tarefa{'s' if criadas != 1 else ''} criada{'s' if criadas != 1 else ''}"
+        if puladas:
+            msg += f"; {puladas} já existia{'m' if puladas != 1 else ''}"
+        return True, msg + "."
+
+    def remover_modelo(self, id_):
+        self._remover("modelos", id_)
+        self.salvar()
+
+    def modelos(self):
+        return sorted(self.d.get("modelos", []), key=lambda m: chave_nome(m["nome"]))
 
     def lembretes_do_dia(self, dia, hoje=None):
         """Tarefas com lembrete ("lembrete": "HH:MM") que devem avisar em `dia` (hoje ou num dos próximos dias).
@@ -363,12 +416,14 @@ class TarefasMixin:
         if t.get("resgate_pendente"):
             t["resgate_pendente"] = False
             t.pop("resgate_pendente_em", None)
+            t.pop("marcada_as", None)
             self._tocar(t)
             self.salvar()
             return True, "Conclusão desmarcada."
         if not t["concluida"]:
             t["resgate_pendente"] = True
             t["resgate_pendente_em"] = date.today().isoformat()
+            t["marcada_as"] = agora()[11:16]  # só para mostrar "feita às" enquanto espera o resgate
             self._tocar(t)
             self.salvar()
             return True, "Tarefa concluída. Resgate os pontos para finalizar."
@@ -393,6 +448,7 @@ class TarefasMixin:
                      periodo=periodo_da_tarefa(self.d, t), resgate_manual=True)
         t["resgate_pendente"] = False
         t.pop("resgate_pendente_em", None)
+        t.pop("marcada_as", None)
         self._tocar(t)
         return pts
 
@@ -467,6 +523,7 @@ class TarefasMixin:
                 e["id"] = id_fixo
             t["resgate_pendente"] = False
             t.pop("resgate_pendente_em", None)
+            t.pop("marcada_as", None)
             self._tocar(t)
         reconstruir(self.d)
         if salvar:

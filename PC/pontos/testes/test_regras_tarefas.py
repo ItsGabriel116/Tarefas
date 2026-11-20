@@ -826,3 +826,102 @@ class AnotacoesTests(unittest.TestCase):
         texto = "Veja https://exemplo.com/a?b=1, e www.site.com.br. De novo: https://exemplo.com/a?b=1"
         self.assertEqual(links_do_texto(texto), ["https://exemplo.com/a?b=1", "https://www.site.com.br"])
         self.assertEqual(links_do_texto(""), [])
+
+
+class NovidadesTresADezTests(unittest.TestCase):
+    """Hora em que foi feita, histórico da tarefa, horário produtivo, modelos de rotina e lixeira."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _t(self, nome):
+        return next(t for t in self.m.d["tarefas"] if t["nome"] == nome)
+
+    def test_hora_feita_historico_e_horario(self):
+        self.m.adicionar_tarefa("Ler", "diaria", "facil")
+        t = self._t("Ler")
+        self.assertIsNone(t["feita_as"])
+        self.m.alternar_tarefa(t["id"])
+        self.m.resgatar_tarefa(t["id"])
+        self.assertRegex(self._t("Ler")["feita_as"], r"^\d\d:\d\d$")
+        h = self.m.historico_da_tarefa(t["id"])
+        self.assertEqual((h["total"], h["no_mes"], h["nos_30_dias"], h["sequencia"]), (1, 1, 1, 1))
+        self.assertEqual(h["vezes"][0][0], date.today().strftime("%d/%m/%Y"))
+        prod = self.m.horario_produtivo()
+        self.assertEqual(prod["total"], 1)
+        self.assertEqual(prod["parte"], 1.0)
+        self.assertIsNone(dados.Dados(os.path.join(self.tmp.name, "outro.json")).horario_produtivo())
+
+    def test_modelos_de_rotina(self):
+        self.m.adicionar_tarefa("Cama", "diaria", "facil", lembrete="07:00", subtarefas=["Lençol"])
+        self.m.adicionar_tarefa("Café", "diaria", "facil", notas="sem açúcar")
+        ids = [t["id"] for t in self.m.d["tarefas"]]
+        ok, msg = self.m.salvar_modelo("Rotina da manhã", ids)
+        self.assertTrue(ok, msg)
+        modelo = self.m.modelos()[0]
+        self.assertEqual([x["nome"] for x in modelo["tarefas"]], ["Cama", "Café"])
+        ok, msg = self.m.aplicar_modelo(modelo["id"])
+        self.assertIn("0 tarefas criadas; 2 já existiam", msg)  # não duplica
+        for i in ids:
+            self.m.remover_tarefa(i)
+        ok, msg = self.m.aplicar_modelo(modelo["id"])
+        self.assertIn("2 tarefas criadas", msg)
+        cama = self._t("Cama")
+        self.assertEqual((cama["lembrete"], [s["nome"] for s in cama["subtarefas"]]), ("07:00", ["Lençol"]))
+        self.assertEqual(self._t("Café")["notas"], "sem açúcar")
+        self.assertFalse(self.m.salvar_modelo("", ids)[0])
+        self.m.remover_modelo(modelo["id"])
+        self.assertEqual(self.m.modelos(), [])
+
+    def test_lixeira(self):
+        self.m.adicionar_tarefa("Velha", "outra", "facil")
+        self.m.adicionar_recompensa("Pizza", 50)
+        t, r = self._t("Velha"), self.m.d["recompensas"][0]
+        self.m.remover_tarefa(t["id"])
+        self.m.remover_recompensa(r["id"])
+        self.assertEqual([(e["lista"], e["item"]["nome"]) for e in self.m.lixeira()],
+                         [("recompensas", "Pizza"), ("tarefas", "Velha")])
+        ok, msg = self.m.restaurar_da_lixeira("tarefas", t["id"])
+        self.assertTrue(ok, msg)
+        self.assertNotIn(t["id"], self.m.d["removidos"]["tarefas"])
+        self.assertEqual([e["item"]["nome"] for e in self.m.lixeira()], ["Pizza"])
+        self.assertFalse(self.m.restaurar_da_lixeira("tarefas", t["id"])[0])
+        # mais de 30 dias: some
+        self.m.d["lixeira"][0]["removida_em"] = (date.today() - timedelta(days=31)).isoformat() + "T10:00:00"
+        self.assertEqual(self.m.lixeira(), [])
+        self.m.remover_tarefa(t["id"])
+        self.assertEqual(self.m.esvaziar_lixeira(), 1)
+        self.assertEqual(self.m.lixeira(), [])
+
+    def test_desfazer_remocao_tira_da_lixeira(self):
+        self.m.adicionar_tarefa("X", "outra", "facil")
+        t = self._t("X")
+        self.m.remover_tarefa(t["id"])
+        self.m.restaurar_tarefa(t["id"])
+        self.assertEqual(self.m.lixeira(), [])
+
+    def test_sincronizacao_de_modelos_e_lixeira(self):
+        import copy
+        import sync
+        self.m.adicionar_tarefa("Comum", "outra", "facil")
+        outro = copy.deepcopy(self.m.d)
+        self.m.salvar_modelo("Rotina", [self._t("Comum")["id"]])
+        juntos = sync.mesclar(outro, self.m.d)
+        self.assertEqual([m["nome"] for m in juntos["modelos"]], ["Rotina"])
+        # um aparelho antigo, sem "modelos" nos dados, continua sincronizando
+        antigo = copy.deepcopy(outro)
+        antigo.pop("modelos", None)
+        antigo["removidos"].pop("modelos", None)
+        self.assertEqual(len(sync.mesclar(self.m.d, antigo)["modelos"]), 1)
+        # removida no outro aparelho: aqui vai para a lixeira
+        comum = self._t("Comum")["id"]
+        dados_outro = dados.Dados(os.path.join(self.tmp.name, "outro.json"))
+        dados_outro.d = copy.deepcopy(self.m.d)
+        dados_outro.remover_tarefa(comum)
+        juntos = sync.mesclar(self.m.d, dados_outro.d)
+        self.assertFalse(any(t["id"] == comum for t in juntos["tarefas"]))
+        self.assertTrue(any(e["item"]["id"] == comum for e in juntos["lixeira"]))

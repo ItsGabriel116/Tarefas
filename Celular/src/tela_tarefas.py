@@ -13,7 +13,7 @@ from dados import (
     limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, subtarefa_feita,
     subtarefas_feitas, texto_proxima, texto_progresso,
 )
-from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, halloween_ativo, moeda, txt, vibrar
+from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, escala_texto, halloween_ativo, moeda, txt, vibrar
 
 
 LARGURA_SELO = 66  # selo de pontos dos cartões de tarefa: cabe "+100" sem sobrar espaço com "+5"
@@ -105,7 +105,7 @@ class TarefasTela:
     def _assinatura_linha(self, t, fora):
         """Tudo o que muda o desenho de um cartão de tarefa; igual à de antes = o cartão pode ser reaproveitado."""
         return json.dumps([t, fora, self.dados.pontos_da_tarefa(t), halloween_ativo(), cyberpunk_ativo(),
-                           self._ordem_manual(), self.prefs.get("deslizar_cartoes", True),
+                           self._ordem_manual(), self.prefs.get("deslizar_cartoes", True), escala_texto(),
                            date.today().isoformat()],
                           sort_keys=True, default=str)
 
@@ -528,6 +528,9 @@ class TarefasTela:
             vezes_hoje = t.get("deslizes_hoje", 0)
             detalhes.append(("Hábito a evitar", COR_EVITAR))
             detalhes.append((f"{vezes_hoje}x hoje" if vezes_hoje else "nenhuma vez hoje", cinza))
+        hora_feita = t.get("feita_as") if feita else (t.get("marcada_as") if aguardando_resgate else None)
+        if hora_feita and not evitar:
+            detalhes.append((f"feita às {hora_feita}", cinza))
         if t.get("lembrete"):
             detalhes.append((f"lembrete {t['lembrete']}", cinza))
         if t.get("notas"):
@@ -540,7 +543,8 @@ class TarefasTela:
                 trechos.append(ft.TextSpan("  ·  ", style=ft.TextStyle(color=cinza)))
             trechos.append(ft.TextSpan(texto, style=ft.TextStyle(color=cor)))
 
-        menu_itens = []
+        menu_itens = [ft.PopupMenuItem(content=ft.Text("Histórico"), icon=ft.Icons.QUERY_STATS,
+                                       on_click=lambda e, i=t["id"]: self.ver_historico_tarefa(i))]
         if t.get("notas"):
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Ver anotações"), icon=ft.Icons.NOTES,
                                                on_click=lambda e, i=t["id"]: self.ver_notas(i)))
@@ -695,6 +699,9 @@ class TarefasTela:
             t = self.dados._achar("tarefas", id_)
             if t and t.get("resgate_pendente"):  # opção ligada: os pontos entram na hora, sem o segundo toque
                 ok, msg = self.dados.resgatar_tarefa(id_)
+        if ok and marcava:
+            depois = self.dados._achar("tarefas", id_) or {}
+            self.som.tocar("marcar" if depois.get("resgate_pendente") else "resgatar")
         if not ok:
             self.aviso(msg)
         elif marcava:  # marcou: "Desfazer" por alguns segundos (dedo que escorregou)
@@ -702,6 +709,38 @@ class TarefasTela:
         elif msg:
             self.aviso(msg)
         self.render()
+
+    def ver_historico_tarefa(self, id_):
+        """Quantas vezes a tarefa foi feita (no mês, em 30 dias, no total), a sequência dela e as últimas vezes."""
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return
+        h = self.dados.historico_da_tarefa(id_)
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        if t.get("evitar"):
+            resumo = f"Aconteceu {h['nos_30_dias']}x nos últimos 30 dias" if h["total"] else "Nenhuma vez registrada."
+        elif h["total"]:
+            resumo = f"Feita {h['no_mes']}x neste mês · {h['nos_30_dias']}x em 30 dias · {h['total']}x no total"
+            if h["sequencia"] > 1:
+                resumo += f"\nSequência dela: {h['sequencia']} dias seguidos"
+        else:
+            resumo = "Ainda não foi feita nenhuma vez."
+        linhas = [txt(resumo, 13, key="resumo_historico")]
+        if h["vezes"]:
+            linhas.append(txt("Últimas vezes", 13, True))
+            for data, hora, pontos in h["vezes"]:
+                sinal = "+" if pontos >= 0 else "−"
+                linhas.append(ft.Row([txt(f"{data}  {hora}", 13, expand=True),
+                                      txt(f"{sinal}{abs(pontos)}", 13, cor=cinza)], spacing=8))
+        conteudo = ft.Column(linhas, tight=True, spacing=6, width=320)
+
+        def fechar(e):
+            dlg.open = False
+            dlg.update()
+
+        dlg = ft.AlertDialog(title=ft.Text(f"Histórico: {t['nome']}"), content=conteudo, scrollable=True,
+                             actions=[ft.TextButton("Fechar", on_click=fechar, key="fechar_historico")])
+        self.page.show_dialog(dlg)
 
     def ver_notas(self, id_):
         """As anotações da tarefa (dá para selecionar e copiar) e um botão para cada link."""
@@ -811,6 +850,8 @@ class TarefasTela:
     def resgatar_tarefa(self, id_):
         self._esquecer_linha(id_)
         ok, msg = self.dados.resgatar_tarefa(id_)
+        if ok:
+            self.som.tocar("resgatar")
         if (not ok) or msg:
             self.aviso(msg)
         self.render()
@@ -833,6 +874,8 @@ class TarefasTela:
         """Credita de uma vez todas as tarefas que estão aguardando resgate."""
         self._esquecer_linha()
         ok, msg = self.dados.resgatar_todas()
+        if ok:
+            self.som.tocar("resgatar")
         if (not ok) or msg:
             self.aviso(msg)
         self.render()

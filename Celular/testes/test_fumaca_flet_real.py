@@ -54,7 +54,7 @@ class FumacaFletRealTests(unittest.TestCase):
             t.aba, t.sub = aba, None
             t.render()
         t.aba = 3
-        for sub in ("historico", "config", "dados"):
+        for sub in ("historico", "config", "dados", "modelos", "lixeira"):
             t.sub = sub
             t.render()
         t.sub = None
@@ -416,6 +416,76 @@ class FumacaFletRealTests(unittest.TestCase):
         t.render()
         t.aba, t.sub = 3, "historico"
         t.render()
+
+    def test_novidades_3_a_10_no_celular(self):
+        t = self.tela
+        d = t.dados
+        salvos = []
+        t.dialogo = lambda titulo, conteudo, ao_salvar, texto_ok="Salvar": salvos.append((titulo, conteudo, ao_salvar))
+        for nome in ("Beber água", "Alongar"):
+            d.adicionar_tarefa(nome, "outra", "facil")
+        agua, alongar = d.d["tarefas"][0], d.d["tarefas"][1]
+        # marcar: "feita às" no cartão; histórico da tarefa
+        t.aba, t.sub, t.tipo = 0, None, "outra"
+        t.alternar(agua["id"])
+        self.assertTrue(d._achar("tarefas", agua["id"]).get("marcada_as"))
+        t.resgatar_tarefa(agua["id"])
+        self.assertTrue(d._achar("tarefas", agua["id"]).get("feita_as"))
+        t.estado_tarefas = "concluidas"
+        t.render()
+        t.page.show_dialog.reset_mock()
+        t.ver_historico_tarefa(agua["id"])
+        dlg = t.page.show_dialog.call_args[0][0]
+        resumo = next(c for c in dlg.content.controls if getattr(c, "key", None) == "resumo_historico")
+        self.assertIn("1x no total", resumo.value)
+        t.estado_tarefas = "abertas"
+        # estatísticas com o horário mais produtivo
+        t.aba, t.sub = 2, None
+        t.render()
+        # modelos de rotina: novo modelo, aplicar depois de remover as tarefas
+        t.aba, t.sub = 3, "modelos"
+        t.render()
+        t.dialogo_modelo()
+        t.campos["nome_modelo"].value = "Manhã"
+        for c in t.campos["marcadas"].values():
+            c.value = True
+        salvos[-1][2]()
+        self.assertEqual([m["nome"] for m in d.modelos()], ["Manhã"])
+        t.render()
+        for x in list(d.d["tarefas"]):
+            d.remover_tarefa(x["id"])
+        t.aplicar_modelo(d.modelos()[0]["id"])
+        self.assertEqual(sorted(x["nome"] for x in d.d["tarefas"]), ["Alongar", "Beber água"])
+        # lixeira: as removidas aparecem e voltam
+        t.aba, t.sub = 3, "lixeira"
+        t.render()
+        self.assertEqual(len(d.lixeira()), 2)
+        primeiro = d.lixeira()[0]
+        t.restaurar_da_lixeira(primeiro["lista"], primeiro["item"]["id"])
+        self.assertEqual(len(d.lixeira()), 1)
+        t.sub = None
+        t.aba = 3
+        t.render()
+        # som (fora do APK não toca, sem erro) e tamanho do texto
+        t.trocar_som(mock.MagicMock(control=mock.MagicMock(value=True)))
+        self.assertTrue(t.prefs["som"])
+        t.trocar_tamanho_texto(mock.MagicMock(control=mock.MagicMock(value="grande")))
+        import tela_base
+        self.assertEqual(tela_base.escala_texto(), 1.15)
+        self.assertEqual(tela_base.txt("x", 20).size, 23.0)
+        self.assertIsNotNone(t.page.theme.text_theme)
+        t.sub = "config"
+        t.render()
+        t.trocar_tamanho_texto(mock.MagicMock(control=mock.MagicMock(value="normal")))
+        self.assertEqual(tela_base.escala_texto(), 1.0)
+        # QR code do PC: guarda o código e o IP e vai para Dados e sincronização
+        t.pedir_sincronizacao = mock.MagicMock()
+        t._ao_mudar_rota(mock.MagicMock(route="/conectar?codigo=123456&ip=192.168.0.10&porta=8765"))
+        self.assertEqual(t.wifi_config, {"ip": "192.168.0.10", "token": "123456", "ativa": True})
+        self.assertEqual(t.sub, "dados")
+        t.pedir_sincronizacao.assert_called_once_with()
+        t._ao_mudar_rota(mock.MagicMock(route="/conectar"))  # sem código: só avisa
+        self.assertEqual(t.wifi_config["token"], "123456")
 
     def test_anotacoes_no_celular(self):
         t = self.tela

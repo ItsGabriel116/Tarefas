@@ -2,6 +2,17 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.7.0 — histórico da tarefa, hora feita, modelos de rotina, lixeira, som, atalho global e QR code
+
+- **Histórico de uma tarefa:** botão ⓘ na linha da tarefa. Mostra quantas vezes foi feita no mês, nos últimos 30 dias e no total, a sequência dela e as últimas vezes (data, hora e pontos), além das anotações.
+- **Hora em que foi feita:** a linha da tarefa concluída mostra "feita às 07:40". Em Estatísticas, novo cartão "Horário mais produtivo" (a hora do dia em que você mais conclui tarefas, nos últimos 60 dias).
+- **Modelos de rotina:** botão "Mais ▾" na aba Tarefas > "Modelos de rotina…". Escolha tarefas, dê um nome (ex.: "Rotina da manhã") e depois crie todas de uma vez; as que já existem com o mesmo nome são puladas. Os modelos sincronizam com o celular.
+- **Lixeira:** "Mais ▾" > "Lixeira…". Tarefas e recompensas removidas ficam 30 dias e podem ser restauradas (voltam também no celular). O que o celular removeu também aparece aqui.
+- **Som ao marcar e ao resgatar** (opcional, Configurações): um "plim" curto ao concluir uma tarefa e ao resgatar pontos ou recompensas.
+- **Atalho global Ctrl+Alt+T** (opcional, Configurações): abre a nova tarefa de qualquer programa, mesmo com o programa escondido na bandeja.
+- **Conectar o celular por QR code:** em Configurações, "Mostrar QR code". Aponte a câmera do celular (app 1.5.0) e toque no link: o app abre já com o código de pareamento e o IP deste PC.
+- **Núcleo compartilhado:** hora da conclusão, histórico por tarefa, horário produtivo, modelos de rotina (sincronizados) e lixeira.
+
 ## PC 1.6.2 — anotações nas tarefas
 
 - **Anotações:** campo "Anotações" no Editar tarefa (detalhes, links, endereço; até 2000 caracteres). A linha da tarefa ganha a etiqueta "Anotações": passe o mouse para ver o começo, clique para abrir o texto inteiro (selecionável), com um botão para cada link e "Editar". Sincroniza com o celular.

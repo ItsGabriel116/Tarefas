@@ -28,6 +28,12 @@ class MaisTela:
             ft.Row([cartao("Pontos gastos", e["total_gasto"], True), cartao("Tarefas concluídas", e["tarefas"])], spacing=8),
             ft.Row([cartao("Sequência atual", dias(e["sequencia_atual"]), False, f"Melhor: {dias(e['melhor_sequencia'])}"), cartao("Recompensas resgatadas", e["resgates"])], spacing=8),
         ], spacing=8)
+        produtivo = d.horario_produtivo()
+        if produtivo:
+            h = produtivo["hora"]
+            grade.controls.append(ft.Row([cartao(
+                "Horário mais produtivo", f"{h:02d}h–{(h + 1) % 24:02d}h", False,
+                f"{produtivo['parte']}% das tarefas dos últimos 60 dias")], spacing=8))
 
         serie = d.serie_semanas(8) if self.modo_grafico == "Semanas" else d.serie_dias(14)
         maximo = max([v for _, v in serie] + [1])
@@ -117,10 +123,120 @@ class MaisTela:
 
         return ft.ListView(controls=[
             item(ft.Icons.HISTORY, "Histórico", "Tudo o que você concluiu e resgatou", "historico", "ir_historico"),
+            item(ft.Icons.PLAYLIST_ADD_CHECK, "Modelos de rotina", "Crie várias tarefas de uma vez (ex.: rotina da manhã)",
+                 "modelos", "ir_modelos"),
+            item(ft.Icons.DELETE_OUTLINE, "Lixeira", self._resumo_lixeira(), "lixeira", "ir_lixeira"),
             item(ft.Icons.SETTINGS, "Configurações", "Pontos, bônus, valor do ponto e aparência", "config", "ir_config"),
             item(ft.Icons.SYNC, "Dados e sincronização", self.resumo_sinc(), "dados", "ir_dados"),
             ft.Container(txt(f"Tarefas · celular · versão {VERSAO_APP}", 11, cor=ft.Colors.ON_SURFACE_VARIANT), padding=16),
         ], expand=True)
+
+    def _resumo_lixeira(self):
+        n = len(self.dados.lixeira())
+        if not n:
+            return f"Vazia · o que você remover fica aqui por {self.dados.DIAS_LIXEIRA} dias"
+        return f"{n} ite{'ns' if n != 1 else 'm'} removido{'s' if n != 1 else ''} nos últimos {self.dados.DIAS_LIXEIRA} dias"
+
+    # ----------------------------------------------------------- modelos de rotina
+    def v_modelos(self):
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        linhas = [ft.Container(txt("Um modelo guarda um conjunto de tarefas para criar todas de uma vez. Tarefas com o "
+                                   "mesmo nome que já existem são puladas.", 12, cor=cinza),
+                               padding=ft.Padding.symmetric(horizontal=16, vertical=4))]
+        modelos = self.dados.modelos()
+        if not modelos:
+            linhas.append(ft.Container(txt("Nenhum modelo ainda. Toque em “Novo modelo”.", 13, cor=cinza), padding=16))
+        for m in modelos:
+            n = len(m["tarefas"])
+            nomes = ", ".join(x["nome"] for x in m["tarefas"][:4]) + ("…" if n > 4 else "")
+            linhas.append(ft.ListTile(
+                title=ft.Text(m["nome"]), subtitle=ft.Text(f"{n} tarefa{'s' if n != 1 else ''}: {nomes}"),
+                key=f"modelo_{m['nome']}",
+                trailing=ft.Row([
+                    ft.IconButton(icon=ft.Icons.PLAYLIST_ADD, tooltip="Criar as tarefas",
+                                  on_click=lambda e, i=m["id"]: self.aplicar_modelo(i), key=f"aplicar_{m['nome']}"),
+                    ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, tooltip="Apagar o modelo",
+                                  on_click=lambda e, i=m["id"]: self.apagar_modelo(i), key=f"apagar_{m['nome']}"),
+                ], tight=True, spacing=0)))
+        barra = ft.Row([ft.Container(self.barra_sub("Modelos de rotina"), expand=True),
+                        ft.TextButton("Novo modelo", icon=ft.Icons.ADD, on_click=lambda e: self.dialogo_modelo(),
+                                      key="novo_modelo")],
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        return ft.Column([barra, ft.ListView(controls=linhas, expand=True)], expand=True, spacing=0)
+
+    def aplicar_modelo(self, id_):
+        ok, msg = self.dados.aplicar_modelo(id_)
+        if ok:
+            self._esquecer_linha()
+            self.sub, self.aba = None, 0
+            self.render()
+        self.aviso(msg)
+
+    def apagar_modelo(self, id_):
+        m = next((x for x in self.dados.modelos() if x["id"] == id_), None)
+        if m:
+            self.dialogo("Apagar modelo", ft.Text(f"Apagar o modelo “{m['nome']}”? As tarefas já criadas continuam."),
+                         lambda: self.dados.remover_modelo(id_), "Apagar")
+
+    def dialogo_modelo(self):
+        """Novo modelo: um nome e as tarefas que entram nele."""
+        nome = ft.TextField(label="Nome do modelo (ex.: Rotina da manhã)", key="nome_modelo", autofocus=True)
+        marcadas = {}
+        caixas = []
+        for t in sorted(self.dados.d["tarefas"], key=lambda x: x["nome"].casefold()):
+            if t.get("arquivada"):
+                continue
+            c = ft.Checkbox(label=t["nome"], value=False, key=f"modelo_tarefa_{t['nome']}")
+            marcadas[t["id"]] = c
+            caixas.append(c)
+        msg = ft.Text("", size=12, color=ft.Colors.ERROR)
+        self.campos = {"nome_modelo": nome, "marcadas": marcadas, "msg": msg}
+        conteudo = ft.Column([nome, txt("Tarefas do modelo", 13, True), *caixas, msg], tight=True, spacing=4, width=340)
+
+        def salvar():
+            ok, texto = self.dados.salvar_modelo(nome.value or "", [i for i, c in marcadas.items() if c.value])
+            if not ok:
+                msg.value = texto
+                msg.update()
+                return False
+            self.aviso(texto)
+            return True
+
+        self.dialogo("Novo modelo", conteudo, salvar)
+
+    # ---------------------------------------------------------------- lixeira
+    def v_lixeira(self):
+        cinza = ft.Colors.ON_SURFACE_VARIANT
+        linhas = [ft.Container(txt(f"Removidas nos últimos {self.dados.DIAS_LIXEIRA} dias. Ao restaurar, voltam também "
+                                   "no PC na próxima sincronização.", 12, cor=cinza),
+                               padding=ft.Padding.symmetric(horizontal=16, vertical=4))]
+        itens = self.dados.lixeira()
+        if not itens:
+            linhas.append(ft.Container(txt("A lixeira está vazia.", 13, cor=cinza), padding=16))
+        for e in itens:
+            tipo = "Tarefa" if e["lista"] == "tarefas" else "Recompensa"
+            quando = str(e.get("removida_em", ""))
+            data = f"{quando[8:10]}/{quando[5:7]}" if len(quando) >= 10 else ""
+            nome = e["item"].get("nome", "")
+            linhas.append(ft.ListTile(
+                leading=ft.Icon(ft.Icons.CHECK_BOX_OUTLINED if e["lista"] == "tarefas" else ft.Icons.CARD_GIFTCARD),
+                title=ft.Text(nome), subtitle=ft.Text(f"{tipo} · removida em {data}"), key=f"lixo_{nome}",
+                trailing=ft.TextButton("Restaurar", key=f"restaurar_{nome}",
+                                       on_click=lambda ev, x=e: self.restaurar_da_lixeira(x["lista"], x["item"]["id"]))))
+        acoes = [ft.Container(self.barra_sub("Lixeira"), expand=True)]
+        if itens:
+            acoes.append(ft.TextButton("Esvaziar", icon=ft.Icons.DELETE_FOREVER, key="esvaziar_lixeira",
+                                       on_click=lambda e: self.dialogo(
+                                           "Esvaziar lixeira", ft.Text("Apagar de vez tudo o que está na lixeira?"),
+                                           lambda: self.dados.esvaziar_lixeira(), "Esvaziar")))
+        return ft.Column([ft.Row(acoes, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                          ft.ListView(controls=linhas, expand=True)], expand=True, spacing=0)
+
+    def restaurar_da_lixeira(self, lista, id_):
+        ok, msg = self.dados.restaurar_da_lixeira(lista, id_)
+        self._esquecer_linha()
+        self.render()
+        self.aviso(msg)
 
     def barra_sub(self, titulo):
         return ft.Container(

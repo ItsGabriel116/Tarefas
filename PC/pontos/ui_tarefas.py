@@ -11,7 +11,8 @@ import logging
 import ui_avisos as avisos
 from PIL import Image, ImageOps
 from dados import (
-    DIFICULDADES, nome_contem, ORDENS_TAREFAS, limite_da_tarefa, links_do_texto, resumo_dias, resumo_intervalo, resumo_limite,
+    DIFICULDADES, fmt_num, nome_contem, ORDENS_TAREFAS, limite_da_tarefa, links_do_texto, resumo_dias, resumo_intervalo,
+    resumo_limite,
     resumo_recorrencia, rodada_da_semana, subtarefa_feita, subtarefas_feitas, texto_progresso, texto_proxima, TIPOS,
 )
 from ui_base import (
@@ -28,7 +29,7 @@ NEUTRO_BOTAO = ("gray74", "gray32")
 NEUTRO_HOVER = ("gray66", "gray38")
 TEXTO_SUAVE = ("gray30", "gray70")  # texto secundário, com contraste legível nos dois modos
 EFEITO_HOVER_NAS_LINHAS = True  # False: editar/remover sempre visíveis e sem mudar a cor da linha
-LARGURA_ACOES = 64  # espaço reservado, na direita da linha, para editar/remover (aparecem ao passar o mouse)
+LARGURA_ACOES = 92  # espaço reservado, na direita da linha, para detalhes/editar/remover (aparecem ao passar o mouse)
 BORDA_ETIQUETA = ("gray60", "gray40")  # borda das etiquetas e da etiqueta de pontos
 COR_ATRASO = "#e0a030"  # tarefas atrasadas: título do bloco, contorno do cartão e texto da etiqueta
 LARGURA_PONTOS = 72  # largura fixa da etiqueta de pontos: assim ela forma uma coluna alinhada em todas as linhas
@@ -121,6 +122,11 @@ class TarefasMixin:
         self.menu_ordem_tarefas.pack(side="left")
         Dica(self.ent_busca, "Filtra a lista pelo nome (Ctrl+F; Esc limpa)")
         Dica(self.menu_ordem_tarefas, "Ordem das tarefas na lista")
+        self.btn_mais_tarefas = ctk.CTkButton(
+            ferramentas, text="Mais ▾", width=64, height=24, fg_color=NEUTRO_BOTAO, hover_color=NEUTRO_HOVER,
+            text_color=TEXTO, command=self._menu_mais_tarefas)
+        self.btn_mais_tarefas.pack(side="left", padx=(6, 0))
+        Dica(self.btn_mais_tarefas, "Modelos de rotina e lixeira")
         self._atualizar_contadores_filtros()
 
         # Faixa fixa acima da lista: aparece só quando há tarefas marcadas aguardando resgate, com o ganho total.
@@ -450,7 +456,12 @@ class TarefasMixin:
 
     def _alternar(self, id_):
         tipo = self._tipo_tarefa(id_)
+        antes = self.dados._achar("tarefas", id_) or {}
+        estava_feita = bool(antes.get("concluida") or antes.get("resgate_pendente"))
         ok, msg = self.dados.alternar_tarefa(id_)
+        depois = self.dados._achar("tarefas", id_) or {}
+        if ok and not estava_feita and (depois.get("concluida") or depois.get("resgate_pendente")):
+            self.som.tocar("marcar")
         if not ok:
             avisos.aviso(TITULO, msg)
             self._invalidar_linha_tarefa(id_)  # a caixa já foi marcada/desmarcada na tela, mas nada mudou nos dados
@@ -512,6 +523,7 @@ class TarefasMixin:
         if ok and msg:
             self._avisar(msg)
         if ok:
+            self.som.tocar("resgatar")
             self._voar_moeda(origem)
 
     def _resgatar_todas(self):
@@ -524,6 +536,7 @@ class TarefasMixin:
         if ok and msg:
             self._avisar(msg)
         if ok:
+            self.som.tocar("resgatar")
             self._voar_moeda(origem)
 
     def _tarefas_aguardando_resgate(self):
@@ -1371,6 +1384,7 @@ class TarefasMixin:
         acoes = [("✕", lambda i=t["id"]: self._remover_tarefa(i), "#7a2b2b")]
         if not t["concluida"] and not aguardando:  # só tarefas em aberto (e não pendentes) podem ser editadas
             acoes.append(("✎", lambda i=t["id"]: self._editar_tarefa(i), ("gray75", "gray30")))
+        acoes.append(("ⓘ", lambda i=t["id"]: self._detalhes_tarefa(i), ("gray75", "gray30")))
         mostrar, ocultar = self._montar_acoes(linha, acoes)
         if t.get("evitar"):
             return self._linha_evitar(bloco, linha, t, pts, mostrar, ocultar)
@@ -1448,9 +1462,12 @@ class TarefasMixin:
         repete = t["tipo"] == "diaria" or com_limite
         if repete:  # repetição (dias, intervalo ou limite de vezes), abaixo do nome
             self._etiquetas_repeticao(bloco, t, (RECUO_ETIQUETAS, 0))
-        if (rodada > 1 and not repete) or total_subs or t.get("lembrete") or t.get("notas"):
+        hora_feita = t.get("feita_as") or (t.get("marcada_as") if aguardando else None)
+        if (rodada > 1 and not repete) or total_subs or t.get("lembrete") or t.get("notas") or hora_feita:
             sub = ctk.CTkFrame(bloco, fg_color="transparent")
             sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
+            if hora_feita:
+                self._etiqueta(sub, f"feita às {hora_feita}", cor_texto=TEXTO_SUAVE).pack(side="left", padx=(0, 6))
             if t.get("notas"):
                 self._etiqueta_notas(sub, t)
             if t.get("lembrete"):
@@ -1594,6 +1611,187 @@ class TarefasMixin:
         previa = t["notas"] if len(t["notas"]) <= 300 else t["notas"][:300] + "…"
         Dica(etq, previa + "\n(clique para abrir)")
         return etq
+
+    def _detalhes_tarefa(self, id_):
+        """Detalhes: quantas vezes foi feita (no mês, em 30 dias, no total), a sequência dela, as últimas vezes (data e
+        hora) e as anotações."""
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return None
+        h = self.dados.historico_da_tarefa(id_)
+        janela = ctk.CTkToplevel(self)
+        janela.title(f"Detalhes: {t['nome']}")
+        janela.transient(self)
+        corpo = ctk.CTkFrame(janela, fg_color="transparent")
+        corpo.pack(padx=16, pady=14, fill="both", expand=True)
+        negrito = ctk.CTkFont(family="Roboto", size=15, weight="bold")
+        ctk.CTkLabel(corpo, text=t["nome"], font=negrito, anchor="w").pack(fill="x")
+        if t.get("evitar"):
+            resumo = (f"Aconteceu {h['nos_30_dias']}x nos últimos 30 dias" if h["total"] else "Nenhuma vez registrada")
+        else:
+            resumo = (f"Feita {h['no_mes']}x neste mês · {h['nos_30_dias']}x em 30 dias · {h['total']}x no total"
+                      if h["total"] else "Ainda não foi feita nenhuma vez.")
+            if h["sequencia"] > 1:
+                resumo += f"\nSequência dela: {h['sequencia']} dias seguidos"
+        ctk.CTkLabel(corpo, text=resumo, anchor="w", justify="left", text_color=TEXTO_SUAVE).pack(fill="x", pady=(2, 8))
+        if h["vezes"]:
+            ctk.CTkLabel(corpo, text="Últimas vezes", anchor="w", font=ctk.CTkFont(family="Roboto", weight="bold")).pack(
+                fill="x")
+            lista = ctk.CTkScrollableFrame(corpo, height=min(220, 26 * len(h["vezes"])), width=360)
+            lista.pack(fill="x", pady=(2, 8))
+            for data, hora, pontos in h["vezes"]:
+                linha = ctk.CTkFrame(lista, fg_color="transparent")
+                linha.pack(fill="x")
+                ctk.CTkLabel(linha, text=f"{data}  {hora}", anchor="w").pack(side="left")
+                sinal = "+" if pontos >= 0 else "−"
+                ctk.CTkLabel(linha, text=f"{sinal}{fmt_num(abs(pontos))}", anchor="e", text_color=TEXTO_SUAVE).pack(
+                    side="right")
+        if t.get("notas"):
+            ctk.CTkLabel(corpo, text="Anotações", anchor="w", font=ctk.CTkFont(family="Roboto", weight="bold")).pack(
+                fill="x")
+            ctk.CTkLabel(corpo, text=t["notas"] if len(t["notas"]) <= 400 else t["notas"][:400] + "…", anchor="w",
+                         justify="left", wraplength=360).pack(fill="x")
+            ctk.CTkButton(corpo, text="Ver anotações", width=120, command=lambda: (janela.destroy(), self._ver_notas(id_))
+                          ).pack(anchor="w", pady=(4, 0))
+        ctk.CTkButton(janela, text="Fechar", width=90, command=janela.destroy).pack(pady=(0, 12))
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        self._janela_detalhes = janela
+        return janela
+
+    # ---- "Mais ▾": modelos de rotina e lixeira ----
+
+    def _menu_mais_tarefas(self):
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="Modelos de rotina…", command=self._janela_modelos)
+        n = len(self.dados.lixeira())
+        menu.add_command(label=f"Lixeira ({n})…" if n else "Lixeira (vazia)…", command=self._janela_lixeira)
+        b = self.btn_mais_tarefas
+        try:
+            menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            menu.grab_release()
+        return menu
+
+    def _janela_modelos(self):
+        """Modelos de rotina: criar as tarefas de um modelo, apagar um modelo ou salvar um novo com as tarefas
+        escolhidas."""
+        janela = ctk.CTkToplevel(self)
+        janela.title("Modelos de rotina")
+        janela.transient(self)
+        corpo = ctk.CTkFrame(janela, fg_color="transparent")
+        corpo.pack(padx=16, pady=14, fill="both", expand=True)
+        ctk.CTkLabel(corpo, text="Um modelo guarda um conjunto de tarefas (como “Rotina da manhã”) para criar todas de "
+                                 "uma vez. Tarefas com o mesmo nome que já existem são puladas.",
+                     wraplength=420, justify="left", anchor="w", text_color=TEXTO_SUAVE).pack(fill="x", pady=(0, 8))
+        lista = ctk.CTkFrame(corpo, fg_color="transparent")
+        lista.pack(fill="x")
+
+        def redesenhar():
+            for w in lista.winfo_children():
+                w.destroy()
+            modelos = self.dados.modelos()
+            if not modelos:
+                ctk.CTkLabel(lista, text="Nenhum modelo ainda.", text_color=TEXTO_SUAVE, anchor="w").pack(fill="x")
+            for m in modelos:
+                linha = ctk.CTkFrame(lista, fg_color="transparent")
+                linha.pack(fill="x", pady=2)
+                ctk.CTkLabel(linha, text=f"{m['nome']}  ·  {len(m['tarefas'])} tarefa{'s' if len(m['tarefas']) != 1 else ''}",
+                             anchor="w").pack(side="left", fill="x", expand=True)
+                ctk.CTkButton(linha, text="Apagar", width=70, fg_color="transparent", border_width=1, text_color=TEXTO,
+                              command=lambda i=m["id"]: (self.dados.remover_modelo(i), redesenhar())).pack(side="right")
+                ctk.CTkButton(linha, text="Criar tarefas", width=110,
+                              command=lambda i=m["id"]: aplicar(i)).pack(side="right", padx=(0, 6))
+
+        def aplicar(id_):
+            ok, msg = self.dados.aplicar_modelo(id_)
+            self.atualizar_tarefas()
+            self._avisar(msg)
+            janela.destroy()
+
+        redesenhar()
+        ctk.CTkLabel(corpo, text="Salvar um modelo novo", anchor="w",
+                     font=ctk.CTkFont(family="Roboto", weight="bold")).pack(fill="x", pady=(14, 2))
+        nome = ctk.CTkEntry(corpo, placeholder_text="Nome do modelo (ex.: Rotina da manhã)", width=420)
+        nome.pack(anchor="w")
+        escolha = ctk.CTkScrollableFrame(corpo, height=160, width=400)
+        escolha.pack(fill="x", pady=(6, 4))
+        marcadas = {}
+        for t in sorted(self.dados.d["tarefas"], key=lambda x: x["nome"].casefold()):
+            if t.get("arquivada"):
+                continue
+            var = ctk.BooleanVar(value=False)
+            ctk.CTkCheckBox(escolha, text=t["nome"], variable=var).pack(anchor="w", pady=1)
+            marcadas[t["id"]] = var
+        aviso = ctk.CTkLabel(corpo, text="", anchor="w", text_color=TEXTO_SUAVE)
+        aviso.pack(fill="x")
+
+        def salvar():
+            ok, msg = self.dados.salvar_modelo(nome.get(), [i for i, v in marcadas.items() if v.get()])
+            aviso.configure(text=msg)
+            if ok:
+                nome.delete(0, "end")
+                for v in marcadas.values():
+                    v.set(False)
+                redesenhar()
+
+        ctk.CTkButton(corpo, text="Salvar modelo", width=130, command=salvar).pack(anchor="w", pady=(4, 0))
+        ctk.CTkButton(janela, text="Fechar", width=90, command=janela.destroy).pack(pady=(0, 12))
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        self._janela_modelos_aberta = janela
+        janela._salvar_modelo, janela._nome_modelo, janela._marcadas = salvar, nome, marcadas  # para os testes
+        return janela
+
+    def _janela_lixeira(self):
+        """Tarefas e recompensas removidas nos últimos 30 dias (deste aparelho e as que vieram removidas do outro)."""
+        janela = ctk.CTkToplevel(self)
+        janela.title("Lixeira")
+        janela.transient(self)
+        corpo = ctk.CTkFrame(janela, fg_color="transparent")
+        corpo.pack(padx=16, pady=14, fill="both", expand=True)
+        ctk.CTkLabel(corpo, text=f"Removidas nos últimos {self.dados.DIAS_LIXEIRA} dias. Ao restaurar, voltam também "
+                                 "no outro aparelho na próxima sincronização.",
+                     wraplength=440, justify="left", anchor="w", text_color=TEXTO_SUAVE).pack(fill="x", pady=(0, 8))
+        lista = ctk.CTkScrollableFrame(corpo, height=260, width=440)
+        lista.pack(fill="both", expand=True)
+
+        def redesenhar():
+            for w in lista.winfo_children():
+                w.destroy()
+            itens = self.dados.lixeira()
+            if not itens:
+                ctk.CTkLabel(lista, text="A lixeira está vazia.", text_color=TEXTO_SUAVE, anchor="w").pack(fill="x")
+            for e in itens:
+                linha = ctk.CTkFrame(lista, fg_color="transparent")
+                linha.pack(fill="x", pady=2)
+                tipo = "Tarefa" if e["lista"] == "tarefas" else "Recompensa"
+                quando = str(e.get("removida_em", ""))
+                data = f"{quando[8:10]}/{quando[5:7]}" if len(quando) >= 10 else ""
+                ctk.CTkLabel(linha, text=f"{tipo}: {e['item'].get('nome', '')}", anchor="w").pack(
+                    side="left", fill="x", expand=True)
+                ctk.CTkLabel(linha, text=f"removida em {data}", text_color=TEXTO_SUAVE).pack(side="left", padx=8)
+                ctk.CTkButton(linha, text="Restaurar", width=90,
+                              command=lambda x=e: restaurar(x["lista"], x["item"]["id"])).pack(side="right")
+
+        def restaurar(lista_, id_):
+            ok, msg = self.dados.restaurar_da_lixeira(lista_, id_)
+            self._avisar(msg)
+            self.atualizar()
+            redesenhar()
+
+        def esvaziar():
+            if avisos.confirmar(TITULO, "Apagar de vez tudo o que está na lixeira?", parent=janela):
+                self.dados.esvaziar_lixeira()
+                redesenhar()
+
+        redesenhar()
+        botoes = ctk.CTkFrame(janela, fg_color="transparent")
+        botoes.pack(fill="x", padx=16, pady=(0, 12))
+        ctk.CTkButton(botoes, text="Fechar", width=90, command=janela.destroy).pack(side="right")
+        ctk.CTkButton(botoes, text="Esvaziar lixeira", width=130, fg_color="transparent", border_width=1,
+                      text_color=TEXTO, command=esvaziar).pack(side="left")
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        janela._restaurar = restaurar  # para os testes
+        return janela
 
     def _ver_notas(self, id_):
         """Janela com as anotações da tarefa (texto selecionável) e um botão para cada link."""

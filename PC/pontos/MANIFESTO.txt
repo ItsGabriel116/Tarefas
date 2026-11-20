@@ -1,6 +1,7 @@
 # Arquivos do programa neste pacote (gerado por gerar_manifesto.py; não edite à mão).
 # O atualizar.ps1 usa esta lista para remover arquivos que saíram do programa.
 app.py
+atalho_global.py
 atualizacao.bat
 atualizador_pc.py
 atualizar.bat
@@ -37,6 +38,7 @@ main.py
 pacote.py
 regras.py
 requirements.txt
+som.py
 subir_versao.py
 sync.py
 sync_assinatura.py
@@ -57,6 +59,7 @@ testes/test_imagens_diferidas.py
 testes/test_lembrete_bandeja.py
 testes/test_levar_nucleo.py
 testes/test_manutencao.py
+testes/test_novidades_pc.py
 testes/test_nucleo.py
 testes/test_pendencia.py
 testes/test_regras_tarefas.py
