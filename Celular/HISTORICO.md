@@ -2,6 +2,16 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.5.0 — histórico da tarefa, hora feita, modelos de rotina, lixeira, som, tamanho do texto e QR code
+
+- **Histórico de uma tarefa:** no menu ⋮ do cartão, "Histórico": quantas vezes foi feita no mês, nos últimos 30 dias e no total, a sequência dela e as últimas vezes com data e hora.
+- **Hora em que foi feita:** o cartão da tarefa concluída mostra "feita às 07:40". Em Estatísticas, novo cartão "Horário mais produtivo".
+- **Modelos de rotina:** Mais > Modelos de rotina. "Novo modelo" guarda um conjunto de tarefas (ex.: "Rotina da manhã"); o botão ao lado do modelo cria todas de uma vez (as que já existem com o mesmo nome são puladas). Sincroniza com o PC.
+- **Lixeira:** Mais > Lixeira. Tarefas e recompensas removidas ficam 30 dias e podem ser restauradas (voltam também no PC).
+- **Som ao marcar e ao resgatar** (opcional, Configurações): um som curto ao concluir uma tarefa e ao resgatar. Com o celular no silencioso, fica quieto.
+- **Tamanho do texto** (Configurações > Aparência): Pequeno, Normal, Grande ou Enorme, só neste aparelho e por cima do tamanho do sistema.
+- **Conectar pelo QR code do PC:** no PC (1.7.0), Configurações > "Mostrar QR code". Aponte a câmera do celular e toque no link: o app abre, guarda o código e o IP do PC e já sincroniza.
+
 ## 1.4.1 — anotações nas tarefas
 
 - **Anotações:** campo "Anotações" no formulário da tarefa (detalhes, links, endereço; até 2000 caracteres). A tarefa mostra "anotações" no cartão, e o menu ⋮ ganha "Ver anotações": o texto dá para selecionar e copiar, cada link vira um botão que abre no navegador, e "Editar" volta ao formulário. Sincroniza com o PC.

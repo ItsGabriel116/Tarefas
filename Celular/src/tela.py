@@ -21,11 +21,12 @@ import icone_app
 import notificacoes
 import preferencias
 import fundos
+import som_app
 import wifi_cliente
 from dados import Dados
 from tela_base import (
     CYBER_AMARELO, CYBER_CANTO, CYBER_ESQUEMA, CYBER_FUNDO, HALLOWEEN_COR, HALLOWEEN_FUNDO, TEMAS, VERSAO_APP, caminho_dados,
-    definir_cyberpunk, definir_halloween_permitido, halloween_ativo,
+    definir_cyberpunk, definir_halloween_permitido, definir_tamanho_texto, halloween_ativo, tema_de_texto,
 )
 from tela_dados import DadosTela
 from tela_mais import MaisTela
@@ -43,6 +44,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.atualizacao_config = atualizador.carregar_config(self.atualizacao_config_path)
         self.prefs_path = os.path.join(os.path.dirname(caminho), preferencias.ARQUIVO)
         self.prefs = preferencias.carregar(self.prefs_path)
+        self.som = som_app.Som(os.path.dirname(caminho))  # sons ao marcar e ao resgatar (opcional)
+        self.som.ligado = bool(self.prefs.get("som"))
         self.ultima_sinc = preferencias.ler_momento(self.prefs.get("ultima_sinc_ok"))  # quando a última sincronização deu certo (guardado entre aberturas)
         self.status_sinc = ""  # motivo da última tentativa que falhou (vazio = tudo certo)
         self.versao_app = VERSAO_APP
@@ -116,9 +119,12 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self.page.on_route_change = self._ao_mudar_rota
         except Exception:
             logging.warning("Esta versão do Flet não avisa mudança de rota", exc_info=True)
-        acao = atalhos_app.acao_da_rota(getattr(self.page, "route", "")) or atalhos_app.acao_da_abertura()
+        rota = getattr(self.page, "route", "") or ""
+        if not atalhos_app.conexao_da_rota(rota):  # a Intent traz o endereço inteiro (com o código do QR)
+            rota = atalhos_app.endereco_da_abertura() or rota
+        acao = atalhos_app.acao_da_rota(rota)
         if acao:
-            self.executar_atalho(acao)
+            self.executar_atalho(acao, rota)
         # o PC avisa por Wi-Fi quando é aberto: com o app aberto, sincroniza na hora (sem esperar os 30 s)
         self._escuta_acordar = wifi_cliente.iniciar_escuta_acordar(self.pedir_sincronizacao)
         try:
@@ -240,12 +246,30 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
                 pass
 
     def _ao_mudar_rota(self, e):
-        acao = atalhos_app.acao_da_rota(getattr(e, "route", None) or getattr(self.page, "route", ""))
+        rota = getattr(e, "route", None) or getattr(self.page, "route", "")
+        acao = atalhos_app.acao_da_rota(rota)
+        if acao == atalhos_app.CONECTAR and not atalhos_app.conexao_da_rota(rota):
+            rota = atalhos_app.endereco_da_abertura() or rota
         if acao:
-            self.executar_atalho(acao)
+            self.executar_atalho(acao, rota)
 
-    def executar_atalho(self, acao):
-        """Atalho do ícone: nova tarefa, resgatar tudo ou sincronizar."""
+    def conectar_pelo_qr(self, rota):
+        """O QR code do PC (Configurações > Mostrar QR code) abriu o app: guarda o código e o IP e sincroniza."""
+        cfg = atalhos_app.conexao_da_rota(rota)
+        if not cfg:
+            self.aviso("Esse QR code não trouxe um código de pareamento válido. Digite o código em Mais > Dados e "
+                       "sincronização.")
+            return False
+        self.wifi_config = {"ip": cfg["ip"], "token": cfg["token"], "ativa": True}
+        wifi_cliente.salvar_config(self.wifi_config_path, self.wifi_config)
+        self.sub, self.aba = "dados", 3
+        self.render()
+        self.pedir_sincronizacao()
+        self.aviso("Conectado ao PC pelo QR code. Sincronizando…")
+        return True
+
+    def executar_atalho(self, acao, rota=None):
+        """Atalho do ícone (nova tarefa, resgatar tudo, sincronizar) ou o QR code do PC (conectar)."""
         try:
             self.page.route = "/"  # o mesmo atalho de novo (com o app aberto) volta a ser uma mudança de rota
         except Exception:
@@ -258,12 +282,16 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self.sub, self.aba = None, 0
             if self.dados.quantas_aguardando_resgate():
                 ok, msg = self.dados.resgatar_todas()
+                if ok:
+                    self.som.tocar("resgatar")
                 self._esquecer_linha()
                 self.render()
                 self.aviso(msg or "Pontos resgatados.")
             else:
                 self.render()
                 self.aviso("Nenhuma tarefa aguardando resgate.")
+        elif acao == atalhos_app.CONECTAR:
+            self.conectar_pelo_qr(rota)
         elif acao == "sincronizar":
             if self.wifi_config.get("token"):
                 self.pedir_sincronizacao()
@@ -352,6 +380,17 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         return self.dados.d["config"]["tema"]
 
     def aplicar_tema(self):
+        definir_tamanho_texto(self.prefs.get("tamanho_texto", "normal"))
+        self._aplicar_tema_cores()
+        estilos = tema_de_texto()
+        if estilos is not None:
+            for tema in {id(t): t for t in (self.page.theme, self.page.dark_theme) if t is not None}.values():
+                try:
+                    tema.text_theme = estilos
+                except Exception:
+                    logging.debug("Este Flet não aceita o tamanho do texto no tema", exc_info=True)
+
+    def _aplicar_tema_cores(self):
         # Em outubro, o tema de Halloween é automático e não modifica a preferência
         # normal do usuário. Em novembro, a aparência configurada volta a valer.
         definir_halloween_permitido(self.tema.get("halloween", True))
@@ -440,7 +479,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self.cabecalho_box.content = self.v_cabecalho()
         if self.sub:
             corpo = {"historico": self.v_historico, "config": self.v_config, "dados": self.v_dados,
-                     "atualizando": self.v_atualizando}[self.sub]()
+                     "atualizando": self.v_atualizando, "modelos": self.v_modelos,
+                     "lixeira": self.v_lixeira}[self.sub]()
             # Subtelas de Configurações/Histórico não participam da navegação por gestos.
             self.corpo.content = corpo
         else:

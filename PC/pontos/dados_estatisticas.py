@@ -139,3 +139,39 @@ class EstatisticasMixin:
             num = lambda v: (str(int(v)) if float(v).is_integer() else f"{v:.2f}").replace(".", ",")
             w.writerow([data, hora, nomes.get(h["tipo"], h["tipo"]), h["descricao"], num(pontos), num(saldo)])
         return "\ufeff" + saida.getvalue()
+
+    def historico_da_tarefa(self, id_, n=15, hoje=None):
+        """O histórico de uma tarefa: {"vezes": [(data dd/mm/aaaa, hora hh:mm, pontos)] das n mais recentes,
+        "total", "no_mes", "nos_30_dias", "sequencia"} (sequência: dias seguidos, até hoje ou ontem, em que ela foi
+        feita; para as recorrentes)."""
+        hoje = hoje or date.today()
+        feitas = [e for e in _analisar(self.d)[0] if e["tipo"] == "concluir" and e.get("tarefa") == id_]
+        feitas.sort(key=lambda e: instante(e["ts"]))
+        mes = hoje.strftime("%Y-%m")
+        desde = (hoje - timedelta(days=29)).isoformat()
+        dias = {e["ts"][:10] for e in feitas}
+        seq, dia = 0, hoje if hoje.isoformat() in dias else hoje - timedelta(days=1)
+        while dia.isoformat() in dias:
+            seq += 1
+            dia -= timedelta(days=1)
+        vezes = [(f"{e['ts'][8:10]}/{e['ts'][5:7]}/{e['ts'][:4]}", e["ts"][11:16], e["pontos"]) for e in feitas[-n:]]
+        return {"vezes": vezes[::-1], "total": len(feitas), "no_mes": sum(1 for e in feitas if e["ts"][:7] == mes),
+                "nos_30_dias": sum(1 for e in feitas if e["ts"][:10] >= desde), "sequencia": seq}
+
+    def horario_produtivo(self, dias=60, hoje=None):
+        """Em que hora você mais marca tarefas (últimos `dias` dias): {"por_hora": [24 contagens], "hora", "parte"}
+        (parte = fração das tarefas naquela hora) ou None sem tarefas no período."""
+        hoje = hoje or date.today()
+        desde = (hoje - timedelta(days=dias - 1)).isoformat()
+        por_hora = [0] * 24
+        for e in _analisar(self.d)[0]:
+            if e["tipo"] == "concluir" and e["ts"][:10] >= desde:
+                try:
+                    por_hora[int(e["ts"][11:13])] += 1
+                except (ValueError, IndexError):
+                    continue
+        total = sum(por_hora)
+        if not total:
+            return None
+        hora = max(range(24), key=lambda h: por_hora[h])
+        return {"por_hora": por_hora, "hora": hora, "parte": por_hora[hora] / total, "total": total}

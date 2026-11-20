@@ -331,6 +331,10 @@ def desenhar_icone_simples(nome, cor, tamanho=16):
         d.line([(392, 120), (120, 392)], fill=cor_a, width=g)
         for x, y in ((120, 120), (392, 392), (392, 120), (120, 392)):  # pontas arredondadas
             d.ellipse((x - g / 2, y - g / 2, x + g / 2, y + g / 2), fill=cor_a)
+    elif nome == "info":  # "i" num círculo: detalhes e histórico da tarefa
+        d.ellipse((70, 70, 442, 442), outline=cor_a, width=g - 4)
+        d.ellipse((S / 2 - 26, 150, S / 2 + 26, 202), fill=cor_a)
+        d.rounded_rectangle((S / 2 - 22, 232, S / 2 + 22, 370), radius=22, fill=cor_a)
     elif nome in ("seta_esq", "seta_dir"):
         sinal = -1 if nome == "seta_esq" else 1
         meio = S / 2

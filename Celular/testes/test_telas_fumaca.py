@@ -56,7 +56,7 @@ class TelasFumacaTests(unittest.TestCase):
             t.aba, t.sub = aba, None
             t.render()
         t.aba = 3
-        for sub in ("historico", "config", "dados"):
+        for sub in ("historico", "config", "dados", "modelos", "lixeira"):
             t.sub = sub
             t.render()
         t.sub = None

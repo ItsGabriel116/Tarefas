@@ -1,5 +1,6 @@
 """ConfiguracoesMixin: métodos da interface separados por responsabilidade."""
 
+import atalho_global
 import atualizador_pc
 import bandeja
 import lembrete_pc
@@ -313,6 +314,7 @@ class ConfiguracoesMixin:
             ).pack(fill="x", pady=(0, 4))
 
         self._montar_lembrete(rolagem)
+        self._montar_extras_pc(rolagem)
         self._montar_atualizacao(rolagem)
 
         ctk.CTkLabel(rolagem, text=f"{TITULO} · versão {VERSAO}", text_color="gray", anchor="w").pack(
@@ -354,6 +356,19 @@ class ConfiguracoesMixin:
                  "Ao instalar, o programa fecha, troca os arquivos e abre de novo; seus dados não são tocados. "
                  "Com o token salvo, o programa confere sozinho uma vez por dia.",
         ).pack(fill="x", pady=(2, 4))
+
+    def _montar_extras_pc(self, pai):
+        """Som ao marcar/resgatar e o atalho global Ctrl+Alt+T (deste PC)."""
+        self.var_som = ctk.BooleanVar(value=bool(self._wifi_cfg.get("som")))
+        ctk.CTkCheckBox(pai, text="Som ao marcar tarefas e ao resgatar", variable=self.var_som,
+                        command=self._alternar_som).pack(anchor="w", pady=(10, 0))
+        if atalho_global.disponivel() or os.environ.get("LT_TESTES_ATALHO"):
+            self.var_atalho_global = ctk.BooleanVar(value=self._atalho_global is not None)
+            ctk.CTkCheckBox(pai, text=f"Atalho global {atalho_global.TECLAS}: abre a nova tarefa de qualquer programa",
+                            variable=self.var_atalho_global, command=self._alternar_atalho_global).pack(
+                anchor="w", pady=(6, 0))
+            ctk.CTkLabel(pai, anchor="w", justify="left", wraplength=700, text_color="gray",
+                         text="Funciona mesmo com o programa escondido na bandeja.").pack(fill="x", pady=(2, 4))
 
     def _montar_lembrete(self, pai):
         """Lembrete diário pelo Windows (deste PC; não vai para o celular)."""
@@ -401,10 +416,49 @@ class ConfiguracoesMixin:
             caixa, text=f"{self._wifi_ip}:{PORTA_SINC}", anchor="w",
             font=ctk.CTkFont(family=mono, size=17, weight="bold"), text_color=TEXTO,
         ).grid(row=1, column=1, sticky="w", padx=(60, 14), pady=(0, 8))
+        botoes = ctk.CTkFrame(pai, fg_color="transparent")
+        botoes.pack(anchor="w", pady=(0, 6))
         ctk.CTkButton(
-            pai, text="Gerar novo código", width=150, fg_color="transparent", border_width=1, text_color=TEXTO,
+            botoes, text="Mostrar QR code", width=150, command=self._mostrar_qr_pareamento,
+        ).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(
+            botoes, text="Gerar novo código", width=150, fg_color="transparent", border_width=1, text_color=TEXTO,
             command=self._gerar_novo_codigo,
-        ).pack(anchor="w", pady=(0, 6))
+        ).pack(side="left")
+
+    def _endereco_qr(self):
+        """O que o QR code leva: o endereço que abre o app do celular já com o código e o IP deste PC."""
+        from urllib.parse import urlencode
+        consulta = urlencode({"codigo": str(self._wifi_cfg["token"]), "ip": self._wifi_ip or "", "porta": PORTA_SINC})
+        return f"listatarefas://atalho/conectar?{consulta}"
+
+    def _mostrar_qr_pareamento(self):
+        """Janela com o QR code do pareamento: aponte a câmera do celular e toque no link que aparece."""
+        try:
+            import qrcode
+        except ImportError:
+            avisos.aviso(TITULO, "Falta o pacote qrcode (pip install qrcode).")
+            return None
+        qr = qrcode.QRCode(border=2, box_size=10, error_correction=qrcode.constants.ERROR_CORRECT_M)
+        qr.add_data(self._endereco_qr())
+        qr.make(fit=True)
+        imagem = qr.make_image(fill_color="black", back_color="white").get_image().convert("RGB")
+        janela = ctk.CTkToplevel(self)
+        janela.title("Conectar o celular")
+        janela.transient(self)
+        foto = ctk.CTkImage(light_image=imagem, dark_image=imagem, size=(280, 280))
+        ctk.CTkLabel(janela, text="", image=foto).pack(padx=20, pady=(18, 8))
+        ctk.CTkLabel(
+            janela, wraplength=320, justify="left", anchor="w",
+            text="No celular, abra a câmera (ou o Google Lens) e aponte para o código. Toque no link que aparecer: o "
+                 "app abre já com o código de pareamento e o endereço deste PC.\n\nSe a câmera não oferecer abrir o "
+                 f"link, digite o código {self._formatar_codigo(str(self._wifi_cfg['token']))} em Mais > Dados e "
+                 "sincronização.",
+        ).pack(padx=20, pady=(0, 10), fill="x")
+        ctk.CTkButton(janela, text="Fechar", width=90, command=janela.destroy).pack(pady=(0, 14))
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        janela._foto = foto
+        return janela
 
     @staticmethod
     def _formatar_codigo(token):

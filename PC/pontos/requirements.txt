@@ -5,3 +5,5 @@ pystray==0.19.5
 # certificados para o "Buscar atualização" falar com o GitHub (alguns Windows não têm a raiz no sistema)
 certifi==2026.10.23
 pyinstaller==6.22.3
+# QR code para conectar o celular (Configurações > Mostrar QR code)
+qrcode==8.2
