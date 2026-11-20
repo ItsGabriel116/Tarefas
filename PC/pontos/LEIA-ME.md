@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 1.9.0
+# Lista de tarefas — PC 2.0.0
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -110,8 +110,12 @@ Em Configurações, "Lembrete diário (notificação do Windows)" e a hora. Uma 
 - **Resumo da semana:** em Estatísticas; abre sozinho uma vez por semana, a partir das 18h do último dia.
 - **Colar uma lista** no "Nova tarefa..." cria uma tarefa por linha.
 
+## Quantidade e desfazer
+- **Quantidade** (Editar tarefa): meta e unidade; o "+" da linha registra quanto você fez e ela conclui ao chegar na meta.
+- **Ctrl+Z** desfaz a última ação (até 20, enquanto o programa está aberto); também em "Mais ▾" na aba Tarefas.
+
 ## Atalhos de teclado
-F1 mostra a lista no programa. Ctrl+N nova tarefa · Ctrl+F buscar · Ctrl+1/2/3 Recorrentes/Semanais/Outras · Alt+1/2/3 Em aberto/Concluídas/Futuras · Ctrl+Tab próxima aba (Ctrl+Shift+Tab a anterior) · Ctrl+Z desfazer a remoção de uma tarefa · F5 chamar o celular para sincronizar.
+F1 mostra a lista no programa. Ctrl+N nova tarefa · Ctrl+F buscar · Ctrl+1/2/3 Recorrentes/Semanais/Outras · Alt+1/2/3 Em aberto/Concluídas/Futuras · Ctrl+Tab próxima aba (Ctrl+Shift+Tab a anterior) · Ctrl+Z desfazer a última ação · F5 chamar o celular para sincronizar.
 
 ## Sincronização por Wi-Fi
 - O celular inicia a sincronização: **ao abrir o app, logo depois de cada alteração feita nele, ao voltar do segundo plano e a cada 30 segundos**.

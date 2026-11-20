@@ -1,5 +1,6 @@
 """TarefasMixin: métodos da interface separados por responsabilidade."""
 
+import json
 import math
 import threading
 import time
@@ -12,7 +13,8 @@ import logging
 import ui_avisos as avisos
 from PIL import Image, ImageOps
 from dados import (
-    DIFICULDADES, fmt_data_br, fmt_num, nome_contem, parse_data_br, pausada_em, ORDENS_TAREFAS, limite_da_tarefa, links_do_texto, resumo_dias, resumo_intervalo,
+    DIFICULDADES, fmt_data_br, fmt_num, fmt_quantidade, nome_contem, parse_data_br, pausada_em, quantidade_valida,
+    texto_quantidade, ORDENS_TAREFAS, limite_da_tarefa, links_do_texto, resumo_dias, resumo_intervalo,
     resumo_limite,
     resumo_recorrencia, rodada_da_semana, subtarefa_feita, subtarefas_feitas, texto_progresso, texto_proxima, TIPOS,
 )
@@ -225,10 +227,26 @@ class TarefasMixin:
         foco = self.focus_get()
         if isinstance(foco, (tk.Entry, tk.Text)):  # num campo de texto, Ctrl+Z é do campo
             return None
+        if self.dados.pode_desfazer():
+            self._desfazer_acao()
+            return "break"
         if self._job_desfazer is not None:
             self._desfazer_remocao()
             return "break"
         return None
+
+    def _desfazer_acao(self):
+        """Ctrl+Z (ou "Mais ▾" > Desfazer): volta a última ação (marcar, resgatar, criar, editar, remover…)."""
+        ok, msg = self.dados.desfazer_acao()
+        if self._job_desfazer is not None:
+            self.after_cancel(self._job_desfazer)
+            self._esconder_desfazer()
+        self.atualizar()
+        if ok:
+            self._avisar(msg)
+        else:
+            avisos.aviso(TITULO, msg)
+        return ok
 
     def _atalho_sincronizar(self):
         servidor = getattr(self, "_wifi_server", None)
@@ -927,6 +945,7 @@ class TarefasMixin:
             subtarefas_feitas(self.dados.d, t),
             bool(t.get("evitar")), t.get("deslizes_hoje", 0), t.get("lembrete"), t.get("notas"), self._ordem_manual(),
             bool(t.get("fixada")), t.get("pausada_ate") if pausada_em(t) else None, t.get("feita_as"), t.get("marcada_as"),
+            json.dumps(t.get("quantidade"), sort_keys=True), t.get("progresso"), t.get("evento_progresso"),
         )
 
     def _ordem_manual(self):
@@ -1471,6 +1490,24 @@ class TarefasMixin:
                     fg_color="transparent", border_width=1, border_color=("gray60", "gray40"),
                     hover_color=("gray80", "gray30"), text_color=TEXTO,
                 ).pack(side="right", padx=(4, 0))
+        qtd = quantidade_valida(t.get("quantidade"))
+        if qtd and not t["concluida"] and not aguardando:  # tarefa com quantidade: "+" registra quanto fez
+            bt_mais = ctk.CTkButton(
+                linha, text="+", width=34, height=24, command=lambda i=t["id"]: self._janela_quantidade(i),
+                fg_color=NEUTRO_HOVER, hover_color=("gray58", "gray44"), text_color=TEXTO,
+            )
+            bt_mais.pack(side="right", padx=(4, 2))
+            Dica(bt_mais, "Registrar quanto você fez")
+            ctk.CTkLabel(linha, text=texto_quantidade(t), font=ctk.CTkFont(family="Roboto", size=13, weight="bold"),
+                         text_color=TEXTO_SUAVE).pack(side="right", padx=(2, 0))
+            if t.get("evento_progresso"):
+                bt_menos = ctk.CTkButton(
+                    linha, text="−", width=30, height=24, command=lambda i=t["id"]: self._desfazer_progresso(i),
+                    fg_color="transparent", border_width=1, border_color=("gray60", "gray40"),
+                    hover_color=("gray80", "gray30"), text_color=TEXTO,
+                )
+                bt_menos.pack(side="right", padx=(4, 0))
+                Dica(bt_menos, "Tirar o último registro")
         # Indicador visual de dificuldade: verde = fácil, amarelo = médio, vermelho = difícil.
         dificuldade = t.get("dificuldade", "media")
         cores_dificuldade = {"facil": "#35B86B", "media": "#F2C744", "dificil": "#E34B4B"}
@@ -1519,10 +1556,77 @@ class TarefasMixin:
                                      for s in t["subtarefas"]) + "\n(clique para marcar)")
         elif not repete:
             linha.pack_configure(pady=(dens["topo"], dens["base"]))
+        if qtd:  # barra fina com o quanto já foi feito
+            barra = ctk.CTkProgressBar(bloco, height=4, progress_color=cor_destaque(self.dados.d["config"]["tema"]))
+            barra.set(1.0 if (t["concluida"] or aguardando) else min(1.0, (t.get("progresso") or 0) / qtd["meta"]))
+            barra.pack(fill="x", padx=(RECUO_ETIQUETAS, 14), pady=(0, dens["etiqueta_base"] + 2))
         bloco.elevar_cantos()
         self._interativa(bloco, mostrar, ocultar)
         self._ligar_menu_tarefa(bloco, t["id"])
         return bloco
+
+    def _janela_quantidade(self, id_):
+        """Quanto você fez agora: um número (ou um dos atalhos: ¼ e ½ da meta, ou o que falta)."""
+        t = self.dados._achar("tarefas", id_)
+        qtd = quantidade_valida((t or {}).get("quantidade"))
+        if not t or not qtd:
+            return None
+        janela = ctk.CTkToplevel(self)
+        janela.title(t["nome"])
+        janela.transient(self)
+        corpo = ctk.CTkFrame(janela, fg_color="transparent")
+        corpo.pack(padx=16, pady=14)
+        unidade = f" {qtd['unidade']}" if qtd["unidade"] else ""
+        ctk.CTkLabel(corpo, text=f"{t['nome']}: {texto_quantidade(t)}", anchor="w",
+                     font=ctk.CTkFont(family="Roboto", size=14, weight="bold")).pack(fill="x")
+        linha = ctk.CTkFrame(corpo, fg_color="transparent")
+        linha.pack(fill="x", pady=(8, 4))
+        ctk.CTkLabel(linha, text="Fiz mais").pack(side="left", padx=(0, 6))
+        campo = ctk.CTkEntry(linha, width=90)
+        campo.pack(side="left")
+        ctk.CTkLabel(linha, text=unidade.strip() or "").pack(side="left", padx=(6, 0))
+        erro = ctk.CTkLabel(corpo, text="", text_color=("#a33", "#e88"), anchor="w")
+
+        def somar(valor=None):
+            ok, msg = self.dados.registrar_progresso(id_, campo.get() if valor is None else valor)
+            if not ok:
+                erro.configure(text=msg)
+                return False
+            depois = self.dados._achar("tarefas", id_) or {}
+            if depois.get("resgate_pendente"):
+                self.som.tocar("marcar")
+            janela.destroy()
+            self._invalidar_linha_tarefa(id_)
+            self.atualizar_tarefas()
+            self._avisar(msg)
+            return True
+
+        falta = max(0.0, qtd["meta"] - (t.get("progresso") or 0))
+        atalhos = []
+        for v in (qtd["meta"] / 4, qtd["meta"] / 2, falta):
+            v = round(v, 2) if v < 10 else round(v)
+            if v > 0 and v not in atalhos:
+                atalhos.append(v)
+        rapidos = ctk.CTkFrame(corpo, fg_color="transparent")
+        rapidos.pack(fill="x", pady=(2, 4))
+        for v in atalhos:
+            rot = f"+{fmt_quantidade(v)}{unidade}" + (" (o que falta)" if v == (round(falta, 2) if falta < 10 else round(falta)) else "")
+            ctk.CTkButton(rapidos, text=rot, width=80, fg_color="transparent", border_width=1, text_color=TEXTO,
+                          command=lambda x=v: somar(x)).pack(side="left", padx=(0, 6))
+        erro.pack(fill="x")
+        ctk.CTkButton(janela, text="Somar", width=90, command=somar).pack(pady=(0, 12))
+        campo.bind("<Return>", lambda e: somar())
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        campo.focus_set()
+        janela._campo, janela._somar = campo, somar
+        return janela
+
+    def _desfazer_progresso(self, id_):
+        ok, msg = self.dados.desfazer_progresso(id_)
+        self._invalidar_linha_tarefa(id_)
+        self.atualizar_tarefas()
+        if not ok:
+            avisos.aviso(TITULO, msg)
 
     def _linha_evitar(self, bloco, linha, t, pts, mostrar, ocultar):
         """Hábito a evitar: em vez da caixa, "Aconteceu" (tira os pontos) e, se já aconteceu hoje, o ↶."""
@@ -1710,6 +1814,10 @@ class TarefasMixin:
 
     def _menu_mais_tarefas(self):
         menu = tk.Menu(self, tearoff=0)
+        rotulo = self.dados.pode_desfazer()
+        menu.add_command(label=f"Desfazer {rotulo} (Ctrl+Z)" if rotulo else "Desfazer (nada para desfazer)",
+                         command=self._desfazer_acao, state="normal" if rotulo else "disabled")
+        menu.add_separator()
         menu.add_command(label="Modelos de rotina…", command=self._janela_modelos)
         n = len(self.dados.lixeira())
         menu.add_command(label=f"Lixeira ({n})…" if n else "Lixeira (vazia)…", command=self._janela_lixeira)

@@ -2,6 +2,13 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.0.0 — gráfico por mês, tarefas com quantidade e desfazer qualquer ação
+
+- **Gráfico por mês:** em Estatísticas, nova opção "Meses" com os pontos ganhos nos últimos 12 meses.
+- **Tarefa com quantidade:** no Editar tarefa, "Quantidade: meta" e "unidade" (ex.: 2000 ml, 20 páginas). A linha mostra "500/2000 ml" e uma barra; o "+" pergunta quanto você fez (com atalhos de ¼, ½ e o que falta) e o "−" tira o último registro. Ao chegar na meta, a tarefa fica marcada (Resgatar, como sempre). A meta vale por dia nas recorrentes, por semana nas semanais e no total nas outras. Os registros dos dois aparelhos se somam na sincronização.
+- **Desfazer qualquer ação:** Ctrl+Z (fora dos campos de texto) ou "Mais ▾" > "Desfazer…" volta a última ação: marcar, resgatar, criar, editar, remover, fixar, pausar, registrar quantidade, resgatar recompensa, trocar a meta e outras (até 20 ações, enquanto o programa está aberto). Não desfaz se os pontos já foram gastos, nem depois de uma sincronização que trouxe mudanças.
+- **Gravação mais rápida:** salvar os dados ficou cerca de 2x mais rápido (o JSON passou a ser montado pelo codificador em C do Python).
+
 ## PC 1.9.0 — mais leve e mais rápido
 
 - **Atualização só com o que mudou:** a partir desta versão, o "Baixar e instalar" confere os arquivos que você já tem e baixa só as partes que mudaram (em geral só a parte do programa, cerca de 6 MB, em vez do zip inteiro de 17 MB). Se algo não bater, baixa o zip inteiro, como antes. (A atualização para esta 1.9.0 ainda vem inteira; a economia vale da próxima em diante.)
