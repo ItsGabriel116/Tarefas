@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,38 @@ EXE = "Lista de tarefas.exe"
 
 class ErroAtualizacao(Exception):
     pass
+
+
+_CONTEXTO = None
+
+
+def contexto_ssl():
+    """Certificados para falar com o GitHub: os do Windows (inclui os de um antivírus que inspeciona HTTPS) mais
+    os do pacote certifi, que vem dentro do .exe. Só os do Windows às vezes não bastam: o Windows baixa certificados
+    raiz sob demanda (quando um navegador precisa), e o Python não dispara esse download, o que dava
+    "CERTIFICATE_VERIFY_FAILED: unable to get issuer certificate"."""
+    global _CONTEXTO
+    if _CONTEXTO is None:
+        ctx = ssl.create_default_context()
+        try:
+            import certifi
+            ctx.load_verify_locations(cafile=certifi.where())
+        except Exception:  # sem o certifi (rodando pelo Python sem ele): fica só com os do sistema
+            pass
+        _CONTEXTO = ctx
+    return _CONTEXTO
+
+
+def _opener(*extras):
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=contexto_ssl()), *extras)
+
+
+def _sem_conexao(erro):
+    motivo = getattr(erro, "reason", erro)
+    if isinstance(motivo, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(motivo):
+        return ErroAtualizacao("o Windows não confirmou o certificado do GitHub (um antivírus que inspeciona "
+                               "conexões HTTPS pode causar isso; abra github.com no navegador e tente de novo)")
+    return ErroAtualizacao(f"sem conexão com o GitHub ({motivo})")
 
 
 def carregar_config(caminho):
@@ -74,14 +107,14 @@ def _erro_http(erro):
 
 def _abrir(req, tempo, opener=None):
     try:
-        return (opener or urllib.request.build_opener()).open(req, timeout=tempo)
+        return (opener or _opener()).open(req, timeout=tempo)
     except urllib.error.HTTPError as erro:
         try:
             raise _erro_http(erro)
         finally:
             erro.close()
     except (urllib.error.URLError, OSError) as erro:
-        raise ErroAtualizacao(f"sem conexão com o GitHub ({getattr(erro, 'reason', erro)})")
+        raise _sem_conexao(erro)
 
 
 def escolher_release(releases):
@@ -142,7 +175,7 @@ def baixar(repo, token, info, destino, progresso=None, api=API, tempo=30):
     req = urllib.request.Request(f"{api}/repos/{repo}/releases/assets/{info['asset_id']}",
                                  headers=_cabecalhos(token, "application/octet-stream"))
     try:
-        resposta = urllib.request.build_opener(_NaoSeguir).open(req, timeout=tempo)
+        resposta = _opener(_NaoSeguir).open(req, timeout=tempo)
     except urllib.error.HTTPError as erro:
         try:
             local = erro.headers.get("Location") if erro.code in (301, 302, 303, 307, 308) else None
@@ -152,7 +185,7 @@ def baixar(repo, token, info, destino, progresso=None, api=API, tempo=30):
             erro.close()
         resposta = _abrir(urllib.request.Request(local, headers={"User-Agent": "lista-de-tarefas-pc"}), tempo)
     except (urllib.error.URLError, OSError) as erro:
-        raise ErroAtualizacao(f"sem conexão com o GitHub ({getattr(erro, 'reason', erro)})")
+        raise _sem_conexao(erro)
     soma = hashlib.sha256()
     total, feito = info.get("tamanho") or 0, 0
     tmp = destino + ".parcial"
