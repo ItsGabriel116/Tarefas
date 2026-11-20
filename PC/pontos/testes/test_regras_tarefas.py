@@ -650,3 +650,145 @@ class MinhaOrdemTests(unittest.TestCase):
         m2 = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
         self.assertEqual([t["nome"] for t in dados.ordenar_tarefas(m2.d["tarefas"], "manual", m2.pontos_da_tarefa)],
                          ["Arroz", "Banho", "Cama"])
+
+
+class NovidadesNucleoTests(unittest.TestCase):
+    """Hábitos a evitar, lembrete por tarefa, limite nas recompensas, calendário de constância e CSV."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _t(self, nome):
+        return next(t for t in self.m.d["tarefas"] if t["nome"] == nome)
+
+    def test_habito_a_evitar_tira_pontos_e_nao_conclui(self):
+        self.m.adicionar_tarefa("Comer besteira", "diaria", "media", dias=[0, 1], evitar=True)
+        t = self._t("Comer besteira")
+        self.assertEqual((t["tipo"], t["dias"], t["evitar"]), ("outra", [], True))
+        ok, msg = self.m.alternar_tarefa(t["id"])
+        self.assertTrue(ok)
+        self.m.alternar_tarefa(t["id"])
+        pts = self.m.pontos_da_tarefa(t)
+        self.assertEqual(self.m.pontos, -2 * pts)  # o saldo pode ficar negativo
+        self.assertEqual(self._t("Comer besteira")["deslizes_hoje"], 2)
+        self.assertFalse(self._t("Comer besteira")["concluida"])
+        self.assertTrue(self.m.desfazer_deslize(t["id"])[0])
+        self.assertEqual(self.m.pontos, -pts)
+        self.assertEqual(self._t("Comer besteira")["deslizes_hoje"], 1)
+
+    def test_evitar_nao_entra_na_sequencia_nem_nas_recorrentes(self):
+        from regras import conta_na_sequencia
+        self.m.adicionar_tarefa("Varrer", "diaria", "facil")
+        self.m.adicionar_tarefa("Roer unha", "outra", "facil", evitar=True)
+        self.assertEqual([t["nome"] for t in self.m._diarias_do_dia(date.today())], ["Varrer"])
+        self.assertFalse(conta_na_sequencia(self._t("Roer unha")))
+
+    def test_lembrete_da_tarefa(self):
+        from regras import hora_valida
+        self.m.adicionar_tarefa("Remédio", "diaria", "facil", lembrete="8")
+        t = self._t("Remédio")
+        self.assertEqual(t["lembrete"], "08:00")
+        self.m.editar_tarefa(t["id"], "Remédio", "diaria", "facil")  # sem informar: mantém
+        self.assertEqual(self._t("Remédio")["lembrete"], "08:00")
+        self.m.editar_tarefa(t["id"], "Remédio", "diaria", "facil", lembrete="")
+        self.assertIsNone(self._t("Remédio")["lembrete"])
+        self.assertEqual(hora_valida("21h05"), "21:05")
+        self.assertIsNone(hora_valida("24:00"))
+
+    def test_limite_nas_recompensas(self):
+        self.m.adicionar_tarefa("Ler", "outra", "dificil")
+        t = self._t("Ler")
+        self.m.alternar_tarefa(t["id"])
+        self.m.resgatar_tarefa(t["id"])
+        self.m.adicionar_recompensa("Doce", 1, repetivel=True, limite={"vezes": 1, "por": "semana"})
+        r = self.m.d["recompensas"][0]
+        self.assertEqual(r["limite"], {"vezes": 1, "por": "semana"})
+        self.assertTrue(self.m.resgatar(r["id"])[0])
+        self.assertEqual(self.m.texto_limite_recompensa(r), "1/1 na semana")
+        ok, msg = self.m.resgatar(r["id"])
+        self.assertFalse(ok)
+        self.assertIn("Limite de 1x por semana", msg)
+        self.m.editar_recompensa(r["id"], "Doce", 1, None, True)  # sem informar: mantém
+        self.assertEqual(r["limite"], {"vezes": 1, "por": "semana"})
+        self.m.editar_recompensa(r["id"], "Doce", 1, None, True, limite=None)
+        self.assertTrue(self.m.resgatar(r["id"])[0])
+        self.m.adicionar_recompensa("Viagem", 1, repetivel=False, limite={"vezes": 2, "por": "mes"})
+        self.assertIsNone(self.m.d["recompensas"][1]["limite"])  # única: o limite não faz sentido
+
+    def test_limite_sincroniza(self):
+        import sync
+        self.assertIn("limite", sync.CAMPOS["recompensas"])
+        self.assertIn("lembrete", sync.CAMPOS["tarefas"])
+        self.assertIn("evitar", sync.CAMPOS["tarefas"])
+
+    def test_calendario_de_constancia(self):
+        self.m.adicionar_tarefa("Varrer", "diaria", "facil")
+        self.m.adicionar_tarefa("Lavar", "diaria", "facil")
+        cal = self.m.calendario_constancia(semanas=3)
+        self.assertEqual(len(cal), 3)
+        self.assertTrue(all(len(c) == 7 for c in cal))
+        hoje = date.today().isoformat()
+        dia_hoje = next(x for c in cal for x in c if x and x["dia"] == hoje)
+        self.assertEqual(dia_hoje["nivel"], 0)
+        self.m.alternar_tarefa(self._t("Varrer")["id"])
+        self.m.resgatar_tarefa(self._t("Varrer")["id"])
+        dia_hoje = next(x for c in self.m.calendario_constancia(3) for x in c if x and x["dia"] == hoje)
+        self.assertIn(dia_hoje["nivel"], (1, 2, 3))
+        self.assertIn("1 de 2", dia_hoje["texto"])
+        self.m.alternar_tarefa(self._t("Lavar")["id"])
+        self.m.resgatar_tarefa(self._t("Lavar")["id"])
+        dia_hoje = next(x for c in self.m.calendario_constancia(3) for x in c if x and x["dia"] == hoje)
+        self.assertEqual(dia_hoje["nivel"], 4)
+        ultima = self.m.calendario_constancia(3)[-1]  # a semana atual: hoje está nela, e o que vem depois é futuro
+        i = next(k for k, x in enumerate(ultima) if x and x["dia"] == hoje)
+        self.assertTrue(all(x is None for x in ultima[i + 1:]))
+
+    def test_exportar_csv(self):
+        self.m.adicionar_tarefa("Ler", "outra", "facil")
+        t = self._t("Ler")
+        self.m.alternar_tarefa(t["id"])
+        self.m.resgatar_tarefa(t["id"])
+        self.m.adicionar_tarefa("Roer unha", "outra", "facil", evitar=True)
+        self.m.alternar_tarefa(self._t("Roer unha")["id"])
+        texto = self.m.exportar_csv()
+        self.assertTrue(texto.startswith("﻿Data;Hora;Tipo;Descrição;Pontos;Saldo"))
+        linhas = texto.strip().splitlines()
+        self.assertEqual(len(linhas), 3)
+        self.assertIn(";Tarefa;Concluiu: Ler;", linhas[1])
+        self.assertIn(";Hábito a evitar;", linhas[2])
+        self.assertTrue(linhas[2].endswith(";0"))  # +10 e -10: saldo zero
+
+
+class LembretesDoDiaTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+        self.hoje = date.today()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _nomes(self, dia):
+        return sorted(t["nome"] for t in self.m.lembretes_do_dia(dia, self.hoje))
+
+    def test_quem_avisa_hoje_e_nos_proximos_dias(self):
+        amanha = self.hoje + timedelta(days=1)
+        self.m.adicionar_tarefa("Remédio", "diaria", "facil", lembrete="08:00")
+        self.m.adicionar_tarefa("Academia", "diaria", "media", dias=[amanha.weekday()], lembrete="18:00")
+        self.m.adicionar_tarefa("Dentista", "outra", "media", lembrete="10:00")
+        self.m.adicionar_tarefa("Faxina", "semanal", "media", lembrete="09:00")
+        self.m.adicionar_tarefa("Sem lembrete", "diaria", "facil")
+        self.assertEqual(self._nomes(self.hoje), ["Dentista", "Faxina", "Remédio"])
+        self.assertEqual(self._nomes(amanha), ["Academia", "Dentista", "Faxina", "Remédio"])
+        for nome in ("Remédio", "Dentista", "Faxina"):
+            t = next(x for x in self.m.d["tarefas"] if x["nome"] == nome)
+            self.m.alternar_tarefa(t["id"])
+        self.assertEqual(self._nomes(self.hoje), [])  # feitas hoje: não avisam mais hoje
+        self.assertIn("Remédio", self._nomes(amanha))  # recorrente: amanhã avisa de novo
+        self.assertNotIn("Dentista", self._nomes(amanha))  # outra já feita: acabou
+        semana_que_vem = self.m._inicio_semana_de(self.hoje) + timedelta(days=7)
+        self.assertIn("Faxina", self._nomes(semana_que_vem))

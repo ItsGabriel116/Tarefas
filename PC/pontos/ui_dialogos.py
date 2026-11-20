@@ -6,7 +6,7 @@ import tkinter as tk
 import ui_avisos as avisos
 from PIL import Image, ImageEnhance, ImageOps, ImageTk
 from dados import (
-    caixa_maxima, caixa_valida, custo_por_preco, DIAS_CURTOS, DIFICULDADES, fmt_data_br, fmt_num,
+    caixa_maxima, caixa_valida, custo_por_preco, DIAS_CURTOS, DIFICULDADES, fmt_data_br, fmt_num, hora_valida,
     FOTO_PROPORCAO, intervalo_valido, limite_semanal, limite_valido, parse_data_br, parse_reais,
     PERIODOS_LIMITE, TIPOS, UNIDADES,
 )
@@ -297,7 +297,19 @@ class DialogoTarefa(DialogoBase):
         ctk.CTkLabel(c, text="Vezes por semana (só semanais)", anchor="w").pack(fill="x", pady=(10, 0))
         self.vezes_semana = CampoVezesSemana(c, tarefa.get("limite") if tarefa["tipo"] == "semanal" else None)
         self.vezes_semana.pack(anchor="w", pady=(4, 0))
-        ctk.CTkLabel(c, text="Subtarefas (opcional, uma por linha)", anchor="w").pack(fill="x", pady=(10, 0))
+        extras = ctk.CTkFrame(c, fg_color="transparent")
+        extras.pack(fill="x", pady=(10, 0))
+        ctk.CTkLabel(extras, text="Lembrete às").pack(side="left", padx=(0, 6))
+        self.ent_lembrete = ctk.CTkEntry(extras, width=70, placeholder_text="08:00")
+        if tarefa.get("lembrete"):
+            self.ent_lembrete.insert(0, tarefa["lembrete"])
+        self.ent_lembrete.pack(side="left")
+        self.var_evitar = ctk.BooleanVar(value=bool(tarefa.get("evitar")))
+        ctk.CTkCheckBox(extras, text="Hábito a evitar (marcar tira pontos)", variable=self.var_evitar,
+                        command=lambda: self._tipo_mudou(self.menu_tipo.get())).pack(side="left", padx=(18, 0))
+        self.lbl_erro_extras = ctk.CTkLabel(c, text="", text_color=("#a33", "#e88"), anchor="w")
+        self.lbl_erro_extras.pack(fill="x")
+        ctk.CTkLabel(c, text="Subtarefas (opcional, uma por linha)", anchor="w").pack(fill="x", pady=(4, 0))
         self.txt_subtarefas = ctk.CTkTextbox(c, width=440, height=96)
         self.txt_subtarefas.insert("1.0", "\n".join(s["nome"] for s in tarefa.get("subtarefas") or []))
         self.txt_subtarefas.pack(pady=(2, 0))
@@ -308,12 +320,26 @@ class DialogoTarefa(DialogoBase):
         self.finalizar(self.ent_nome)
 
     def _tipo_mudou(self, rotulo):
-        self.painel.ativar(rotulo == TIPOS["diaria"])
-        self.vezes_semana.ativar(rotulo == TIPOS["semanal"])
+        evitar = bool(getattr(self, "var_evitar", None) and self.var_evitar.get())
+        self.painel.ativar(rotulo == TIPOS["diaria"] and not evitar)
+        self.vezes_semana.ativar(rotulo == TIPOS["semanal"] and not evitar)
+        self.menu_tipo.configure(state="disabled" if evitar else "normal")
 
     def _ok(self):
         nome = self.ent_nome.get().strip()
         if not nome:
+            return
+        texto_hora = self.ent_lembrete.get().strip()
+        lembrete = hora_valida(texto_hora)
+        if texto_hora and not lembrete:
+            self.lbl_erro_extras.configure(text="Hora do lembrete inválida (use, por exemplo, 08:00 ou 21h30).")
+            return
+        if self.var_evitar.get():
+            self.resultado = {"nome": nome, "tipo": "outra", "dificuldade": chave_por_rotulo(DIFICULDADES, self.menu_dif.get()),
+                              "dias": [], "intervalo": None, "limite": None, "subtarefas": [], "lembrete": lembrete,
+                              "evitar": True}
+            self.confirmado = True
+            self.destroy()
             return
         tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
         repeticao = {"dias": [], "intervalo": None, "limite": None}
@@ -331,6 +357,8 @@ class DialogoTarefa(DialogoBase):
             "tipo": tipo,
             "dificuldade": chave_por_rotulo(DIFICULDADES, self.menu_dif.get()),
             "subtarefas": self.txt_subtarefas.get("1.0", "end").splitlines(),
+            "lembrete": lembrete,
+            "evitar": False,
             **repeticao,
         }
         self.confirmado = True
@@ -627,13 +655,27 @@ class DialogoRecompensa(DialogoBase):
         linha = ctk.CTkFrame(c, fg_color="transparent")
         linha.pack(fill="x")
         ctk.CTkLabel(linha, text="Resgate").pack(side="left", padx=(0, 6))
-        self.menu_tipo = ctk.CTkOptionMenu(linha, values=["Única", "Repetível"], width=120)
+        self.menu_tipo = ctk.CTkOptionMenu(linha, values=["Única", "Repetível"], width=120,
+                                           command=lambda _r: self._tipo_rec_mudou())
         self.menu_tipo.set("Repetível" if rec.get("repetivel") else "Única")
         self.menu_tipo.pack(side="left")
+        lim = limite_valido(rec.get("limite")) or {}
+        self.ent_limite = ctk.CTkEntry(linha, width=44, placeholder_text="—")
+        if lim:
+            self.ent_limite.insert(0, str(lim["vezes"]))
+        ctk.CTkLabel(linha, text="  Limite: até").pack(side="left", padx=(12, 4))
+        self.ent_limite.pack(side="left")
+        ctk.CTkLabel(linha, text="vez(es)").pack(side="left", padx=4)
+        self._por_limite = {"por dia": "dia", "por semana": "semana", "por mês": "mes"}
+        self.menu_por = ctk.CTkOptionMenu(linha, values=list(self._por_limite), width=110)
+        self.menu_por.set(next((k for k, v in self._por_limite.items() if v == lim.get("por")), "por semana"))
+        self.menu_por.pack(side="left")
         ctk.CTkLabel(
             c, anchor="w", justify="left", text_color="gray", wraplength=440,
-            text="Única: vai para “Resgatadas” depois de resgatar. Repetível: continua na lista.",
+            text="Única: vai para “Resgatadas” depois de resgatar. Repetível: continua na lista. "
+                 "Limite (só repetível; vazio = sem limite): por exemplo, até 1 vez por semana.",
         ).pack(fill="x", pady=(8, 0))
+        self._tipo_rec_mudou()
         if ao_ajustar and rec.get("imagem"):
             linha_img = ctk.CTkFrame(c, fg_color="transparent")
             linha_img.pack(fill="x", pady=(10, 0))
@@ -654,9 +696,24 @@ class DialogoRecompensa(DialogoBase):
         if not nome or not custo:
             avisos.aviso(TITULO, "Informe o nome e o custo (em pontos ou em R$).", parent=self)
             return
+        repetivel = self.menu_tipo.get() == "Repetível"
+        texto = self.ent_limite.get().strip()
+        limite = None
+        if repetivel and texto:
+            limite = limite_valido({"vezes": texto, "por": self._por_limite[self.menu_por.get()]})
+            if not limite:
+                avisos.aviso(TITULO, "O limite precisa ser um número de 1 a 99 (ou vazio, para não ter limite).",
+                             parent=self)
+                return
         self.resultado = {
             "nome": nome, "custo": custo, "preco": preco,
-            "repetivel": self.menu_tipo.get() == "Repetível",
+            "repetivel": repetivel,
+            "limite": limite,
         }
         self.confirmado = True
         self.destroy()
+
+    def _tipo_rec_mudou(self):
+        estado = "normal" if self.menu_tipo.get() == "Repetível" else "disabled"
+        self.ent_limite.configure(state=estado)
+        self.menu_por.configure(state=estado)
