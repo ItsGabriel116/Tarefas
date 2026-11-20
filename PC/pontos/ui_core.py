@@ -356,6 +356,7 @@ class AppCoreMixin:
             self._atualizar_bandeja()
             if lembrete_pc.esta_na_hora(self._wifi_cfg):
                 self._mostrar_lembrete()
+            self._lembrar_tarefas()
         except Exception:
             logging.exception("Falha ao conferir o lembrete diário")
         self.after(self.INTERVALO_LEMBRETE_MS, self._conferir_lembrete)
@@ -494,6 +495,29 @@ class AppCoreMixin:
     def _fechar_para_atualizar(self):
         logging.info("Fechando para instalar a atualização")
         self._sair()
+
+    def _lembrar_tarefas(self):
+        """Lembretes das tarefas que têm hora própria (uma vez por dia cada uma)."""
+        from datetime import date
+        from wifi_sync import salvar_configuracao
+        tarefas = lembrete_pc.tarefas_na_hora(self.dados, self._wifi_cfg)
+        if not tarefas:
+            return None
+        lembrete_pc.anotar_avisados(self._wifi_cfg, tarefas, date.today())
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
+        mensagem = lembrete_pc.texto_tarefas(tarefas)
+        if self._bandeja is not None and self._bandeja.notificar(TITULO, mensagem):
+            return "bandeja"
+        if self._ui_construida and self.winfo_viewable():
+            self._avisar(mensagem, ms=15000)
+            self.bell()
+            return "janela"
+        return None
+
+    def _alternar_lembretes_tarefas(self):
+        from wifi_sync import salvar_configuracao
+        self._wifi_cfg["lembretes_tarefas"] = bool(self.var_lembretes_tarefas.get())
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
 
     def _nova_tarefa_pela_bandeja(self):
         self._mostrar()

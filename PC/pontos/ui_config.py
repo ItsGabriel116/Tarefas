@@ -366,6 +366,10 @@ class ConfiguracoesMixin:
             linha, width=84, values=[f"{h:02d}:00" for h in lembrete_pc.HORAS], command=self._trocar_hora_lembrete)
         self.menu_hora_lembrete.set(f"{lembrete_pc.hora(self._wifi_cfg):02d}:00")
         self.menu_hora_lembrete.pack(side="left", padx=(6, 0))
+        self.var_lembretes_tarefas = ctk.BooleanVar(value=bool(self._wifi_cfg.get("lembretes_tarefas", True)))
+        ctk.CTkCheckBox(pai, text="Lembretes das tarefas (as que têm hora própria, definida em Editar tarefa)",
+                        variable=self.var_lembretes_tarefas, command=self._alternar_lembretes_tarefas).pack(
+            anchor="w", pady=(6, 0))
         ctk.CTkLabel(
             pai, anchor="w", justify="left", wraplength=700, text_color="gray",
             text="Avisa quantas recorrentes faltam e se há tarefas aguardando resgate; se não faltar nada, não avisa. "

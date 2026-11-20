@@ -1,13 +1,15 @@
 """Lista de tarefas para celular - cabeçalho e aba Tarefas."""
+import asyncio
 import json
 import logging
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import flet as ft
 
 from atalhos_app import numero
 from dados import (
-    DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, nome_contem, intervalo_valido, limite_valido,
+    DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, hora_valida, nome_contem, intervalo_valido,
+    limite_valido,
     limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, subtarefa_feita,
     subtarefas_feitas, texto_proxima, texto_progresso,
 )
@@ -15,6 +17,7 @@ from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpu
 
 
 LARGURA_SELO = 66  # selo de pontos dos cartões de tarefa: cabe "+100" sem sobrar espaço com "+5"
+COR_EVITAR = "#E0566A"  # hábitos a evitar (tiram pontos)
 
 
 class TarefasTela:
@@ -161,6 +164,9 @@ class TarefasTela:
             t for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, self.estado_tarefas)
             and nome_contem(t["nome"], self.busca_tarefas))
         topo = list(filtros)
+        faixa_foco = self._faixa_foco()
+        if faixa_foco:
+            topo.append(faixa_foco)
         faixa = self._faixa_resgate(todas)
         if faixa:
             topo.append(faixa)
@@ -282,6 +288,121 @@ class TarefasTela:
             ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
         )
 
+    # ---- temporizador de foco ----
+    MINUTOS_FOCO = (5, 15, 25, 30, 45, 60)
+
+    def dialogo_foco(self, id_):
+        """Escolhe quantos minutos de foco para a tarefa. No fim, a tarefa é marcada sozinha (e o celular avisa)."""
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return
+        escolha = ft.RadioGroup(
+            value=str(self.prefs.get("minutos_foco", 25)), key="foco_minutos",
+            content=ft.Row([ft.Radio(value=str(m), label=f"{m} min") for m in self.MINUTOS_FOCO], wrap=True, spacing=4))
+
+        def comecar():
+            minutos = int(escolha.value or 25)
+            fim = datetime.now() + timedelta(minutes=minutos)
+            self._guardar_pref(minutos_foco=minutos, foco={"id": id_, "nome": t["nome"], "fim": fim.isoformat(),
+                                                             "minutos": minutos})
+            self.retomar_foco()
+            self.page.run_task(self.atualizar_lembretes)  # o aviso do fim, mesmo com o app fechado
+
+        aviso = ("No fim, a tarefa é marcada sozinha e o celular vibra. "
+                 + ("Se o app estiver fechado, chega uma notificação." if self.prefs.get("notificacoes")
+                    else "Com as notificações ligadas (Configurações), avisa mesmo com o app fechado."))
+        self.dialogo(f"Foco: {t['nome']}", ft.Column([escolha, txt(aviso, 12, cor=ft.Colors.ON_SURFACE_VARIANT)],
+                                                      tight=True, spacing=10, width=320), comecar, texto_ok="Começar")
+
+    def _restante_foco(self):
+        foco = self.prefs.get("foco")
+        if not foco:
+            return None
+        try:
+            return (datetime.fromisoformat(foco["fim"]) - datetime.now()).total_seconds()
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _relogio(segundos):
+        segundos = max(0, int(segundos + 0.999))
+        return f"{segundos // 60:02d}:{segundos % 60:02d}"
+
+    def _faixa_foco(self):
+        restante = self._restante_foco()
+        if restante is None:
+            return None
+        foco = self.prefs["foco"]
+        total = max(1, foco.get("minutos", 25) * 60)
+        self._txt_foco = txt(self._relogio(restante), 22, True, key="foco_relogio")
+        self._barra_foco = ft.ProgressBar(value=max(0.0, min(1.0, 1 - restante / total)), expand=True)
+        return bloco(
+            margin=ft.Margin.symmetric(horizontal=10, vertical=4),
+            padding=ft.Padding.only(left=14, right=8, top=6, bottom=8),
+            bgcolor=ft.Colors.TERTIARY_CONTAINER, border_radius=12,
+            content=ft.Column([
+                ft.Row([ft.Icon(ft.Icons.TIMER_OUTLINED, color=ft.Colors.ON_TERTIARY_CONTAINER),
+                        txt(f"Foco: {foco.get('nome', '')}", 13, cor=ft.Colors.ON_TERTIARY_CONTAINER, expand=True,
+                            max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        self._txt_foco,
+                        ft.TextButton("Parar", on_click=lambda e: self.parar_foco(), key="foco_parar")],
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
+                ft.Row([self._barra_foco]),
+            ], spacing=4, tight=True),
+        )
+
+    def retomar_foco(self):
+        """Começa (ou retoma) a contagem do foco que estiver guardado; se já acabou, conclui na hora."""
+        if self._restante_foco() is None:
+            return
+        self._foco_geracao = getattr(self, "_foco_geracao", 0) + 1
+        try:
+            self.page.run_task(self._laco_foco, self._foco_geracao)
+        except Exception:
+            logging.exception("Não consegui iniciar o temporizador de foco")
+        self.render()
+
+    async def _laco_foco(self, geracao):
+        while geracao == getattr(self, "_foco_geracao", 0):
+            restante = self._restante_foco()
+            if restante is None:
+                return
+            if restante <= 0:
+                self.concluir_foco()
+                return
+            relogio = getattr(self, "_txt_foco", None)
+            if relogio is not None:
+                try:
+                    relogio.value = self._relogio(restante)
+                    total = max(1, self.prefs["foco"].get("minutos", 25) * 60)
+                    self._barra_foco.value = max(0.0, min(1.0, 1 - restante / total))
+                    relogio.update()
+                    self._barra_foco.update()
+                except Exception:  # a faixa saiu da tela (outra aba): continua contando
+                    logging.debug("Relógio do foco fora da tela", exc_info=True)
+            await asyncio.sleep(1)
+
+    def concluir_foco(self):
+        foco = self.prefs.get("foco") or {}
+        self._guardar_pref(foco=None)
+        self._foco_geracao = getattr(self, "_foco_geracao", 0) + 1
+        vibrar(self.page)
+        t = self.dados._achar("tarefas", foco.get("id"))
+        if t and not (t.get("concluida") or t.get("resgate_pendente")):
+            self.alternar(t["id"])  # marca (o aviso dela já tem "Desfazer", como ao tocar na caixa)
+        else:
+            self.aviso("Foco concluído!")
+            self.render()
+
+    def parar_foco(self):
+        self._guardar_pref(foco=None)
+        self._foco_geracao = getattr(self, "_foco_geracao", 0) + 1
+        try:
+            self.page.run_task(self.atualizar_lembretes)  # tira o aviso do fim
+        except Exception:
+            logging.debug("Não consegui tirar o aviso do foco", exc_info=True)
+        self.render()
+
     def _blocos_tarefas(self, filtradas):
         """As linhas da lista: atrasadas num bloco próprio no topo e as demais em "Em dia" (alfabética em cada bloco);
         sem nenhuma tarefa, a mensagem de lista vazia."""
@@ -402,6 +523,13 @@ class TarefasTela:
         rodada = rodada_da_semana(self.dados.d, t)
         if rodada > 1:  # semanal reativada: mais uma vez na mesma semana
             detalhes.append((f"{rodada}ª vez nesta semana", cinza))
+        evitar = bool(t.get("evitar"))
+        if evitar:
+            vezes_hoje = t.get("deslizes_hoje", 0)
+            detalhes.append(("Hábito a evitar", COR_EVITAR))
+            detalhes.append((f"{vezes_hoje}x hoje" if vezes_hoje else "nenhuma vez hoje", cinza))
+        if t.get("lembrete"):
+            detalhes.append((f"lembrete {t['lembrete']}", cinza))
         com_limite = limite_da_tarefa(t) is not None
         reativavel = t["tipo"] == "semanal" and feita and not fora and not com_limite
         trechos = []
@@ -411,6 +539,12 @@ class TarefasTela:
             trechos.append(ft.TextSpan(texto, style=ft.TextStyle(color=cor)))
 
         menu_itens = []
+        if evitar and t.get("deslizes_hoje"):
+            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Desfazer a última vez de hoje"), icon=ft.Icons.UNDO,
+                                               on_click=lambda e, i=t["id"]: self.desfazer_deslize(i)))
+        if not fora and not (evitar or feita or aguardando_resgate):
+            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Foco (temporizador)"), icon=ft.Icons.TIMER_OUTLINED,
+                                               on_click=lambda e, i=t["id"]: self.dialogo_foco(i)))
         if com_limite and t.get("contagem"):
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Desfazer a última vez"), icon=ft.Icons.UNDO, on_click=lambda e, i=t["id"]: self.desfazer_ultima(i)))
         if not fora and self.dados.pode_desfazer_reativacao(t["id"]):
@@ -433,7 +567,11 @@ class TarefasTela:
         if fora:
             inicio = ft.Container(width=8)
         else:
-            if com_limite and not feita:  # com limite em andamento: "+" registra mais uma vez (pode repetir no mesmo dia)
+            if evitar:  # hábito a evitar: o botão registra mais uma vez (tira os pontos)
+                marca = ft.IconButton(icon=ft.Icons.REMOVE_CIRCLE_OUTLINE, icon_color=COR_EVITAR,
+                                      tooltip=f"Aconteceu (−{pts} pontos)",
+                                      on_click=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
+            elif com_limite and not feita:  # com limite em andamento: "+" registra mais uma vez (pode repetir no mesmo dia)
                 marca = ft.IconButton(icon=ft.Icons.ADD_CIRCLE_OUTLINE, tooltip="Registrar mais uma vez",
                                       on_click=lambda e, i=t["id"]: self.registrar(i), key=f"tarefa_{t['nome']}")
             elif halloween_ativo():
@@ -478,7 +616,8 @@ class TarefasTela:
         else:
             # Largura fixa (até 3 algarismos): os selos ficam do mesmo tamanho e as moedas, numa coluna só.
             fim = ft.Container(
-                content=ft.Row([moeda(14), txt(f"+{pts}", 13, True, cor=cinza if feita else None)],
+                content=ft.Row([moeda(14), txt(f"−{pts}" if evitar else f"+{pts}", 13, True,
+                                              cor=COR_EVITAR if evitar else (cinza if feita else None))],
                                spacing=4, tight=True, vertical_alignment=centro,
                                alignment=ft.MainAxisAlignment.CENTER),
                 bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, border_radius=12,
@@ -536,6 +675,15 @@ class TarefasTela:
     def alternar(self, id_):
         self._esquecer_linha(id_)
         antes = self.dados._achar("tarefas", id_)
+        if antes and antes.get("evitar"):
+            ok, msg = self.dados.alternar_tarefa(id_)
+            if ok:
+                vibrar(self.page)
+                self._aviso_desfazer(f"“{antes['nome']}”: {msg}", lambda e: self.desfazer_deslize(id_))
+            else:
+                self.aviso(msg)
+            self.render()
+            return
         marcava = bool(antes) and not (antes.get("concluida") or antes.get("resgate_pendente"))
         ok, msg = self.dados.alternar_tarefa(id_)
         if ok and self.prefs.get("resgate_automatico"):
@@ -547,6 +695,13 @@ class TarefasTela:
         elif marcava:  # marcou: "Desfazer" por alguns segundos (dedo que escorregou)
             self._aviso_desfazer(msg or f"“{antes['nome']}” marcada.", lambda e: self._desfazer_marcacao(id_))
         elif msg:
+            self.aviso(msg)
+        self.render()
+
+    def desfazer_deslize(self, id_):
+        self._esquecer_linha(id_)
+        ok, msg = self.dados.desfazer_deslize(id_)
+        if not ok:
             self.aviso(msg)
         self.render()
 
@@ -595,7 +750,8 @@ class TarefasTela:
 
         return ft.Dismissible(
             content=cartao, key=f"deslize_{id_}", dismiss_direction=direcao,
-            background=fundo(ft.Colors.GREEN_700, ft.Icons.CHECK, "Marcar", ft.Alignment.CENTER_LEFT),
+            background=(fundo(ft.Colors.RED_400, ft.Icons.REMOVE_CIRCLE_OUTLINE, "Aconteceu", ft.Alignment.CENTER_LEFT)
+                        if t.get("evitar") else fundo(ft.Colors.GREEN_700, ft.Icons.CHECK, "Marcar", ft.Alignment.CENTER_LEFT)),
             secondary_background=fundo(ft.Colors.RED_700, ft.Icons.DELETE_OUTLINE, "Remover", ft.Alignment.CENTER_RIGHT),
             dismiss_thresholds={ft.DismissDirection.START_TO_END: 0.35, ft.DismissDirection.END_TO_START: 0.45},
             on_confirm_dismiss=decidir,
@@ -705,6 +861,11 @@ class TarefasTela:
             label="Subtarefas (opcional, uma por linha)", multiline=True, min_lines=2, max_lines=8,
             value="\n".join(s["nome"] for s in (t or {}).get("subtarefas") or []), key="campo_subtarefas",
             helper="A última marcada conclui a tarefa.")
+        lembrete = ft.TextField(label="Lembrete às (opcional)", value=(t or {}).get("lembrete") or "", hint_text="08:00",
+                                key="campo_lembrete", dense=True, width=170, keyboard_type=ft.KeyboardType.DATETIME,
+                                helper="Notificação nesse horário nos dias da tarefa.")
+        evitar = ft.Switch(label="Hábito a evitar (marcar tira pontos)", value=bool((t or {}).get("evitar")),
+                           key="campo_evitar")
         chips = []
 
         def alternar_dia(e, i):
@@ -764,19 +925,40 @@ class TarefasTela:
         modo.on_select = modo_mudou
 
         def tipo_mudou(e):
-            bloco_dias.visible = tipo.value == "diaria"
-            bloco_semanal.visible = tipo.value == "semanal"
+            habito = bool(evitar.value)
+            tipo.visible = not habito
+            bloco_dias.visible = tipo.value == "diaria" and not habito
+            bloco_semanal.visible = tipo.value == "semanal" and not habito
+            subtarefas.visible = not habito
             self.page.update()
 
         tipo.on_select = tipo_mudou
+        evitar.on_change = tipo_mudou
+        if evitar.value:  # editando um hábito: só nome, dificuldade e lembrete
+            tipo.visible = bloco_dias.visible = bloco_semanal.visible = subtarefas.visible = False
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
-        self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana, "subtarefas": subtarefas}
+        self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana, "subtarefas": subtarefas,
+                       "lembrete": lembrete, "evitar": evitar}
 
         def salvar():
             if not (nome.value or "").strip():
                 erro.value = "Digite um nome."
                 self.page.update()
                 return False
+            hora = hora_valida(lembrete.value)
+            if (lembrete.value or "").strip() and not hora:
+                erro.value = "Hora do lembrete inválida (use, por exemplo, 08:00 ou 21h30)."
+                self.page.update()
+                return False
+            if hora and not self.prefs.get("notificacoes"):
+                self.aviso("Para o lembrete tocar, ligue as notificações em Mais > Configurações.")
+            if evitar.value:
+                if t:
+                    self.dados.editar_tarefa(id_, nome.value, "outra", dif.value, lembrete=hora, evitar=True)
+                else:
+                    self.dados.adicionar_tarefa(nome.value.strip(), "outra", dif.value, lembrete=hora, evitar=True)
+                    self.tipo = "outra"
+                return None
             dias = sorted(dias_sel) if tipo.value == "diaria" else []
             intervalo = None
             limite = None
@@ -819,11 +1001,13 @@ class TarefasTela:
                 dias = []
             itens = (subtarefas.value or "").splitlines()
             if t:
-                self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias, intervalo, limite, subtarefas=itens)
+                self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias, intervalo, limite, subtarefas=itens,
+                                         lembrete=hora, evitar=False)
             else:
                 self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias, intervalo, limite,
-                                            subtarefas=itens)
+                                            subtarefas=itens, lembrete=hora)
                 self.tipo = tipo.value
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
-                     ft.Column([nome, tipo, dif, bloco_dias, bloco_semanal, subtarefas, erro], tight=True, spacing=12, width=340), salvar)
+                     ft.Column([nome, evitar, tipo, dif, bloco_dias, bloco_semanal, lembrete, subtarefas, erro],
+                               tight=True, spacing=12, width=340), salvar)

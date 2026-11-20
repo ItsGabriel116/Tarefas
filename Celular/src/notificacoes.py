@@ -13,8 +13,17 @@ from datetime import datetime, timedelta
 
 HORA_PADRAO = 19
 HORAS = list(range(6, 24))  # opções de hora no menu
-PRIMEIRO_ID = 4100  # ids 4100..4106: um por dia; refazer a agenda cancela todos antes
+PRIMEIRO_ID = 4100  # ids 4100..4106: lembrete diário, um por dia
+ID_FOCO = 4300  # fim do temporizador de foco
+ID_TAREFAS = 5000  # lembretes das tarefas: 5000 + dia (0-6) * 100 + posição da tarefa (até 100 com lembrete)
+MAX_TAREFAS = 100
 DIAS = 7
+
+
+def ids_reservados(id_):
+    """Os ids que este app usa (para limpar o que ficou agendado por uma execução anterior)."""
+    return (PRIMEIRO_ID <= id_ < PRIMEIRO_ID + DIAS or id_ == ID_FOCO
+            or ID_TAREFAS <= id_ < ID_TAREFAS + DIAS * MAX_TAREFAS)
 # Botão na notificação de hoje quando há tarefas aguardando resgate: abre o app e resgata tudo.
 ACAO_RESGATAR = {"id": "resgatar", "title": "Resgatar tudo"}
 CANAL = dict(channel_id="lembretes", channel_name="Lembretes de tarefas",
@@ -32,6 +41,40 @@ def _pendentes_do_dia(dados, dia):
     """Recorrentes agendadas para `dia` (as que contam na sequência) que ainda não foram marcadas."""
     return [t for t in dados._diarias_do_dia(dia)
             if not t.get("concluida") and not t.get("resgate_pendente") and not t.get("arquivada")]
+
+
+def planejar_tarefas(dados, agora=None):
+    """Lembretes das tarefas que têm hora própria, nos próximos DIAS dias: [(id, quando, título, texto, [])]."""
+    agora = agora or datetime.now()
+    hoje = agora.date()
+    com_lembrete = sorted((t for t in dados.d["tarefas"] if t.get("lembrete")), key=lambda t: t["id"])
+    posicao = {t["id"]: i for i, t in enumerate(com_lembrete[:MAX_TAREFAS])}
+    planos = []
+    for i in range(DIAS):
+        dia = hoje + timedelta(days=i)
+        for t in dados.lembretes_do_dia(dia, hoje):
+            if t["id"] not in posicao:
+                continue
+            h, m = (int(x) for x in t["lembrete"].split(":"))
+            quando = datetime(dia.year, dia.month, dia.day, h, m)
+            if quando <= agora:
+                continue
+            texto = f"Hora de evitar: {t['nome']}" if t.get("evitar") else f"Lembrete: {t['nome']}"
+            planos.append((ID_TAREFAS + i * MAX_TAREFAS + posicao[t["id"]], quando, "Tarefas", texto, []))
+    return planos
+
+
+def plano_foco(foco, agora=None):
+    """O aviso do fim do temporizador de foco ({"nome", "fim"}), se ainda não terminou."""
+    if not foco:
+        return []
+    try:
+        fim = datetime.fromisoformat(foco["fim"])
+    except (KeyError, TypeError, ValueError):
+        return []
+    if fim <= (agora or datetime.now()):
+        return []
+    return [(ID_FOCO, fim, "Foco terminado", f"“{foco.get('nome', 'Tarefa')}”: abra o app para marcar.", [])]
 
 
 def planejar(dados, agora=None, hora=HORA_PADRAO):
@@ -68,9 +111,12 @@ def planejar(dados, agora=None, hora=HORA_PADRAO):
     return planos
 
 
+def _sig(p):
+    return f"{p[1]:%Y-%m-%d %H:%M}:{p[2]}:{p[3]}:{[a['id'] for a in (p[4] if len(p) > 4 else [])]}"
+
+
 def assinatura(planos):
-    return "|".join(f"{p[0]}@{p[1]:%Y-%m-%d %H}:{p[3]}:{[a['id'] for a in (p[4] if len(p) > 4 else [])]}"
-                    for p in planos)
+    return "|".join(f"{p[0]}@{_sig(p)}" for p in planos)
 
 
 def acao_tocada(evento):
@@ -92,6 +138,7 @@ class Notificador:
         self.ao_tocar = ao_tocar  # recebe o id do botão tocado ("" = a notificação em si)
         self._servico = None
         self._ultima = None  # assinatura da última agenda enviada (evita refazer a cada toque)
+        self._agendados = None  # {id: (quando, assinatura)} do que esta execução agendou; None = ainda nada
         try:
             from flet_android_notifications import FletAndroidNotifications
         except Exception:  # sem o plugin (PC, testes, Flet de outra versão)
@@ -128,17 +175,41 @@ class Notificador:
         sig = assinatura(planos)
         if sig == self._ultima:
             return True
+        novos = {p[0]: p for p in planos}
         try:
-            for i in range(DIAS):
-                await self.servico.cancel(PRIMEIRO_ID + i)
-            for id_, quando, titulo, texto, *resto in planos:
+            if self._agendados is None:  # primeira vez nesta execução: limpa o que uma execução anterior deixou
+                cancelar = await self._pendentes_reservados()
+                antes = {}
+            else:
+                antes = self._agendados
+                agora = datetime.now()
+                # só o que saiu da agenda e ainda não tocou (o que já tocou fica na tela até a pessoa ver)
+                cancelar = [i for i, (quando, _) in antes.items() if i not in novos and quando > agora]
+            for id_ in cancelar:
+                await self.servico.cancel(id_)
+            for id_, p in novos.items():
+                if id_ in antes and antes[id_][1] == _sig(p):
+                    continue  # igual ao que já está agendado
+                _, quando, titulo, texto, *resto = p
                 acoes = resto[0] if resto else []
-                # com fuso (o do aparelho): o plugin converte para o instante certo
+                # com fuso (o do aparelho): o plugin converte para o instante certo; o mesmo id substitui o antigo
                 await self.servico.schedule_notification(id_, titulo, texto, quando.astimezone(),
                                                          actions=acoes or None, **CANAL)
         except Exception:
             logging.warning("Não consegui agendar os lembretes", exc_info=True)
             self._ultima = None
+            self._agendados = None
             return False
         self._ultima = sig
+        self._agendados = {i: (p[1], _sig(p)) for i, p in novos.items()}
         return True
+
+    async def _pendentes_reservados(self):
+        """Ids deste app ainda agendados (de uma execução anterior). Sem a lista do plugin: os do lembrete diário."""
+        try:
+            pendentes = await self.servico.get_pending_notifications()
+            ids = [int(p.get("id")) for p in pendentes or [] if isinstance(p, dict) and p.get("id") is not None]
+            return [i for i in ids if ids_reservados(i)]
+        except Exception:
+            logging.debug("Sem a lista de notificações agendadas", exc_info=True)
+            return [PRIMEIRO_ID + i for i in range(DIAS)] + [ID_FOCO]

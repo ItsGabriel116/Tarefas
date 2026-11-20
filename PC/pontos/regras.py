@@ -337,7 +337,39 @@ def resumo_limite(lim):
 
 def conta_na_sequencia(t):
     """Só as recorrentes de dias da semana (ou todos os dias) entram na sequência diária."""
-    return t["tipo"] == "diaria" and not t.get("intervalo") and not limite_valido(t.get("limite"))
+    return (t["tipo"] == "diaria" and not t.get("intervalo") and not limite_valido(t.get("limite"))
+            and not t.get("evitar"))
+
+
+def hora_valida(texto):
+    """'8', '8:5', '08:05', '8h30' -> '08:05'/'08:30'; vazio ou inválido -> None (lembrete de uma tarefa)."""
+    t = str(texto or "").strip().lower().replace("h", ":").replace(".", ":")
+    if not t:
+        return None
+    partes = t.split(":")
+    try:
+        h = int(partes[0])
+        m = int(partes[1]) if len(partes) > 1 and partes[1] != "" else 0
+    except ValueError:
+        return None
+    if len(partes) > 2 or not (0 <= h <= 23 and 0 <= m <= 59):
+        return None
+    return f"{h:02d}:{m:02d}"
+
+
+def inicio_do_periodo(d, por, hoje=None):
+    """Primeiro dia do período (dia, semana ou mês) que contém `hoje` (limite das recompensas)."""
+    hoje = hoje or date.today()
+    if por == "dia":
+        return hoje
+    if por == "semana":
+        return inicio_da_semana(d, hoje)
+    return hoje.replace(day=1)
+
+
+def limite_da_recompensa(r):
+    """Limite de resgates de uma recompensa repetível ({"vezes", "por"}) ou None."""
+    return limite_valido(r.get("limite")) if r.get("repetivel") else None
 
 
 def texto_progresso(t, hoje=None):
@@ -574,9 +606,14 @@ def reconstruir(d):
     bonus = []
     ultima_quebra = ""
     rodadas = {}  # tarefa -> {semana: rodada}, das reativações que valem
+    deslizes = {}  # hábito a evitar -> eventos "deslize" de hoje (tiram pontos)
     for e in efetivos:
         tipo = e["tipo"]
         pontos += e["pontos"]
+        if tipo == "deslize":
+            if e["ts"][:10] == hoje_iso:
+                deslizes.setdefault(e.get("tarefa"), []).append(e)
+            continue
         if tipo == "concluir":
             chave = (e["tarefa"], e["periodo"])
             dia = e["ts"][:10]
@@ -613,6 +650,9 @@ def reconstruir(d):
     d["pontos"] = pontos
 
     for t in d["tarefas"]:
+        hoje_t = deslizes.get(t["id"], [])  # derivados: quantas vezes o hábito a evitar aconteceu hoje
+        t["deslizes_hoje"] = len(hoje_t)
+        t["evento_deslize"] = hoje_t[-1]["id"] if hoje_t else None
         if t["id"] in rodadas:  # campo derivado (não sincroniza): vem só dos eventos de reativação
             t["rodadas"] = rodadas[t["id"]]
         else:
@@ -647,6 +687,12 @@ def reconstruir(d):
         r["custo_pago"] = lista[-1]["custo_pago"] if lista else 0
         r["evento_resgate"] = lista[-1]["id"] if lista else None
         r["finalizada"] = any(e.get("unica") for e in lista)  # única no momento do resgate
+        lim = limite_da_recompensa(r)
+        if lim:  # quantos resgates já valeram no período do limite (dia, semana ou mês)
+            desde = inicio_do_periodo(d, lim["por"], hoje).isoformat()
+            r["resgates_periodo"] = sum(1 for e in lista if e["ts"][:10] >= desde)
+        else:
+            r.pop("resgates_periodo", None)
         if r.get("preco_reais"):
             r["custo"] = custo_por_preco(r["preco_reais"], cfg["taxa_ponto"])
     if cfg["meta_recompensa"] not in [r["id"] for r in d["recompensas"] if not r["finalizada"]]:

@@ -3,14 +3,15 @@
 ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
 from regras import (
-    ORDENACOES, agora, chave_nome, custo_por_preco, instante, reconstruir,
-    uuid,
+    ORDENACOES, _NO_PERIODO, _POR, agora, chave_nome, custo_por_preco, fmt_data_br, inicio_do_periodo, instante,
+    limite_da_recompensa, limite_valido, reconstruir, timedelta, uuid,
 )
 
 
 class RecompensasMixin:
     def adicionar_recompensa(self, nome, custo, imagem=None, preco_reais=None, repetivel=False,
-                             imagem_original=None, recorte=None):
+                             imagem_original=None, recorte=None, limite=None):
+        """`limite`: {"vezes", "por": dia|semana|mes} — quantas vezes uma repetível pode ser resgatada no período."""
         """Se preco_reais vier preenchido, o custo em pontos é calculado pela taxa (e acompanha a taxa)."""
         if preco_reais:
             custo = custo_por_preco(preco_reais, self.taxa)
@@ -30,17 +31,23 @@ class RecompensasMixin:
             "ultimo_resgate": None,
             "finalizada": False,
             "custo_pago": 0,
+            "limite": limite_valido(limite) if repetivel else None,
         }
         self._tocar(r)
         self.d["recompensas"].append(r)
         reconstruir(self.d)
         self.salvar()
 
-    def editar_recompensa(self, id_, nome, custo, preco_reais, repetivel):
+    def editar_recompensa(self, id_, nome, custo, preco_reais, repetivel, limite=False):
+        """limite=False (não informado) mantém o limite atual; None tira; um dict troca."""
         r = self._achar("recompensas", id_)
         nome = nome.strip()
         if not r or not nome or not custo:
             return
+        if limite is not False:
+            r["limite"] = limite_valido(limite)
+        if not repetivel:
+            r["limite"] = None
         r["nome"] = nome
         r["preco_reais"] = preco_reais or None
         r["custo"] = custo_por_preco(preco_reais, self.taxa) if preco_reais else int(custo)
@@ -159,6 +166,9 @@ class RecompensasMixin:
             return False, "Essa recompensa já foi resgatada."
         if self.d["pontos"] < r["custo"]:
             return False, "Pontos insuficientes."
+        lim = limite_da_recompensa(r)
+        if lim and r.get("resgates_periodo", 0) >= lim["vezes"]:
+            return False, f"Limite de {lim['vezes']}x {_POR[lim['por']]} já usado. Libera {self._liberacao(lim)}."
         self._evento("resgate", f"Resgatou: {r['nome']}", -r["custo"], recompensa=id_, custo_pago=r["custo"],
                      unica=not r["repetivel"])
         reconstruir(self.d)
@@ -167,6 +177,25 @@ class RecompensasMixin:
             self._tocar_config("meta_recompensa")
         self.salvar()
         return True, ""
+
+    def _liberacao(self, lim):
+        """Quando o limite de uma recompensa volta a valer: 'amanhã', 'na segunda (24/11)', 'em 01/12'."""
+        from datetime import date
+        hoje = date.today()
+        inicio = inicio_do_periodo(self.d, lim["por"], hoje)
+        if lim["por"] == "dia":
+            return "amanhã"
+        if lim["por"] == "semana":
+            return f"em {fmt_data_br(inicio + timedelta(days=7))}"
+        proximo = (inicio.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return f"em {fmt_data_br(proximo)}"
+
+    def texto_limite_recompensa(self, r):
+        """'1/2 nesta semana' para recompensas com limite; None nas outras."""
+        lim = limite_da_recompensa(r)
+        if not lim:
+            return None
+        return f"{r.get('resgates_periodo', 0)}/{lim['vezes']} {_NO_PERIODO[lim['por']]}"
 
     def desfazer_resgate(self, id_):
         """Devolve os pontos e traz de volta uma recompensa única resgatada. Retorna (ok, mensagem)."""

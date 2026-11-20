@@ -125,6 +125,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self.page.run_task(self._wifi_loop)
         except Exception:
             logging.exception("Não foi possível iniciar a sincronização automática")
+        self.retomar_foco()  # um temporizador de foco que estava rodando quando o app fechou
 
     def _mostrar_aviso_recuperacao(self, texto):
         """O arquivo de dados estava ilegível: avisa em vez de começar vazio em silêncio."""
@@ -287,7 +288,8 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         planos = []
         if self.prefs.get("notificacoes"):
             hora = self.prefs.get("hora_notificacao", notificacoes.HORA_PADRAO)
-            planos = notificacoes.planejar(self.dados, hora=hora)
+            planos = (notificacoes.planejar(self.dados, hora=hora) + notificacoes.planejar_tarefas(self.dados)
+                      + notificacoes.plano_foco(self.prefs.get("foco")))
         await self.notificador.reagendar(planos)
 
     async def sincronizar_uma_vez(self, ip, token):

@@ -4,9 +4,12 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
 from regras import (
     ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, conta_na_sequencia, data_proxima, fim_do_dia,
-    date, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, subtarefas_feitas, reconstruir,
+    date, hora_valida, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, subtarefas_feitas, reconstruir,
     timedelta, uuid,
 )
+
+
+_MANTER = object()  # editar_tarefa: argumento não informado = mantém o valor atual
 
 
 class TarefasMixin:
@@ -81,7 +84,12 @@ class TarefasMixin:
                 break
         return saida
 
-    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None):
+    def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None,
+                         lembrete=None, evitar=False):
+        """`evitar`: hábito a evitar (marcar tira os pontos da dificuldade; vira "Outra", sem repetição).
+        `lembrete`: hora ("HH:MM") de um lembrete só desta tarefa, ou None."""
+        if evitar:
+            tipo, dias, intervalo, limite, subtarefas = "outra", None, None, None, None
         limite = self._limite_para(tipo, limite)
         intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
         ultima = max([x.get("posicao") or 0.0 for x in self.d["tarefas"]] or [0.0])
@@ -96,6 +104,8 @@ class TarefasMixin:
             "criada_em": agora(),
             "subtarefas": self._subtarefas_de(subtarefas),
             "posicao": ultima + 1000.0,  # "Minha ordem": as novas vão para o fim
+            "lembrete": hora_valida(lembrete),
+            "evitar": bool(evitar),
             "concluida": False,
             "concluida_em": None,
             "arquivada": False,
@@ -106,12 +116,20 @@ class TarefasMixin:
         reconstruir(self.d)
         self.salvar()
 
-    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None):
-        """subtarefas=None mantém as que existem (o PC não edita subtarefas); uma lista substitui."""
+    def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None,
+                      lembrete=_MANTER, evitar=_MANTER):
+        """subtarefas=None mantém as que existem; uma lista substitui. lembrete/evitar não informados: mantêm."""
         t = self._achar("tarefas", id_)
         nome = nome.strip()
         if not t or not nome:
             return
+        if lembrete is not _MANTER:
+            t["lembrete"] = hora_valida(lembrete)
+        if evitar is not _MANTER:
+            t["evitar"] = bool(evitar)
+        if t.get("evitar"):
+            tipo, dias, intervalo, limite = "outra", None, None, None
+            subtarefas = []
         t["nome"] = nome
         t["tipo"] = tipo
         t["dificuldade"] = dificuldade
@@ -231,6 +249,36 @@ class TarefasMixin:
             self.salvar()
         return removidas, arquivadas
 
+    def lembretes_do_dia(self, dia, hoje=None):
+        """Tarefas com lembrete ("lembrete": "HH:MM") que devem avisar em `dia` (hoje ou num dos próximos dias).
+        Hoje: só as que ainda não foram feitas. Dias seguintes: as que estarão em aberto (recorrentes nos dias delas;
+        semanais feitas nesta semana voltam na semana que vem; "outras" já feitas não avisam mais)."""
+        hoje = hoje or date.today()
+        saida = []
+        for t in self.d["tarefas"]:
+            if not t.get("lembrete") or t.get("arquivada"):
+                continue
+            if t.get("evitar"):
+                saida.append(t)
+                continue
+            feita = bool(t.get("concluida") or t.get("resgate_pendente"))
+            if t["tipo"] == "diaria":
+                if limite_valido(t.get("limite")):
+                    vale = dia > hoje or not feita
+                else:
+                    prox = data_proxima(t)
+                    if prox is not None:
+                        vale = dia >= prox and (dia > hoje or not feita)
+                    else:
+                        vale = self._visivel_em(t, dia.weekday()) and (dia > hoje or not feita)
+            elif t["tipo"] == "semanal":
+                vale = (self._inicio_semana_de(dia) > self._inicio_semana_de(hoje)) or not feita
+            else:
+                vale = not feita
+            if vale:
+                saida.append(t)
+        return saida
+
     def _diarias_do_dia(self, dia):
         return [
             t for t in self.d["tarefas"]
@@ -299,6 +347,8 @@ class TarefasMixin:
         t = self._achar("tarefas", id_)
         if not t:
             return False, "Tarefa não encontrada."
+        if t.get("evitar"):
+            return self.registrar_deslize(id_)
         if limite_da_tarefa(t):
             return self.desfazer_ultima(id_) if t["concluida"] else self.registrar_tarefa(id_)
         if t.get("resgate_pendente"):
@@ -465,6 +515,28 @@ class TarefasMixin:
         reconstruir(self.d)
         self.salvar()
         return True, "Reativação desfeita: a tarefa voltou para Concluídas."
+
+    def registrar_deslize(self, id_):
+        """Hábito a evitar: aconteceu mais uma vez. Tira os pontos da tarefa na hora (pode deixar o saldo negativo)."""
+        t = self._achar("tarefas", id_)
+        if not t or not t.get("evitar"):
+            return False, "Tarefa não encontrada."
+        pts = self.pontos_da_tarefa(t)
+        n = t.get("deslizes_hoje", 0) + 1
+        self._evento("deslize", f"Hábito a evitar: {t['nome']} ({n}x hoje)", -pts, tarefa=t["id"])
+        reconstruir(self.d)
+        self.salvar()
+        return True, f"−{pts} pontos ({n}x hoje)."
+
+    def desfazer_deslize(self, id_):
+        """Desfaz a última vez de hoje de um hábito a evitar (devolve os pontos)."""
+        t = self._achar("tarefas", id_)
+        if not t or not t.get("evento_deslize"):
+            return False, "Nada para desfazer hoje."
+        self._evento("desfazer", f"Desfez: {t['nome']}", self.pontos_da_tarefa(t), ref=t["evento_deslize"])
+        reconstruir(self.d)
+        self.salvar()
+        return True, ""
 
     def registrar_tarefa(self, id_):
         """Tarefa com limite: registra mais uma vez (vale os pontos da tarefa) até o limite do período."""

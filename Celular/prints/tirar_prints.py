@@ -34,6 +34,8 @@ TELAS = [
     ("09-cyberpunk-estatisticas", "cyberpunk", 2, None),
     ("10-claro-tarefas", "claro", 0, None),
     ("11-icone-do-app", "padrao", 3, "config_icone"),
+    ("12-constancia", "padrao", 2, "constancia"),
+    ("13-outras-e-habito", "padrao", 0, "outras"),
 ]
 
 
@@ -81,7 +83,8 @@ def semear(dados, tema):
     d.adicionar_tarefa("Beber 2 L de água", "diaria", "facil")
     d.adicionar_tarefa("Faxina do quarto", "semanal", "media")
     d.adicionar_tarefa("Ler um capítulo", "diaria", "facil", limite={"vezes": 3, "por": "semana"})
-    d.adicionar_tarefa("Marcar dentista", "outra", "media")
+    d.adicionar_tarefa("Marcar dentista", "outra", "media", lembrete="10:00")
+    d.adicionar_tarefa("Comer besteira", "outra", "media", evitar=True)
     por_nome = {t["nome"]: t for t in d.d["tarefas"]}
     d.alternar_tarefa(por_nome["Arrumar a cama"]["id"])
     treino = por_nome["Treino"]
@@ -91,7 +94,7 @@ def semear(dados, tema):
     d.alternar_tarefa(por_nome["Marcar dentista"]["id"])  # fica aguardando resgate
     d.adicionar_recompensa("Pizza no sábado", 120.0)
     d.adicionar_recompensa("Jogo novo", 900.0)
-    d.adicionar_recompensa("Cinema", 60.0)
+    d.adicionar_recompensa("Cinema", 60.0, repetivel=True, limite={"vezes": 1, "por": "semana"})
     if tema == "cyberpunk":
         d.definir_tema(estilo="cyberpunk")
     elif tema == "claro":
@@ -118,6 +121,11 @@ def main(page: ft.Page):
         tela.aplicar_tema()
     tela.aba = aba
     tela.nav.selected_index = aba
+    if sub == "constancia":
+        tela.modo_grafico, sub = "Constância", None
+    elif sub == "outras":
+        tela.tipo, sub = "outra", None
+        tela.dados.alternar_tarefa(next(t for t in tela.dados.d["tarefas"] if t.get("evitar"))["id"])
     if sub == "config_icone":
         tela.icone = _IconeFalso()
         tela.sub = "config"
