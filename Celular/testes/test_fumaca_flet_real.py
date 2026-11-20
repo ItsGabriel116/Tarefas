@@ -185,10 +185,12 @@ class FumacaFletRealTests(unittest.TestCase):
         moeda = tela_base.moeda(14)
         self.assertEqual((type(moeda).__name__, moeda.value), ("Text", "€$"))  # pontos em eurodólares
         self.assertFalse(tela_base.halloween_ativo())  # o tema escolhido vale por cima do sazonal
-        ft = tela_base.ft
+        import flet as ft
         self.assertIsInstance(t.page.dark_theme.filled_button_theme.style.shape, ft.BeveledRectangleBorder)
         t.render()
         cartao = t.linha_tarefa(t.dados.d["tarefas"][0])
+        if isinstance(cartao, ft.Dismissible):  # deslizar para marcar/remover envolve o cartão
+            cartao = cartao.content
         self.assertIsInstance(cartao, ft.Card)  # cantos cortados nos cartões
         self.assertIsInstance(cartao.shape, ft.BeveledRectangleBorder)
         for aba in (0, 1, 2):  # tarefas, recompensas e estatísticas montam com o tema
@@ -263,6 +265,88 @@ class FumacaFletRealTests(unittest.TestCase):
         t.icone.aplicar.assert_not_called()  # com o app aberto, nunca troca
         t._ao_mudar_ciclo(mock.MagicMock(state="AppLifecycleState.PAUSE"))
         t.icone.aplicar.assert_called_once_with("cyberpunk")
+
+    def test_marcar_tem_desfazer(self):
+        t = self.tela
+        t.tipo = "outra"
+        t.dados.adicionar_tarefa("Ler", "outra", "facil")
+        tarefa = t.dados.d["tarefas"][-1]
+        avisos = []
+        t._aviso_desfazer = lambda texto, acao: avisos.append((texto, acao))
+        t.alternar(tarefa["id"])
+        self.assertEqual(len(avisos), 1)
+        avisos[0][1](None)  # tocou em Desfazer
+        atual = t.dados._achar("tarefas", tarefa["id"])
+        self.assertFalse(atual["concluida"] or atual.get("resgate_pendente"))
+        t.alternar(tarefa["id"])
+        t.alternar(tarefa["id"])  # desmarcar não oferece desfazer
+        self.assertEqual(len(avisos), 2)
+
+    def test_deslizar_marca_e_remove(self):
+        import asyncio
+        import flet as ft
+        t = self.tela
+        t.tipo = "outra"
+        t.dados.adicionar_tarefa("Varrer", "outra", "facil")
+        tarefa = t.dados.d["tarefas"][-1]
+        controle = t.linha_tarefa(tarefa)
+        self.assertIsInstance(controle, ft.Dismissible)
+        controle.confirm_dismiss = mock.AsyncMock()
+        evento = mock.MagicMock(control=controle, direction=ft.DismissDirection.START_TO_END)
+        asyncio.run(controle.on_confirm_dismiss(evento))
+        controle.confirm_dismiss.assert_awaited_with(False)  # o cartão volta; a lista é que muda
+        atual = t.dados._achar("tarefas", tarefa["id"])
+        self.assertTrue(atual["concluida"] or atual.get("resgate_pendente"))
+        evento.direction = ft.DismissDirection.END_TO_START
+        asyncio.run(controle.on_confirm_dismiss(evento))
+        self.assertIsNone(t.dados._achar("tarefas", tarefa["id"]))
+        t._guardar_pref(deslizar_cartoes=False)
+        t.dados.adicionar_tarefa("Lavar", "outra", "facil")
+        self.assertNotIsInstance(t.linha_tarefa(t.dados.d["tarefas"][-1]), ft.Dismissible)
+
+    def test_minha_ordem_arrastando(self):
+        import flet as ft
+        t = self.tela
+        t.tipo, t.aba, t.sub = "outra", 0, None
+        for nome in ("Alfa", "Beta", "Gama"):
+            t.dados.adicionar_tarefa(nome, "outra", "facil")
+        t.escolher_ordem("manual")
+        lista = t.v_tarefas()
+        self.assertIsInstance(lista, ft.ReorderableListView)
+        nomes = lambda: [x["nome"] for x in t.dados.tarefas_em_ordem(t.dados.d["tarefas"])]
+        self.assertEqual(nomes(), ["Alfa", "Beta", "Gama"])
+        t.ao_reordenar(mock.MagicMock(old_index=2, new_index=0))  # Gama para o topo
+        self.assertEqual(nomes(), ["Gama", "Alfa", "Beta"])
+        t.ao_reordenar(mock.MagicMock(old_index=0, new_index=2))  # Gama para o fim
+        self.assertEqual(nomes(), ["Alfa", "Beta", "Gama"])
+        t.escolher_ordem("nome")
+        self.assertIsInstance(t.v_tarefas(), ft.ListView)
+
+    def test_botao_resgatar_tudo_da_notificacao(self):
+        t = self.tela
+        t.dados.adicionar_tarefa("Ler", "outra", "facil")
+        t.dados.alternar_tarefa(t.dados.d["tarefas"][-1]["id"])
+        if not t.dados.quantas_aguardando_resgate():
+            self.skipTest("este núcleo credita na hora")
+        antes = t.dados.pontos
+        t.ao_tocar_notificacao("")  # tocou na notificação em si: só abre
+        self.assertEqual(t.dados.pontos, antes)
+        t.ao_tocar_notificacao("resgatar")
+        self.assertGreater(t.dados.pontos, antes)
+        self.assertEqual(t.dados.quantas_aguardando_resgate(), 0)
+
+    def test_atalhos_do_icone(self):
+        t = self.tela
+        t.dialogo_tarefa = mock.MagicMock()
+        t.executar_atalho("nova")
+        t.dialogo_tarefa.assert_called_once_with()
+        self.assertEqual(t.aba, 0)
+        t.dados.adicionar_tarefa("Ler", "outra", "facil")
+        t.dados.alternar_tarefa(t.dados.d["tarefas"][-1]["id"])
+        t.executar_atalho("resgatar")
+        self.assertEqual(t.dados.quantas_aguardando_resgate(), 0)
+        t._ao_mudar_rota(mock.MagicMock(route="/sincronizar"))  # sem PC configurado: só avisa
+        t._ao_mudar_rota(mock.MagicMock(route="/qualquer"))
 
     def test_temas_e_fundos(self):
         t = self.tela

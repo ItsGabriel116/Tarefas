@@ -2,6 +2,11 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.5.1 — "Minha ordem" das tarefas
+
+- **Minha ordem:** novo item no menu de ordem das tarefas. Mostra as tarefas na ordem arrastada no celular (app 1.3.0); a ordem sincroniza entre os dois. No PC ainda não dá para arrastar.
+- **Núcleo compartilhado:** as tarefas ganham uma posição (sincronizada). As que já existiam entram pela ordem do nome; as novas vão para o fim.
+
 ## PC 1.5.0 — subtarefas no PC, atualização pelo programa, lembrete, tema Cyberpunk, atalhos e bandeja
 
 - **Subtarefas no PC.** O diálogo "Editar tarefa" ganhou o campo "Subtarefas" (uma por linha). Clicar na etiqueta "Subtarefas 1/3" abre a lista para marcar cada uma; marcar a última conclui a tarefa, como no celular.

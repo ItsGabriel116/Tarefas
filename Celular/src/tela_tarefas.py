@@ -1,9 +1,11 @@
 """Lista de tarefas para celular - cabeçalho e aba Tarefas."""
 import json
+import logging
 from datetime import date
 
 import flet as ft
 
+from atalhos_app import numero
 from dados import (
     DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, nome_contem, intervalo_valido, limite_valido,
     limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, subtarefa_feita,
@@ -55,7 +57,7 @@ class TarefasTela:
             itens.append(ft.Row([
                 txt(f"{'🎃 ' if halloween_ativo() else ''}Meta: {meta['nome']}", 12, True, max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS, expand=True),
-                txt("Pronta!" if pronto else f"{d.pontos}/{meta['custo']}", 12), moeda(12),
+                txt("Pronta!" if pronto else f"faltam {numero(meta['custo'] - d.pontos)} ({d.pontos}/{numero(meta['custo'])})", 12), moeda(12),
             ], spacing=4, vertical_alignment=centro))
             itens.append(ft.Row([ft.ProgressBar(value=frac, expand=True, bar_height=8, border_radius=4)]))
         return ft.Container(content=ft.Column(itens, spacing=4), padding=ft.Padding.only(left=16, right=16, top=10, bottom=12),
@@ -100,6 +102,7 @@ class TarefasTela:
     def _assinatura_linha(self, t, fora):
         """Tudo o que muda o desenho de um cartão de tarefa; igual à de antes = o cartão pode ser reaproveitado."""
         return json.dumps([t, fora, self.dados.pontos_da_tarefa(t), halloween_ativo(), cyberpunk_ativo(),
+                           self._ordem_manual(), self.prefs.get("deslizar_cartoes", True),
                            date.today().isoformat()],
                           sort_keys=True, default=str)
 
@@ -134,27 +137,37 @@ class TarefasTela:
         itens = self._itens_da_lista(todas, filtros)
         if reutilizar:
             self._filtros_vivos = filtros
-        if lista is None:
-            lista = ft.ListView(controls=itens, expand=True, spacing=0)
+        manual = self._ordem_manual()
+        if lista is not None and self._e_reordenavel(lista) != manual:
+            lista = None  # trocou entre "Minha ordem" e as outras: outro tipo de lista
+        topo, meio, fim = itens
+        if manual:  # cartões arrastáveis; filtros, busca e rodapé fixos no cabeçalho/rodapé da lista
+            if lista is None:
+                lista = ft.ReorderableListView(expand=True, spacing=0, show_default_drag_handles=False,
+                                               on_reorder=self.ao_reordenar, key="lista_reordenavel")
+            lista.header, lista.controls, lista.footer = ft.Column(topo, spacing=0), meio, ft.Column(fim, spacing=0)
+        elif lista is None:
+            lista = ft.ListView(controls=topo + meio + fim, expand=True, spacing=0)
         else:
-            lista.controls = itens  # a mesma lista da tela, só com a relação nova: os cartões iguais nem são reenviados
+            lista.controls = topo + meio + fim  # a mesma lista da tela, só com a relação nova: os cartões iguais nem são reenviados
         if reutilizar:
             self._lista_tarefas_viva = {"lista": lista, "linhas": self._linhas_novas}
         return lista
 
     def _itens_da_lista(self, todas, filtros):
-        """Os controles da lista, de cima para baixo: os filtros, a faixa de resgate, os cartões e o rodapé."""
+        """Os controles da lista em três partes: (topo: filtros e faixa de resgate, meio: os cartões, fim: rodapé).
+        Também guarda em _ids_reordenaveis o id de cada controle do meio (None nos títulos de bloco)."""
         filtradas = self.dados.tarefas_em_ordem(
             t for t in todas if t.get("tipo") == self.tipo and self._tarefa_no_estado(t, self.estado_tarefas)
             and nome_contem(t["nome"], self.busca_tarefas))
-        itens = list(filtros)
+        topo = list(filtros)
         faixa = self._faixa_resgate(todas)
         if faixa:
-            itens.append(faixa)
-        itens.extend(self._blocos_tarefas(filtradas))
-        itens.extend(self._rodape_tarefas(todas))
-        itens.append(ft.Container(height=88))  # folga para o botão "+" não cobrir a última linha
-        return itens
+            topo.append(faixa)
+        meio = self._blocos_tarefas(filtradas)
+        fim = list(self._rodape_tarefas(todas))
+        fim.append(ft.Container(height=88))  # folga para o botão "+" não cobrir a última linha
+        return topo, meio, fim
 
     def _filtrar_sem_redesenhar_a_tela(self):
         """Busca enquanto se digita: troca só os cartões da lista e manda só a lista ao aparelho. O cabeçalho, o
@@ -167,7 +180,11 @@ class TarefasTela:
             return False
         lista = vivo["lista"]
         self._linhas_antigas, self._linhas_novas = vivo["linhas"], {}
-        lista.controls = self._itens_da_lista(self.dados.d["tarefas"], filtros)
+        topo, meio, fim = self._itens_da_lista(self.dados.d["tarefas"], filtros)
+        if self._e_reordenavel(lista):
+            lista.controls = meio  # o cabeçalho (com o campo de busca) não é reenviado: o teclado continua aberto
+        else:
+            lista.controls = topo + meio + fim
         vivo["linhas"] = self._linhas_novas
         try:
             lista.update()
@@ -277,6 +294,7 @@ class TarefasTela:
             }
             if self.busca_tarefas:
                 mensagens = {self.estado_tarefas: f"Nenhuma tarefa com “{self.busca_tarefas}” aqui."}
+            self._ids_reordenaveis = [None]
             return [ft.Container(
                 txt(mensagens.get(self.estado_tarefas, "Nenhuma tarefa para mostrar."), 14, cor=cinza,
                     text_align=ft.TextAlign.CENTER),
@@ -286,13 +304,20 @@ class TarefasTela:
         atrasadas = [t for t in filtradas if self.estado_tarefas == "abertas" and self._esta_atrasada(t)]
         ids_atrasadas = {t["id"] for t in atrasadas}
         em_dia = [t for t in filtradas if t["id"] not in ids_atrasadas]
-        itens = []
+        itens, ids = [], []
         if atrasadas:
             itens.append(self._titulo_bloco(f"Atrasadas ({len(atrasadas)})", ft.Colors.ORANGE_400))
-            itens.extend(self._linha_reaproveitada(t) for t in atrasadas)
+            ids.append(None)
+            for t in atrasadas:
+                itens.append(self._linha_reaproveitada(t))
+                ids.append(t["id"])
             if em_dia:
                 itens.append(self._titulo_bloco(f"Em dia ({len(em_dia)})", cinza))
-        itens.extend(self._linha_reaproveitada(t, self.estado_tarefas == "futuras") for t in em_dia)
+                ids.append(None)
+        for t in em_dia:
+            itens.append(self._linha_reaproveitada(t, self.estado_tarefas == "futuras"))
+            ids.append(t["id"])
+        self._ids_reordenaveis = ids
         return itens
 
     def _rodape_tarefas(self, todas):
@@ -335,6 +360,8 @@ class TarefasTela:
         self.dados.definir_ordenacao_tarefas(chave)
         self._esquecer_linha()
         self.render()
+        if chave == "manual":
+            self.aviso("Arraste as tarefas pela alça ⠿ à esquerda do cartão.")
 
     def escolher_estado(self, chave):
         self.estado_tarefas = chave
@@ -459,15 +486,22 @@ class TarefasTela:
                 width=LARGURA_SELO if pts < 1000 else None, alignment=ft.Alignment.CENTER,
             )
         menu = ft.PopupMenuButton(items=menu_itens, icon=ft.Icons.MORE_VERT, icon_size=20, tooltip="Mais opções")
-        return bloco(
+        partes = [inicio, ft.Column(coluna, spacing=2, expand=True), fim, menu]
+        if self._ordem_manual() and not fora:  # "Minha ordem": alça para arrastar o cartão
+            partes.insert(0, ft.ReorderableDragHandle(
+                content=ft.Container(ft.Icon(ft.Icons.DRAG_INDICATOR, size=20, color=cinza), padding=ft.Padding.only(left=2)),
+                key=f"alca_{t['id']}"))
+        cartao = bloco(
             margin=ft.Margin.symmetric(horizontal=10, vertical=3),
             padding=ft.Padding.only(left=4, right=2, top=6, bottom=6),
             bgcolor=ft.Colors.SURFACE_CONTAINER, border_radius=12,
             border=ft.Border.all(1, ft.Colors.ORANGE_400) if atrasada else None,  # como no PC: contorno nas atrasadas
             opacity=0.7 if (feita or fora) else 1.0,
-            content=ft.Row([inicio, ft.Column(coluna, spacing=2, expand=True), fim, menu],
-                           vertical_alignment=centro, spacing=6),
+            content=ft.Row(partes, vertical_alignment=centro, spacing=6 if len(partes) == 4 else 4),
         )
+        if fora or not self.prefs.get("deslizar_cartoes", True):
+            return cartao
+        return self._deslizavel(t, cartao, pode_marcar=not aguardando_resgate)
 
     def _lista_subtarefas(self, t, travada):
         """As subtarefas embaixo do nome: cada uma marcável com um toque (travadas com a tarefa já marcada)."""
@@ -501,13 +535,96 @@ class TarefasTela:
 
     def alternar(self, id_):
         self._esquecer_linha(id_)
+        antes = self.dados._achar("tarefas", id_)
+        marcava = bool(antes) and not (antes.get("concluida") or antes.get("resgate_pendente"))
         ok, msg = self.dados.alternar_tarefa(id_)
         if ok and self.prefs.get("resgate_automatico"):
             t = self.dados._achar("tarefas", id_)
             if t and t.get("resgate_pendente"):  # opção ligada: os pontos entram na hora, sem o segundo toque
                 ok, msg = self.dados.resgatar_tarefa(id_)
-        if (not ok) or msg:
+        if not ok:
             self.aviso(msg)
+        elif marcava:  # marcou: "Desfazer" por alguns segundos (dedo que escorregou)
+            self._aviso_desfazer(msg or f"“{antes['nome']}” marcada.", lambda e: self._desfazer_marcacao(id_))
+        elif msg:
+            self.aviso(msg)
+        self.render()
+
+    def _aviso_desfazer(self, texto, ao_desfazer):
+        self.page.show_dialog(ft.SnackBar(ft.Text(texto), duration=6000,
+                                          action=ft.SnackBarAction("Desfazer", on_click=ao_desfazer)))
+
+    def _desfazer_marcacao(self, id_):
+        t = self.dados._achar("tarefas", id_)
+        if not t or not (t.get("concluida") or t.get("resgate_pendente")):
+            return  # já foi desmarcada (ou removida) de outro jeito
+        self._esquecer_linha(id_)
+        ok, msg = self.dados.alternar_tarefa(id_)
+        if not ok or msg:
+            self.aviso(msg)
+        self.render()
+
+    # ---- deslizar o cartão (direita marca, esquerda remove) ----
+
+    def _deslizavel(self, t, cartao, pode_marcar):
+        """Envolve o cartão: deslizar para a direita marca (ou registra mais uma vez) e para a esquerda remove (com
+        Desfazer). O cartão volta ao lugar e a lista é redesenhada com o resultado."""
+        def fundo(cor, icone, texto, alinhamento):
+            return ft.Container(
+                ft.Row([ft.Icon(icone, color=ft.Colors.WHITE), ft.Text(texto, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD)],
+                       spacing=6, tight=True),
+                bgcolor=cor, alignment=alinhamento, padding=ft.Padding.symmetric(horizontal=22),
+                margin=ft.Margin.symmetric(horizontal=10, vertical=3), border_radius=12)
+        id_ = t["id"]
+        direcao = ft.DismissDirection.HORIZONTAL if pode_marcar else ft.DismissDirection.END_TO_START
+
+        async def decidir(e):
+            try:
+                await e.control.confirm_dismiss(False)  # nunca some de verdade: a ação muda os dados e a lista
+            except Exception:
+                logging.debug("confirm_dismiss falhou", exc_info=True)
+            para_direita = getattr(e, "direction", None) in (ft.DismissDirection.START_TO_END, "startToEnd")
+            if para_direita:
+                vibrar(self.page)
+                if limite_da_tarefa(t) is not None and not t.get("concluida"):
+                    self.registrar(id_)
+                else:
+                    self.alternar(id_)
+            else:
+                self.remover_tarefa(id_)
+
+        return ft.Dismissible(
+            content=cartao, key=f"deslize_{id_}", dismiss_direction=direcao,
+            background=fundo(ft.Colors.GREEN_700, ft.Icons.CHECK, "Marcar", ft.Alignment.CENTER_LEFT),
+            secondary_background=fundo(ft.Colors.RED_700, ft.Icons.DELETE_OUTLINE, "Remover", ft.Alignment.CENTER_RIGHT),
+            dismiss_thresholds={ft.DismissDirection.START_TO_END: 0.35, ft.DismissDirection.END_TO_START: 0.45},
+            on_confirm_dismiss=decidir,
+        )
+
+    # ---- "Minha ordem": arrastar pela alça ----
+
+    @staticmethod
+    def _e_reordenavel(lista):
+        return getattr(lista, "key", None) == "lista_reordenavel"
+
+    def _ordem_manual(self):
+        return self.dados.d["config"].get("ordenacao_tarefas") == "manual"
+
+    def ao_reordenar(self, e):
+        ids = list(getattr(self, "_ids_reordenaveis", []))
+        velho, novo = getattr(e, "old_index", None), getattr(e, "new_index", None)
+        if velho is None or novo is None or not (0 <= velho < len(ids)):
+            return
+        movido = ids.pop(velho)
+        ids.insert(max(0, min(novo, len(ids))), movido)
+        if movido is None:  # arrastou um título de bloco: nada a fazer
+            self.render()
+            return
+        i = ids.index(movido)
+        anterior = next((x for x in reversed(ids[:i]) if x), None)
+        proximo = next((x for x in ids[i + 1:] if x), None)
+        self._esquecer_linha()
+        self.dados.mover_tarefa(movido, anterior, proximo)
         self.render()
 
     def resgatar_tarefa(self, id_):

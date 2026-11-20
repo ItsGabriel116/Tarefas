@@ -2,8 +2,20 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
-## 1.2.1 — ícone do app
+## 1.3.0 — atalhos no ícone, widget, deslizar, desfazer, minha ordem e botão na notificação
 
+- **O app agora se chama "Tarefas" de verdade.** A troca anunciada na 1.2.1 ficou de fora daquela versão por engano; entra nesta.
+- **Atalhos no ícone:** segurando o ícone do app aparecem "Nova tarefa", "Resgatar tudo" e "Sincronizar". Dá para arrastar cada um para a tela inicial.
+- **Widget na tela inicial:** pontos, quantas recorrentes faltam hoje (ou "feitas ✓"), quantas aguardam resgate e a meta. Tocar abre o app. Ele se atualiza quando o app muda algo e, sozinho, a cada 30 minutos; se o dia virar sem o app ser aberto, pede para abrir. Para colocar: segure numa área vazia da tela inicial → Widgets → Tarefas.
+- **Deslizar o cartão da tarefa:** para a direita marca (ou registra mais uma vez, nas com limite), para a esquerda remove (com Desfazer). Dá para desligar em Configurações. Deslizar em cima de um cartão não troca mais de aba; para trocar, deslize fora dos cartões ou toque na barra de baixo.
+- **Desfazer ao marcar:** depois de marcar, aparece "Desfazer" por alguns segundos (o de remover já existia).
+- **Minha ordem:** no menu de ordem da lista, "Minha ordem" mostra uma alça ⠿ em cada cartão para arrastar. A ordem sincroniza com o PC, que também ganhou "Minha ordem" no menu (no PC ainda não dá para arrastar).
+- **Botão na notificação:** quando há tarefas aguardando resgate, o lembrete diário vem com "Resgatar tudo", que abre o app e resgata.
+- **Meta no topo:** agora diz quanto falta ("faltam 110").
+
+## 1.2.1 — ícone do app e nome "Tarefas"
+
+- **O app se chama "Tarefas" no celular** (embaixo do ícone, na lista de apps e nas notificações). É o mesmo app: atualiza por cima, sem perder nada.
 - **Escolha do ícone** (Mais → Configurações → "Ícone do app"): moeda (o de sempre), Cyberpunk, Halloween ou **Automático**, que segue o tema (Cyberpunk com o tema Cyberpunk, abóbora no Halloween de outubro, moeda no resto do ano).
 - A troca acontece quando você sai do app, porque em alguns celulares ela fecha o app. **No Samsung, trocar o ícone costuma tirar o atalho da tela inicial**: o app continua na gaveta de apps, é só arrastar o atalho de novo. Quem não mexer na opção continua com a moeda e nada muda.
 - **Ícone temático do Android 13+:** o ícone agora tem a versão de uma cor, então segue as cores do papel de parede quando "Ícones de apps" estiver ligado em Papel de parede e estilo → Paleta de cores.

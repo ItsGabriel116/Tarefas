@@ -30,7 +30,8 @@ class PlanejarTests(unittest.TestCase):
         self.m.adicionar_tarefa("Lavar", "diaria", "facil")
         planos = notificacoes.planejar(self.m, self.manha, hora=19)
         self.assertEqual(len(planos), 7)
-        id_, quando, _, texto = planos[0]
+        id_, quando, _, texto, acoes = planos[0]
+        self.assertEqual(acoes, [])  # nada aguardando resgate: sem botão
         self.assertEqual((id_, quando), (notificacoes.PRIMEIRO_ID, self.manha.replace(hour=19)))
         self.assertIn("Faltam 2 tarefas recorrentes hoje", texto)
         self.assertEqual([p[0] for p in planos], list(range(notificacoes.PRIMEIRO_ID, notificacoes.PRIMEIRO_ID + 7)))
@@ -54,6 +55,7 @@ class PlanejarTests(unittest.TestCase):
             self.skipTest("este núcleo credita na hora")
         planos = notificacoes.planejar(self.m, self.manha)
         self.assertIn("1 tarefa aguardando resgate", planos[0][3])
+        self.assertEqual(planos[0][4], [notificacoes.ACAO_RESGATAR])  # botão "Resgatar tudo"
 
     def test_depois_da_hora_comeca_amanha(self):
         self.m.adicionar_tarefa("Varrer", "diaria", "facil")
@@ -66,6 +68,13 @@ class PlanejarTests(unittest.TestCase):
         self.m.adicionar_tarefa("Academia", "diaria", "media", dias=[amanha])
         planos = notificacoes.planejar(self.m, self.manha)
         self.assertEqual([p[1].weekday() for p in planos], [amanha])
+
+
+class AcaoTests(unittest.TestCase):
+    def test_acao_tocada(self):
+        self.assertEqual(notificacoes.acao_tocada(mock.MagicMock(data='{"action_id": "resgatar"}')), "resgatar")
+        self.assertEqual(notificacoes.acao_tocada(mock.MagicMock(data='{"action_id": ""}')), "")
+        self.assertEqual(notificacoes.acao_tocada(mock.MagicMock(data="lixo")), "")
 
 
 class NotificadorTests(unittest.TestCase):

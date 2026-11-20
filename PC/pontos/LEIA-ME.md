@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 1.5.0
+# Lista de tarefas — PC 1.5.1
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 

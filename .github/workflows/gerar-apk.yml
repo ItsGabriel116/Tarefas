@@ -415,6 +415,7 @@ jobs:
           flet-android-notifications-patch --project-root build/flutter
           # -B: sem __pycache__ em src/ (senão a segunda passada empacota o app de novo e quebra)
           python -B icones/aplicar_android.py --project-root build/flutter  # ícones alternativos e o temático
+          python -B android/aplicar_extras.py --project-root build/flutter  # atalhos do ícone e widget
           rm -f build/apk/*.apk
           flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
           echo "Gerar o APK levou $((SECONDS - INICIO)) s." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -476,7 +477,8 @@ jobs:
           manifesto = zipfile.ZipFile(sys.argv[1]).read("AndroidManifest.xml")  # binário: os textos ficam em UTF-16
           procurar = ["ScheduledNotificationReceiver", "ScheduledNotificationBootReceiver",
                       "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED",
-                      "lista.icone.Padrao", "lista.icone.Cyberpunk", "lista.icone.Halloween"]  # troca de ícone
+                      "lista.icone.Padrao", "lista.icone.Cyberpunk", "lista.icone.Halloween",  # troca de ícone
+                      "android.app.shortcuts", "lista.widget.WidgetTarefas", "flutter_deeplinking_enabled"]  # atalhos e widget
           faltam = [p for p in procurar if p.encode("utf-16-le") not in manifesto and p.encode() not in manifesto]
           if faltam:
               sys.exit("::error::Faltam no manifesto do APK: " + ", ".join(faltam))

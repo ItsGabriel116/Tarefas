@@ -109,7 +109,7 @@ def main(page: ft.Page):
     os.makedirs(pasta, exist_ok=True)
     caminho = os.path.join(pasta, "dados.json")
     novo = not os.path.exists(caminho)
-    page.title, page.padding = "Lista de tarefas", 0
+    page.title, page.padding = "Tarefas", 0
     if novo:  # sem o lembrete da noite por cima da tela
         preferencias.salvar(os.path.join(pasta, preferencias.ARQUIVO), {"lembrete_resgate": False})
     tela = Tela(page, caminho)
