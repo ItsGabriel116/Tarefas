@@ -2,6 +2,14 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.1.0 — mais rápido (contas, sincronização e lista) e cópias de segurança menores
+
+- **Recalcular só o que mudou:** marcar, resgatar, registrar quantidade e resgatar recompensa continuam a conta de onde ela parou, em vez de reler o histórico inteiro (com 2 anos de uso: de 14 para 4 ms por ação). Desfazer, sincronizar com mudanças antigas e a virada do dia ainda fazem a conta completa (o resultado é o mesmo; há testes que comparam as duas).
+- **Sincronização mais rápida:** juntar os dados do celular continua a conta do PC e só soma o que chegou (com 2 anos de uso: de ~15 para ~5 ms).
+- **Lista de tarefas mais rápida de desenhar:** as linhas usam peças mais leves do Tk (mesma aparência): 20 tarefas passam de ~260 para ~115 ms, e o programa abre ~30% mais rápido.
+- **Cópias de segurança compactadas:** as cópias automáticas e manuais agora são .json.gz, cerca de 9x menores (com 2 anos de uso: 1,7 MB → 0,19 MB cada). As cópias antigas (.json) continuam aparecendo e podem ser restauradas.
+- **Quantidade:** o trilho da barra de progresso aparece também no modo escuro.
+
 ## PC 2.0.0 — gráfico por mês, tarefas com quantidade e desfazer qualquer ação
 
 - **Gráfico por mês:** em Estatísticas, nova opção "Meses" com os pontos ganhos nos últimos 12 meses.

@@ -234,8 +234,8 @@ class ServidorWifiTests(unittest.TestCase):
         self._post(self._pedido())
         copias = [n for n in os.listdir(self.tmp_pc.name) if n.startswith("dados.antes-da-sinc-")]
         self.assertEqual(len(copias), 1)
-        with open(os.path.join(self.tmp_pc.name, copias[0]), encoding="utf-8") as f:
-            copia = json.load(f)
+        import backups
+        copia = backups.abrir_json(os.path.join(self.tmp_pc.name, copias[0]))  # compactada (.json.gz)
         self.assertEqual(len(copia["eventos"]), 1)  # o histórico do PC de antes da mesclagem está dentro
         self.assertEqual(copia["pontos"], 10)
         self.assertEqual(os.listdir(self.tmp_pc.name).count(copias[0]), 1)
@@ -243,8 +243,7 @@ class ServidorWifiTests(unittest.TestCase):
         # uma segunda sincronização no mesmo dia não sobrescreve a cópia do começo do dia
         _concluir(self.celular, "Outra do celular")
         self._post(self._pedido())
-        with open(os.path.join(self.tmp_pc.name, copias[0]), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["pontos"], 10)
+        self.assertEqual(backups.abrir_json(os.path.join(self.tmp_pc.name, copias[0]))["pontos"], 10)
 
     def test_token_errado_e_recusado(self):
         with self.assertRaises(urllib.error.HTTPError) as erro:

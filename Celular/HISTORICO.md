@@ -2,6 +2,13 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.9.0 — mais rápido e mais leve
+
+- **Recalcular só o que mudou:** marcar, resgatar, registrar quantidade e resgatar recompensa continuam a conta de onde ela parou, em vez de reler o histórico inteiro a cada toque.
+- **Sincronização mais rápida:** juntar os dados do PC continua a conta do celular e só soma o que chegou.
+- **Cópias de segurança compactadas** (.json.gz, ~9x menores); as antigas continuam valendo.
+- **APK menor:** saíram partes de bibliotecas que o app nunca usa (login OAuth do Flet, backend "trio", ferramentas de teste do Flet e suporte a PDF do Pillow), cerca de 0,8 MB.
+
 ## 1.8.0 — gráfico por mês, tarefas com quantidade e desfazer qualquer ação
 
 - **Gráfico por mês:** em Estatísticas, nova opção "Meses" (pontos dos últimos 12 meses).

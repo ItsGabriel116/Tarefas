@@ -14,7 +14,7 @@ Regras:
 import copy
 import uuid
 
-from dados import ABAS, CONFIG_LOCAL, CONFIG_SINC, PADRAO, VERSAO_DADOS, instante, reconstruir
+from dados import ABAS, CONFIG_LOCAL, CONFIG_SINC, PADRAO, VERSAO_DADOS, herdar_incremental, instante, reconstruir
 
 
 CAMPOS = {
@@ -34,9 +34,22 @@ def copiar_dados(d):
     copiadas, não cada evento. O resto (tarefas, recompensas, configurações) é copiado em profundidade.
     Com um histórico de anos, isso evita copiar dezenas de milhares de dicionários a cada sincronização.
     """
-    r = {chave: copy.deepcopy(valor) for chave, valor in d.items() if chave not in ("eventos", "historico")}
+    r = {chave: copy.deepcopy(valor) for chave, valor in d.items()
+         if chave not in ("eventos", "historico", "estatisticas")}
+    est = d.get("estatisticas")
+    if isinstance(est, dict):  # um dicionário simples por dia de uso: copiar direto é ~10x mais rápido que deepcopy
+        r["estatisticas"] = {k: ({dia: dict(v) for dia, v in valor.items()} if k == "dias" and isinstance(valor, dict)
+                                 else copy.deepcopy(valor)) for k, valor in est.items()}
     r["eventos"] = list(d.get("eventos") or [])
     r["historico"] = list(d.get("historico") or [])
+    return r
+
+
+def copiar_para_mesclar(d):
+    """copiar_dados + a conta incremental de `d` passa para a cópia: a mesclagem (em outra thread) só soma os
+    eventos que chegarem, em vez de reler o histórico inteiro."""
+    r = copiar_dados(d)
+    herdar_incremental(r, d)
     return r
 
 
@@ -120,6 +133,7 @@ def mesclar(local, remoto, retornar_alteracao=False):
     if not r["historico"]:
         r["historico"] = outro["historico"]
 
+    herdar_incremental(r, local)  # a conta continua da do local: só os eventos que chegaram (se vieram no fim)
     reconstruir(r)
     mudou = r != local
     return (r, mudou) if retornar_alteracao else r

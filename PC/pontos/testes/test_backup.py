@@ -26,15 +26,15 @@ class BackupTests(unittest.TestCase):
         return t["id"]
 
     def arquivos(self, prefixo=""):
-        return sorted(n for n in os.listdir(self.tmp.name) if n.startswith(prefixo) and n.endswith(".json"))
+        return sorted(n for n in os.listdir(self.tmp.name)
+                      if n.startswith(prefixo) and n.endswith((".json", ".json.gz")))
 
     # ---------- criar ----------
     def test_backup_diario_e_completo_e_so_um_por_dia(self):
         self.concluir("A")
         destino = self.m.backup_diario()
-        self.assertEqual(os.path.basename(destino), f"dados.backup-{date.today().isoformat()}.json")
-        with open(destino, encoding="utf-8") as f:
-            d = json.load(f)
+        self.assertEqual(os.path.basename(destino), f"dados.backup-{date.today().isoformat()}.json.gz")
+        d = backups.abrir_json(destino)  # compactada
         self.assertEqual(len(d["eventos"]), len(self.m.d["eventos"]))  # com o histórico dentro
         self.assertIsNone(self.m.backup_diario())  # segunda chamada no mesmo dia não faz nada
         self.assertEqual(len(self.arquivos("dados.backup-")), 1)
@@ -45,14 +45,13 @@ class BackupTests(unittest.TestCase):
         self.m.backup_diario()
         nomes = self.arquivos("dados.backup-")
         self.assertEqual(len(nomes), backups_manter("dados.backup-"))
-        self.assertIn(f"dados.backup-{date.today().isoformat()}.json", nomes)
+        self.assertIn(f"dados.backup-{date.today().isoformat()}.json.gz", nomes)
         self.assertNotIn("dados.backup-2026-01-01.json", nomes)
 
     def test_copia_antes_de_mesclar_e_completa(self):
         self.concluir("A")
         destino = self.m.copia_antes_de_mesclar()
-        with open(destino, encoding="utf-8") as f:
-            self.assertEqual(len(json.load(f)["eventos"]), 1)
+        self.assertEqual(len(backups.abrir_json(destino)["eventos"]), 1)
 
     def test_backup_manual_nao_conta_como_diario(self):
         manual = self.m.backup_manual()
@@ -101,8 +100,7 @@ class BackupTests(unittest.TestCase):
         copia = self.m.backup_manual()
         self.m.definir_tema(modo="light")
         id_antes = self.m.d["dispositivo_id"]
-        with open(copia, encoding="utf-8") as f:
-            d = json.load(f)
+        d = backups.abrir_json(copia)
         d["config"]["tema"]["modo"] = "dark"
         d["dispositivo_id"] = "outro-aparelho"
         with open(copia, "w", encoding="utf-8") as f:
@@ -111,6 +109,31 @@ class BackupTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(self.m.d["config"]["tema"]["modo"], "light")
         self.assertEqual(self.m.d["dispositivo_id"], id_antes)
+
+    def test_copias_compactadas_sao_bem_menores_e_as_antigas_continuam_valendo(self):
+        for i in range(30):
+            self.concluir(f"Tarefa {i}")
+        nova = self.m.backup_manual()
+        self.assertTrue(nova.endswith(".json.gz"))
+        antiga = os.path.join(self.tmp.name, "dados.backup-manual-20200101-000000.json")
+        with open(antiga, "w", encoding="utf-8") as f:
+            json.dump(self.m.d, f)
+        self.assertLess(os.path.getsize(nova) * 3, os.path.getsize(antiga))
+        self.assertEqual(sorted(i["nome"] for i in self.m.listar_backups() if i["tipo"] == "Cópia manual"),
+                         [os.path.basename(antiga), os.path.basename(nova)])
+        self.assertTrue(self.m.restaurar_backup(antiga)[0])
+        self.assertTrue(self.m.restaurar_backup(nova)[0])
+        cortada = os.path.join(self.tmp.name, "dados.backup-manual-20200102-000000.json.gz")
+        with open(nova, "rb") as f, open(cortada, "wb") as g:
+            g.write(f.read()[:200])
+        self.assertFalse(self.m.restaurar_backup(cortada)[0])
+
+    def test_um_por_dia_tambem_com_a_copia_antiga_sem_compactar(self):
+        hoje = os.path.join(self.tmp.name, f"dados.backup-{date.today().isoformat()}.json")
+        with open(hoje, "w", encoding="utf-8") as f:
+            json.dump(self.m.d, f)
+        self.m.backup_diario()
+        self.assertEqual(self.arquivos("dados.backup-"), [os.path.basename(hoje)])
 
     def test_restaurar_recusa_arquivo_ruim_sem_mexer_nos_dados(self):
         self.concluir("A")
