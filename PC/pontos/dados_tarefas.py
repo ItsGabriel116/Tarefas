@@ -10,6 +10,12 @@ from regras import (
 
 
 _MANTER = object()  # editar_tarefa: argumento não informado = mantém o valor atual
+MAX_NOTAS = 2000  # anotações de uma tarefa (texto livre: detalhes, links, endereços)
+
+
+def notas_validas(texto):
+    """Anotações: texto livre sem espaços sobrando nas pontas, até MAX_NOTAS caracteres ("" = sem anotação)."""
+    return str(texto or "").replace("\r\n", "\n").strip()[:MAX_NOTAS]
 
 
 class TarefasMixin:
@@ -85,7 +91,7 @@ class TarefasMixin:
         return saida
 
     def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None,
-                         lembrete=None, evitar=False):
+                         lembrete=None, evitar=False, notas=""):
         """`evitar`: hábito a evitar (marcar tira os pontos da dificuldade; vira "Outra", sem repetição).
         `lembrete`: hora ("HH:MM") de um lembrete só desta tarefa, ou None."""
         if evitar:
@@ -106,6 +112,7 @@ class TarefasMixin:
             "posicao": ultima + 1000.0,  # "Minha ordem": as novas vão para o fim
             "lembrete": hora_valida(lembrete),
             "evitar": bool(evitar),
+            "notas": notas_validas(notas),
             "concluida": False,
             "concluida_em": None,
             "arquivada": False,
@@ -117,7 +124,7 @@ class TarefasMixin:
         self.salvar()
 
     def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None,
-                      lembrete=_MANTER, evitar=_MANTER):
+                      lembrete=_MANTER, evitar=_MANTER, notas=_MANTER):
         """subtarefas=None mantém as que existem; uma lista substitui. lembrete/evitar não informados: mantêm."""
         t = self._achar("tarefas", id_)
         nome = nome.strip()
@@ -127,6 +134,8 @@ class TarefasMixin:
             t["lembrete"] = hora_valida(lembrete)
         if evitar is not _MANTER:
             t["evitar"] = bool(evitar)
+        if notas is not _MANTER:
+            t["notas"] = notas_validas(notas)
         if t.get("evitar"):
             tipo, dias, intervalo, limite = "outra", None, None, None
             subtarefas = []

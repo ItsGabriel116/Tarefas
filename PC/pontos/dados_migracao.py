@@ -45,6 +45,7 @@ class MigracaoMixin:
             t.setdefault("subtarefas", [])
             t.setdefault("lembrete", None)
             t.setdefault("evitar", False)
+            t.setdefault("notas", "")
             t.setdefault("ultima_conclusao", None)
             t.setdefault("concluida", False)
             t.setdefault("concluida_em", None)

@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.6.2 — anotações nas tarefas
+
+- **Anotações:** campo "Anotações" no Editar tarefa (detalhes, links, endereço; até 2000 caracteres). A linha da tarefa ganha a etiqueta "Anotações": passe o mouse para ver o começo, clique para abrir o texto inteiro (selecionável), com um botão para cada link e "Editar". Sincroniza com o celular.
+
 ## PC 1.6.1 — "Buscar atualização" funcionando em todo Windows
 
 - **Corrigido:** "Buscar atualização" falhava com "CERTIFICATE_VERIFY_FAILED ... unable to get issuer certificate" em alguns computadores. O Windows só baixa certos certificados raiz quando um navegador precisa deles, e o programa não disparava esse download. Agora o .exe leva a lista de certificados do pacote certifi e usa as duas (a do Windows continua valendo, para antivírus que inspecionam HTTPS).
