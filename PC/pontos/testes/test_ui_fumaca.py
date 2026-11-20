@@ -1031,7 +1031,7 @@ class InterfaceFumacaTests(unittest.TestCase):
     def test_menu_principal_fica_a_esquerda_por_padrao_e_troca_a_aba(self):
         from ui_base import BarraLateral
         app = self._abrir()
-        app.update_idletasks()
+        app.update()  # os widgets são desenhados quando o Tk fica ocioso (ui_base: desenho adiado)
         self.assertIsInstance(app._nav_abas, BarraLateral)
         self.assertTrue(app._menu_na_lateral())
         nav, painel = app._nav_abas, app.abas

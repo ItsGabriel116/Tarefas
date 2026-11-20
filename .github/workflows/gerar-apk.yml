@@ -480,17 +480,19 @@ jobs:
           sl = [n for n in apk.namelist() if n.endswith("stdlib.zip")]
           if sl:
               sys.path.insert(0, "Celular/android")
-              from enxugar_stdlib import FORA
+              from enxugar_stdlib import FORA, FORA_NATIVOS
               topos = {n.split("/")[0].removesuffix(".pyc").removesuffix(".py")
                        for n in zipfile.ZipFile(io.BytesIO(apk.read(sl[0]))).namelist()}
+              topos |= {n.split("/")[0].split(".")[0] for n in topos if ".cpython-" in n}  # marcas .soref dos nativos
               essenciais = {"asyncio", "encodings", "json", "logging", "concurrent", "email", "http", "ssl", "decimal"}
               if essenciais - topos:
                   sys.exit("::error::Faltam módulos essenciais no stdlib.zip: " + ", ".join(sorted(essenciais - topos)))
-              ficou = sorted(set(FORA) & topos)
+              ficou = sorted((set(FORA) | set(FORA_NATIVOS)) & topos)
               if ficou:
                   print("::warning::A biblioteca padrão não foi enxugada: " + ", ".join(ficou))
               else:
-                  print(f"Biblioteca padrão enxuta: ok ({len(FORA)} módulos fora, o essencial continua).")
+                  print(f"Biblioteca padrão enxuta: ok ({len(FORA)} módulos e {len(FORA_NATIVOS)} nativos fora,"
+                        " o essencial continua).")
           PY
 
       # Sem os receptores no manifesto, os lembretes agendados nunca disparariam (e sumiriam ao reiniciar o celular).

@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.4.0 — janela aparece mais rápido
+
+- **Cada parte da tela é desenhada uma vez só:** os botões, textos e barras eram redesenhados a cada ajuste de tamanho enquanto a janela se montava (614 desenhos para 145 peças). Agora os pedidos se juntam e cada peça é desenhada uma vez quando a janela está pronta para pintar: a montagem passa de ~400 para ~285 ms e a janela aparece ~80 ms antes. Vale também ao trocar de aba e redesenhar listas.
+
 ## PC 2.3.0 — sem faixas pretas nas tarefas, tela de abertura e cabeçalho mais leve
 
 - **Correção:** com os fundos escuros mais fortes (Ônix, por exemplo), o nome e a bolinha de cada tarefa (e o "+N" de pontos) apareciam numa faixa preta ao abrir o programa, que só sumia ao passar o mouse. A cor de fundo era escurecida duas vezes; agora fica igual à do cartão desde o começo.
