@@ -17,12 +17,9 @@ import json
 import logging
 import os
 import re
-import ssl
 import subprocess
 import sys
 import tempfile
-import urllib.error
-import urllib.request
 
 import partes_pc
 
@@ -44,6 +41,7 @@ def contexto_ssl():
     os do pacote certifi, que vem dentro do .exe. Só os do Windows às vezes não bastam: o Windows baixa certificados
     raiz sob demanda (quando um navegador precisa), e o Python não dispara esse download, o que dava
     "CERTIFICATE_VERIFY_FAILED: unable to get issuer certificate"."""
+    import ssl  # as bibliotecas de rede só carregam quando o programa procura ou baixa
     global _CONTEXTO
     if _CONTEXTO is None:
         ctx = ssl.create_default_context()
@@ -57,10 +55,12 @@ def contexto_ssl():
 
 
 def _opener(*extras):
+    import urllib.request
     return urllib.request.build_opener(urllib.request.HTTPSHandler(context=contexto_ssl()), *extras)
 
 
 def _sem_conexao(erro):
+    import ssl
     motivo = getattr(erro, "reason", erro)
     if isinstance(motivo, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(motivo):
         return ErroAtualizacao("o Windows não confirmou o certificado do GitHub (um antivírus que inspeciona "
@@ -113,6 +113,7 @@ def _erro_http(erro):
 
 
 def _abrir(req, tempo, opener=None):
+    import urllib.error
     try:
         return (opener or _opener()).open(req, timeout=tempo)
     except urllib.error.HTTPError as erro:
@@ -159,6 +160,7 @@ def _dados_do_ativo(ativo):
 
 
 def buscar_ultima(repo, token, api=API, tempo=15):
+    import urllib.request
     req = urllib.request.Request(f"{api}/repos/{repo}/releases?per_page=50",
                                  headers=_cabecalhos(token, "application/vnd.github+json"))
     with _abrir(req, tempo) as resp:
@@ -181,19 +183,26 @@ def procurar_atualizacao(repo, token, versao_atual, api=API):
     return None, f"O programa já está na versão mais recente ({versao_atual})."
 
 
-class _NaoSeguir(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
+def _nao_seguir():
+    """Um tratador que não segue o redirecionamento (o link temporário do GitHub é aberto à mão, sem o token)."""
+    import urllib.request
+
+    class _NaoSeguir(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+    return _NaoSeguir()
 
 
 def baixar(repo, token, info, destino, progresso=None, api=API, tempo=30):
     """Baixa o ativo (`info`: asset_id, tamanho, sha256) para `destino` e confere o SHA-256. O GitHub responde com
     um link temporário (sem o token: mandar o token para lá faz o download falhar), então o redirecionamento é
     seguido à mão."""
+    import urllib.error
+    import urllib.request
     req = urllib.request.Request(f"{api}/repos/{repo}/releases/assets/{info['asset_id']}",
                                  headers=_cabecalhos(token, "application/octet-stream"))
     try:
-        resposta = _opener(_NaoSeguir).open(req, timeout=tempo)
+        resposta = _opener(_nao_seguir()).open(req, timeout=tempo)
     except urllib.error.HTTPError as erro:
         try:
             local = erro.headers.get("Location") if erro.code in (301, 302, 303, 307, 308) else None
