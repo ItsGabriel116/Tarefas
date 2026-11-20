@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.2.0 — APK menor
+
+- **APK ~0,7 MB menor:** os codecs de texto chinês, japonês e coreano e o compressor zstd do Python (bibliotecas nativas que o app nunca usa) ficam fora do APK.
+
 ## 2.1.0 — APK menor
 
 - **APK ~1 MB menor (31,1 → ~30 MB):** partes da biblioteca padrão do Python que o app nunca usa (ferramentas de teste, depurador, multiprocessamento, e-mail por IMAP/SMTP, etc.) ficam fora do APK.
