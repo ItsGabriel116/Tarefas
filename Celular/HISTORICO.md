@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.1.0 — APK menor
+
+- **APK ~1 MB menor (31,1 → ~30 MB):** partes da biblioteca padrão do Python que o app nunca usa (ferramentas de teste, depurador, multiprocessamento, e-mail por IMAP/SMTP, etc.) ficam fora do APK.
+
 ## 2.0.0 — abertura, desfazer e Constância mais rápidos
 
 - **Abrir mais rápido:** se o arquivo de histórico é exatamente o que o app gravou (selo SHA-256 guardado no dados.json), ele não é conferido registro por registro de novo ao abrir.
