@@ -162,11 +162,22 @@ def _interpolar(x, pontos):
 
 def cor_no_fundo(cor, fundo):
     """A mesma cor vista no `fundo` escolhido (só cinzas escuros mudam; o resto volta igual). O CustomTkinter
-    pergunta isso a cada pintura de cada widget, então o resultado fica guardado."""
+    pergunta isso a cada pintura de cada widget, então o resultado fica guardado.
+
+    Uma cor que já é resultado desta conversão volta igual: um widget do CustomTkinter dentro de um tk.Frame
+    comum (quadro_leve) herda o "bg" já convertido, e convertê-lo de novo escurecia o fundo até o preto."""
     try:
-        return _cor_no_fundo_guardada(cor, fundo)
+        if (cor, fundo) in _JA_CONVERTIDAS:
+            return cor
+        saida = _cor_no_fundo_guardada(cor, fundo)
     except TypeError:  # cor que não pode ser chave de cache (lista, por exemplo)
         return _calcular_cor_no_fundo(cor, fundo)
+    if saida != cor:
+        _JA_CONVERTIDAS.add((saida, fundo))
+    return saida
+
+
+_JA_CONVERTIDAS = set()  # (cor já convertida, fundo)
 
 
 def _calcular_cor_no_fundo(cor, fundo):

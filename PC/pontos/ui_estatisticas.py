@@ -388,7 +388,7 @@ class EstatisticasMixin:
             import ui_avisos as avisos
             avisos.aviso("Lista de tarefas", f"Não consegui salvar o arquivo: {erro}")
             return None
-        if hasattr(self, "lbl_aviso"):
+        if getattr(self, "_ui_construida", False):
             self._avisar(f"Histórico exportado: {os.path.basename(caminho)}")
         return caminho
 
