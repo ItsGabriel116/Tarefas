@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 1.7.0
+# Lista de tarefas — PC 1.8.0
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -103,6 +103,12 @@ Em Configurações, "Lembrete diário (notificação do Windows)" e a hora. Uma 
 - **ⓘ na linha da tarefa:** quantas vezes foi feita (no mês, em 30 dias, no total), a sequência dela e as últimas vezes com data e hora. A linha mostra "feita às HH:MM"; Estatísticas mostra o horário mais produtivo.
 - **Mais ▾ (aba Tarefas):** "Modelos de rotina" guarda um conjunto de tarefas para criar todas de uma vez; "Lixeira" guarda o que foi removido por 30 dias.
 - **Configurações:** "Som ao marcar tarefas e ao resgatar" e "Atalho global Ctrl+Alt+T" (abre a nova tarefa de qualquer programa, mesmo com o programa na bandeja).
+
+## Fixar, pausar, bônus da tarefa, resumo da semana e criar várias
+- **Botão direito numa tarefa:** "Fixar no topo" (★, sempre em cima) e "Pausar…" (vai para Futuras até a data; não avisa nem quebra a sequência).
+- **Bônus da própria recorrente:** +10% com 7 dias seguidos, +20% com 30, +30% com 100 (Configurações, junto do bônus por sequência).
+- **Resumo da semana:** em Estatísticas; abre sozinho uma vez por semana, a partir das 18h do último dia.
+- **Colar uma lista** no "Nova tarefa..." cria uma tarefa por linha.
 
 ## Atalhos de teclado
 F1 mostra a lista no programa. Ctrl+N nova tarefa · Ctrl+F buscar · Ctrl+1/2/3 Recorrentes/Semanais/Outras · Alt+1/2/3 Em aberto/Concluídas/Futuras · Ctrl+Tab próxima aba (Ctrl+Shift+Tab a anterior) · Ctrl+Z desfazer a remoção de uma tarefa · F5 chamar o celular para sincronizar.

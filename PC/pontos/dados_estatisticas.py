@@ -150,13 +150,97 @@ class EstatisticasMixin:
         mes = hoje.strftime("%Y-%m")
         desde = (hoje - timedelta(days=29)).isoformat()
         dias = {e["ts"][:10] for e in feitas}
-        seq, dia = 0, hoje if hoje.isoformat() in dias else hoje - timedelta(days=1)
-        while dia.isoformat() in dias:
-            seq += 1
-            dia -= timedelta(days=1)
+        t = self._achar("tarefas", id_)
+        if t and conta_na_sequencia(t):  # recorrentes: os dias em que ela não estava agendada não quebram
+            seq = self.sequencia_da_tarefa(t, hoje, dias)
+        else:
+            seq, dia = 0, hoje if hoje.isoformat() in dias else hoje - timedelta(days=1)
+            while dia.isoformat() in dias:
+                seq += 1
+                dia -= timedelta(days=1)
         vezes = [(f"{e['ts'][8:10]}/{e['ts'][5:7]}/{e['ts'][:4]}", e["ts"][11:16], e["pontos"]) for e in feitas[-n:]]
         return {"vezes": vezes[::-1], "total": len(feitas), "no_mes": sum(1 for e in feitas if e["ts"][:7] == mes),
                 "nos_30_dias": sum(1 for e in feitas if e["ts"][:10] >= desde), "sequencia": seq}
+
+    def semana_do_resumo(self, agora=None):
+        """O início da semana que o resumo mostra: a semana atual a partir das 18h do último dia dela; antes disso,
+        a semana anterior (já fechada)."""
+        agora = agora or datetime.now()
+        inicio = self._inicio_semana_de(agora.date())
+        if agora.date() == inicio + timedelta(days=6) and agora.hour >= 18:
+            return inicio
+        return inicio - timedelta(days=7)
+
+    def resumo_da_semana(self, inicio=None):
+        """Resumo de uma semana (começando em `inicio`): pontos ganhos e tarefas feitas (e os da semana anterior),
+        o melhor dia, a recorrente mais esquecida e a sequência. Datas em date."""
+        inicio = inicio or self.semana_do_resumo()
+        fim = inicio + timedelta(days=6)
+        por_dia = self.d["estatisticas"]["dias"]
+
+        def somar(ini):
+            ganhos = tarefas = 0
+            for i in range(7):
+                b = por_dia.get((ini + timedelta(days=i)).isoformat()) or {}
+                ganhos += b.get("ganhos", 0)
+                tarefas += b.get("tarefas", 0)
+            return ganhos, tarefas
+
+        pontos, tarefas = somar(inicio)
+        pontos_ant, tarefas_ant = somar(inicio - timedelta(days=7))
+        melhor = None
+        for i in range(7):
+            dia = inicio + timedelta(days=i)
+            g = (por_dia.get(dia.isoformat()) or {}).get("ganhos", 0)
+            if g > 0 and (melhor is None or g > melhor[1]):
+                melhor = (dia, g)
+        feitas = {}
+        de, ate = inicio.isoformat(), fim.isoformat()
+        for e in _analisar(self.d)[0]:
+            if e["tipo"] == "concluir" and de <= e["ts"][:10] <= ate:
+                feitas.setdefault(e.get("tarefa"), set()).add(e["ts"][:10])
+        esquecida = None
+        for t in self.d["tarefas"]:
+            if not conta_na_sequencia(t) or (t.get("criada_em") or "")[:10] > de:
+                continue
+            programados = sum(1 for i in range(7)
+                              if any(x is t for x in self._diarias_do_dia(inicio + timedelta(days=i))))
+            if not programados:
+                continue
+            fez = len(feitas.get(t["id"], ()))
+            falta = programados - fez
+            if falta > 0 and (esquecida is None or falta > esquecida["faltou"]):
+                esquecida = {"nome": t["nome"], "feitas": fez, "programadas": programados, "faltou": falta}
+        variacao = None if not pontos_ant else round((pontos - pontos_ant) * 100 / pontos_ant)
+        return {"inicio": inicio, "fim": fim, "pontos": pontos, "tarefas": tarefas, "pontos_anterior": pontos_ant,
+                "tarefas_anterior": tarefas_ant, "variacao": variacao, "melhor_dia": melhor, "esquecida": esquecida,
+                "sequencia": self.sequencia_atual()}
+
+    DIAS_DA_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+
+    def texto_resumo_da_semana(self, r=None):
+        """O resumo em linhas de texto (igual no PC e no celular)."""
+        r = r or self.resumo_da_semana()
+        def fmt_num(v):
+            return str(int(v)) if float(v).is_integer() else f"{v:.1f}".replace(".", ",")
+        linhas = [f"Semana de {r['inicio'].strftime('%d/%m')} a {r['fim'].strftime('%d/%m')}",
+                  f"{fmt_num(r['pontos'])} pontos · {r['tarefas']} tarefa{'s' if r['tarefas'] != 1 else ''} feita{'s' if r['tarefas'] != 1 else ''}"]
+        if r["variacao"] is not None:
+            sinal = "+" if r["variacao"] >= 0 else "−"
+            linhas.append(f"{sinal}{abs(r['variacao'])}% de pontos em relação à semana anterior ({fmt_num(r['pontos_anterior'])})")
+        elif r["pontos"]:
+            linhas.append("Na semana anterior não houve pontos.")
+        if r["melhor_dia"]:
+            dia, g = r["melhor_dia"]
+            linhas.append(f"Melhor dia: {self.DIAS_DA_SEMANA[dia.weekday()]} {dia.strftime('%d/%m')} (+{fmt_num(g)})")
+        if r["esquecida"]:
+            e = r["esquecida"]
+            linhas.append(f"Mais esquecida: {e['nome']} ({e['feitas']} de {e['programadas']} dias)")
+        elif r["tarefas"]:
+            linhas.append("Nenhuma recorrente esquecida. Muito bem!")
+        if r["sequencia"] > 1:
+            linhas.append(f"Sequência atual: {r['sequencia']} dias")
+        return linhas
 
     def horario_produtivo(self, dias=60, hoje=None):
         """Em que hora você mais marca tarefas (últimos `dias` dias): {"por_hora": [24 contagens], "hora", "parte"}

@@ -109,6 +109,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self._mostrar_aviso_recuperacao(self.dados.aviso_recuperacao)
         else:
             self.lembrar_resgate()
+            self.conferir_resumo_semana()
         try:
             self.page.on_app_lifecycle_state_change = self._ao_mudar_ciclo
         except Exception:
@@ -150,6 +151,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         if "resume" in estado:
             self.pedir_sincronizacao()
             self.lembrar_resgate()
+            self.conferir_resumo_semana()
         elif "pause" in estado or "hide" in estado:
             self.aplicar_icone()
 
