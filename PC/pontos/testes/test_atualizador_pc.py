@@ -129,7 +129,7 @@ class CertificadosTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"certifi": falso}), \
                 mock.patch.object(ssl.SSLContext, "load_verify_locations") as carregar:
             ctx = a.contexto_ssl()
-        carregar.assert_called_once_with(cafile="/caminho/cacert.pem")
+        carregar.assert_any_call(cafile="/caminho/cacert.pem")  # no Windows, também carrega os do sistema
         self.assertIsInstance(ctx, ssl.SSLContext)
         a._CONTEXTO = None
 
