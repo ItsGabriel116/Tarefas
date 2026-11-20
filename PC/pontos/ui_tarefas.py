@@ -11,7 +11,7 @@ import logging
 import ui_avisos as avisos
 from PIL import Image, ImageOps
 from dados import (
-    DIFICULDADES, nome_contem, ORDENS_TAREFAS, limite_da_tarefa, resumo_dias, resumo_intervalo, resumo_limite,
+    DIFICULDADES, nome_contem, ORDENS_TAREFAS, limite_da_tarefa, links_do_texto, resumo_dias, resumo_intervalo, resumo_limite,
     resumo_recorrencia, rodada_da_semana, subtarefa_feita, subtarefas_feitas, texto_progresso, texto_proxima, TIPOS,
 )
 from ui_base import (
@@ -881,7 +881,7 @@ class TarefasMixin:
             texto_progresso(t) if recorrente else None,
             rodada_da_semana(self.dados.d, t), self.dados.pode_desfazer_reativacao(t["id"]),
             subtarefas_feitas(self.dados.d, t),
-            bool(t.get("evitar")), t.get("deslizes_hoje", 0), t.get("lembrete"), self._ordem_manual(),
+            bool(t.get("evitar")), t.get("deslizes_hoje", 0), t.get("lembrete"), t.get("notas"), self._ordem_manual(),
         )
 
     def _ordem_manual(self):
@@ -1448,9 +1448,11 @@ class TarefasMixin:
         repete = t["tipo"] == "diaria" or com_limite
         if repete:  # repetição (dias, intervalo ou limite de vezes), abaixo do nome
             self._etiquetas_repeticao(bloco, t, (RECUO_ETIQUETAS, 0))
-        if (rodada > 1 and not repete) or total_subs or t.get("lembrete"):
+        if (rodada > 1 and not repete) or total_subs or t.get("lembrete") or t.get("notas"):
             sub = ctk.CTkFrame(bloco, fg_color="transparent")
             sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
+            if t.get("notas"):
+                self._etiqueta_notas(sub, t)
             if t.get("lembrete"):
                 etq = self._etiqueta(sub, f"Lembrete {t['lembrete']}", cor_texto=TEXTO_SUAVE)
                 etq.pack(side="left", padx=(0, 6))
@@ -1497,6 +1499,8 @@ class TarefasMixin:
         ).pack(side="left", fill="x", expand=True, padx=(ESPACO_ITENS + LADO_BOLINHA + ESPACO_ITENS, 0))
         sub = ctk.CTkFrame(bloco, fg_color="transparent")
         sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
+        if t.get("notas"):
+            self._etiqueta_notas(sub, t)
         self._etiqueta(sub, "Hábito a evitar", cor_texto=COR_EVITAR).pack(side="left", padx=(0, 6))
         self._etiqueta(sub, f"{vezes}x hoje" if vezes else "Nenhuma vez hoje", cor_texto=TEXTO_SUAVE).pack(side="left")
         bloco.elevar_cantos()
@@ -1579,6 +1583,45 @@ class TarefasMixin:
         self.dados.mover_tarefa(arrasto["id"], anterior, proximo)
         self.atualizar_tarefas()
         return ordem
+
+    # ---- anotações ----
+
+    def _etiqueta_notas(self, pai, t):
+        etq = self._etiqueta(pai, "Anotações", cor_texto=TEXTO_SUAVE)
+        etq.pack(side="left", padx=(0, 6))
+        etq.configure(cursor="hand2")
+        etq.bind("<Button-1>", lambda e, i=t["id"]: self._ver_notas(i))
+        previa = t["notas"] if len(t["notas"]) <= 300 else t["notas"][:300] + "…"
+        Dica(etq, previa + "\n(clique para abrir)")
+        return etq
+
+    def _ver_notas(self, id_):
+        """Janela com as anotações da tarefa (texto selecionável) e um botão para cada link."""
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return None
+        janela = ctk.CTkToplevel(self)
+        janela.title(f"Anotações: {t['nome']}")
+        janela.transient(self)
+        texto = ctk.CTkTextbox(janela, width=460, height=220, wrap="word")
+        texto.insert("1.0", t.get("notas") or "")
+        texto.configure(state="disabled")  # dá para selecionar e copiar, não para editar (isso é no ✎)
+        texto.pack(padx=14, pady=(14, 6), fill="both", expand=True)
+        rodape = ctk.CTkFrame(janela, fg_color="transparent")
+        rodape.pack(fill="x", padx=14, pady=(0, 12))
+        import webbrowser
+        for link in links_do_texto(t.get("notas")):
+            rotulo = link if len(link) <= 40 else link[:37] + "…"
+            ctk.CTkButton(rodape, text=f"Abrir {rotulo}", width=10, command=lambda u=link: webbrowser.open(u)).pack(
+                anchor="w", pady=2)
+        botoes = ctk.CTkFrame(rodape, fg_color="transparent")
+        botoes.pack(fill="x", pady=(6, 0))
+        ctk.CTkButton(botoes, text="Editar", width=90, fg_color="transparent", border_width=1, text_color=TEXTO,
+                      command=lambda: (janela.destroy(), self._editar_tarefa(id_))).pack(side="right", padx=(6, 0))
+        ctk.CTkButton(botoes, text="Fechar", width=90, command=janela.destroy).pack(side="right")
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        self._janela_notas = janela
+        return janela
 
     def _desfazer_deslize(self, id_):
         ok, msg = self.dados.desfazer_deslize(id_)

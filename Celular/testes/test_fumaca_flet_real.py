@@ -8,6 +8,11 @@ import os
 import sys
 import tempfile
 import unittest
+
+try:
+    import flet as t_ft
+except ImportError:  # sem o Flet: estes testes são pulados
+    t_ft = None
 from unittest import mock
 
 try:
@@ -411,6 +416,30 @@ class FumacaFletRealTests(unittest.TestCase):
         t.render()
         t.aba, t.sub = 3, "historico"
         t.render()
+
+    def test_anotacoes_no_celular(self):
+        t = self.tela
+        d = t.dados
+        salvos = []
+        t.dialogo = lambda titulo, conteudo, ao_salvar, texto_ok="Salvar": salvos.append((titulo, conteudo, ao_salvar))
+        t.aba, t.sub, t.tipo = 0, None, "outra"
+        t.render()
+        t.dialogo_tarefa()
+        t.campos["nome"].value = "Dentista"
+        t.campos["notas"].value = "Rua X, 10\nAgenda: www.clinica.exemplo.com"
+        salvos[-1][2]()
+        tarefa = next(x for x in d.d["tarefas"] if x["nome"] == "Dentista")
+        self.assertEqual(tarefa["notas"], "Rua X, 10\nAgenda: www.clinica.exemplo.com")
+        t.render()
+        t.ver_notas(tarefa["id"])
+        titulo, conteudo, editar = salvos[-1]
+        self.assertEqual(titulo, "Anotações: Dentista")
+        botoes = [c for c in conteudo.controls if isinstance(c, t_ft.TextButton)]
+        self.assertEqual(len(botoes), 1)
+        t.abrir_endereco = mock.AsyncMock()
+        botoes[0].on_click(None)
+        editar()  # "Editar" abre o formulário com as anotações
+        self.assertEqual(t.campos["notas"].value, tarefa["notas"])
 
     def test_temas_e_fundos(self):
         t = self.tela
