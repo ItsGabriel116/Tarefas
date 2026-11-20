@@ -6,7 +6,8 @@ import copy
 
 from regras import (
     ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, bonus_da_sequencia_da_tarefa, chave_nome, conclusoes_por_tarefa,
-    conta_na_sequencia, data_proxima, fim_do_dia, pausada_em,
+    conta_na_sequencia, data_proxima, fim_do_dia, fmt_quantidade, numero_valido, pausada_em, quantidade_valida,
+    texto_quantidade,
     date, hora_valida, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, subtarefas_feitas, reconstruir,
     timedelta, uuid,
 )
@@ -96,13 +97,14 @@ class TarefasMixin:
         return saida
 
     def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None,
-                         lembrete=None, evitar=False, notas="", salvar=True):
+                         lembrete=None, evitar=False, notas="", salvar=True, quantidade=None):
         """`evitar`: hábito a evitar (marcar tira os pontos da dificuldade; vira "Outra", sem repetição).
         `lembrete`: hora ("HH:MM") de um lembrete só desta tarefa, ou None."""
         if evitar:
             tipo, dias, intervalo, limite, subtarefas = "outra", None, None, None, None
         limite = self._limite_para(tipo, limite)
         intervalo = intervalo_valido(intervalo) if (tipo == "diaria" and not limite) else None
+        quantidade = None if (evitar or limite) else quantidade_valida(quantidade)
         ultima = max([x.get("posicao") or 0.0 for x in self.d["tarefas"]] or [0.0])
         t = {
             "id": uuid.uuid4().hex[:8],
@@ -118,6 +120,7 @@ class TarefasMixin:
             "lembrete": hora_valida(lembrete),
             "evitar": bool(evitar),
             "notas": notas_validas(notas),
+            "quantidade": quantidade,
             "concluida": False,
             "concluida_em": None,
             "arquivada": False,
@@ -131,7 +134,7 @@ class TarefasMixin:
         return t
 
     def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None,
-                      lembrete=_MANTER, evitar=_MANTER, notas=_MANTER):
+                      lembrete=_MANTER, evitar=_MANTER, notas=_MANTER, quantidade=_MANTER):
         """subtarefas=None mantém as que existem; uma lista substitui. lembrete/evitar não informados: mantêm."""
         t = self._achar("tarefas", id_)
         nome = nome.strip()
@@ -154,6 +157,10 @@ class TarefasMixin:
         t["limite"] = limite
         t["intervalo"] = intervalo
         t["dias"] = sorted(set(dias)) if (tipo == "diaria" and dias and not intervalo and not limite) else []
+        if quantidade is not _MANTER:
+            t["quantidade"] = quantidade_valida(quantidade)
+        if t.get("evitar") or limite:
+            t["quantidade"] = None
         if subtarefas is not None:
             t["subtarefas"] = self._subtarefas_de(subtarefas, t.get("subtarefas"))
         self._tocar(t)
@@ -694,6 +701,54 @@ class TarefasMixin:
         reconstruir(self.d)
         self.salvar()
         return True, "Reativação desfeita: a tarefa voltou para Concluídas."
+
+    def registrar_progresso(self, id_, valor):
+        """Tarefa com quantidade: soma `valor` ao que já foi feito no período. Ao chegar na meta, a tarefa fica
+        marcada (aguardando resgate, como ao tocar na caixa). Retorna (ok, mensagem)."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        q = quantidade_valida(t.get("quantidade"))
+        if not q:
+            return False, "Esta tarefa não tem quantidade."
+        v = numero_valido(valor)
+        if v is None:
+            return False, "Digite um número maior que zero (ex.: 500 ou 1,5)."
+        if t.get("concluida") or t.get("resgate_pendente"):
+            return False, "A meta de hoje já foi atingida."
+        unidade = f" {q['unidade']}" if q["unidade"] else ""
+        self._evento("progresso", f"{t['nome']}: +{fmt_quantidade(v)}{unidade}", 0, tarefa=t["id"],
+                     periodo=periodo_da_tarefa(self.d, t), valor=v, oculto=True)
+        reconstruir(self.d)
+        t = self._achar("tarefas", id_)
+        if t["progresso"] + 1e-9 >= q["meta"]:
+            ok, _ = self.alternar_tarefa(id_)  # meta atingida: marca (a pendência e o resgate seguem a regra de sempre)
+            if ok:
+                return True, f"Meta atingida ({texto_quantidade(t)})! Resgate os pontos para finalizar."
+        self.salvar()
+        return True, f"+{fmt_quantidade(v)}{unidade} · {texto_quantidade(t)}"
+
+    def desfazer_progresso(self, id_):
+        """Tira o último registro de quantidade do período (o "−"). Se a tarefa estava marcada só por ter batido a
+        meta (e ainda não foi resgatada), volta para em aberto."""
+        t = self._achar("tarefas", id_)
+        if not t or not t.get("evento_progresso"):
+            return False, "Não há registro para desfazer."
+        if t.get("concluida"):
+            return False, "A tarefa já foi resgatada: desmarque-a primeiro."
+        ev = next((e for e in self.d["eventos"] if e["id"] == t["evento_progresso"]), None)
+        self._evento("desfazer", f"Desfez: {ev['descricao'] if ev else t['nome']}", 0, ref=t["evento_progresso"],
+                     oculto=True)
+        reconstruir(self.d)
+        t = self._achar("tarefas", id_)
+        q = quantidade_valida(t.get("quantidade"))
+        if t.get("resgate_pendente") and q and t["progresso"] + 1e-9 < q["meta"]:
+            t["resgate_pendente"] = False
+            t.pop("resgate_pendente_em", None)
+            t.pop("marcada_as", None)
+            self._tocar(t)
+        self.salvar()
+        return True, texto_quantidade(t) or ""
 
     def registrar_deslize(self, id_):
         """Hábito a evitar: aconteceu mais uma vez. Tira os pontos da tarefa na hora (pode deixar o saldo negativo)."""

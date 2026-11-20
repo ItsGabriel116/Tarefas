@@ -186,9 +186,65 @@ class GeraisInterfaceTests(InterfaceFumacaTests):
             self.assertIsNone(app._conferir_resumo_semana())  # já visto nesta semana
 
 
+@unittest.skipUnless(TEM_TELA, "sem tela disponível para abrir a janela")
+class QuantidadeMesesDesfazerInterfaceTests(InterfaceFumacaTests):
+    def test_quantidade_pela_janela_e_barra(self):
+        app = self._abrir()
+        app.dados.adicionar_tarefa("Beber água", "diaria", "facil", quantidade={"meta": 2000, "unidade": "ml"})
+        t = app.dados.d["tarefas"][-1]
+        app.atualizar_tarefas()
+        app.update_idletasks()
+        janela = app._janela_quantidade(t["id"])
+        janela._campo.insert(0, "abc")
+        self.assertFalse(janela._somar())
+        janela._campo.delete(0, "end")
+        janela._campo.insert(0, "500")
+        self.assertTrue(janela._somar())
+        self.assertEqual(app.dados._achar("tarefas", t["id"])["progresso"], 500)
+        app._desfazer_progresso(t["id"])
+        self.assertEqual(app.dados._achar("tarefas", t["id"])["progresso"], 0)
+        janela = app._janela_quantidade(t["id"])
+        janela._somar(2000)
+        self.assertTrue(app.dados._achar("tarefas", t["id"])["resgate_pendente"])
+        app.update_idletasks()
+
+    def test_dialogo_de_edicao_guarda_a_meta(self):
+        import ui_dialogos
+        self._criar_tarefas(1)
+        app = self._abrir()
+        t = app.dados.d["tarefas"][0]
+        dlg = ui_dialogos.DialogoTarefa(app, t)
+        dlg.ent_meta.insert(0, "20")
+        dlg.ent_unidade.insert(0, "páginas")
+        dlg._ok()
+        self.assertEqual(dlg.resultado["quantidade"], {"meta": 20.0, "unidade": "páginas"})
+
+    def test_grafico_por_mes(self):
+        app = self._abrir()
+        app._selecionar_aba_navegacao("Estatísticas")
+        app.update_idletasks()
+        with mock.patch.object(app.canvas, "winfo_width", return_value=600), \
+                mock.patch.object(app.canvas, "winfo_height", return_value=300):
+            app._mudar_grafico("Meses")
+        self.assertIn("mês", app.lbl_titulo_grafico.cget("text"))
+        self.assertTrue(app.canvas.find_all())
+
+    def test_ctrl_z_desfaz_qualquer_acao(self):
+        self._criar_tarefas(1)
+        app = self._abrir()
+        t = app.dados.d["tarefas"][0]
+        app._alternar(t["id"])
+        self.assertTrue(app.dados._achar("tarefas", t["id"]).get("resgate_pendente"))
+        menu = app._menu_mais_tarefas()
+        self.assertIn("Desfazer a marcação", menu.entrycget(0, "label"))
+        app.focus_set()
+        self.assertEqual(app._atalho_desfazer(), "break")
+        self.assertFalse(app.dados._achar("tarefas", t["id"]).get("resgate_pendente"))
+
+
 # a classe herdada traz os testes da fumaça: tira-os daqui para não rodarem duas vezes
 for _nome in [n for n in dir(InterfaceFumacaTests) if n.startswith("test_")]:
-    for _classe in (NovidadesInterfaceTests, GeraisInterfaceTests):
+    for _classe in (NovidadesInterfaceTests, GeraisInterfaceTests, QuantidadeMesesDesfazerInterfaceTests):
         if _nome not in _classe.__dict__:
             setattr(_classe, _nome, None)
 del _classe, _nome

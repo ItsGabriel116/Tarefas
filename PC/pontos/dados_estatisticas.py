@@ -49,6 +49,21 @@ class EstatisticasMixin:
             saida.append((inicio.strftime("%d/%m"), total))
         return saida
 
+    MESES_CURTOS = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+
+    def serie_meses(self, n=12, hoje=None):
+        """[(rótulo "nov/26", pontos ganhos)] dos últimos n meses (o atual por último)."""
+        hoje = hoje or date.today()
+        por_mes = {}
+        for dia, b in self.d["estatisticas"]["dias"].items():
+            por_mes[dia[:7]] = por_mes.get(dia[:7], 0) + (b.get("ganhos", 0) or 0)
+        saida = []
+        ano, mes = hoje.year, hoje.month
+        for _ in range(n):
+            saida.append((f"{self.MESES_CURTOS[mes - 1]}/{ano % 100:02d}", por_mes.get(f"{ano:04d}-{mes:02d}", 0)))
+            ano, mes = (ano, mes - 1) if mes > 1 else (ano - 1, 12)
+        return saida[::-1]
+
     def frequencia_semanais(self, anteriores=4):
         """Quantas vezes cada tarefa semanal foi feita nesta semana e a média das `anteriores` semanas antes dela
         (conta reativações e semanais com limite). [{'nome', 'esta_semana', 'media'}], em ordem de nome."""

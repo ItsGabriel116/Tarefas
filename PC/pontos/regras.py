@@ -350,6 +350,44 @@ def pausada_em(t, dia=None):
     return bool(ate) and (dia or date.today()).isoformat() <= str(ate)
 
 
+MAX_QUANTIDADE = 1_000_000
+
+
+def numero_valido(texto):
+    """'1,5' / '500' / 2 -> float > 0 (até MAX_QUANTIDADE) ou None."""
+    try:
+        v = float(str(texto).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    return v if 0 < v <= MAX_QUANTIDADE and v == v else None
+
+
+def quantidade_valida(q):
+    """{"meta": 2000, "unidade": "ml"} (tarefa com quantidade: conclui ao somar a meta) ou None."""
+    if not isinstance(q, dict):
+        return None
+    meta = numero_valido(q.get("meta"))
+    if meta is None:
+        return None
+    unidade = " ".join(str(q.get("unidade") or "").split())[:12]
+    return {"meta": meta, "unidade": unidade}
+
+
+def fmt_quantidade(v):
+    """1500.0 -> '1500'; 1.25 -> '1,25'."""
+    v = round(float(v), 2)
+    return str(int(v)) if v.is_integer() else f"{v:g}".replace(".", ",")
+
+
+def texto_quantidade(t):
+    """'1500/2000 ml' (o que já foi feito no período e a meta) ou None."""
+    q = quantidade_valida(t.get("quantidade"))
+    if not q:
+        return None
+    unidade = f" {q['unidade']}" if q["unidade"] else ""
+    return f"{fmt_quantidade(t.get('progresso') or 0)}/{fmt_quantidade(q['meta'])}{unidade}"
+
+
 # Bônus por sequência de uma tarefa recorrente: (dias seguidos, % a mais nos pontos), do maior para o menor
 BONUS_SEQUENCIA_TAREFA = ((100, 30), (30, 20), (7, 10))
 
@@ -676,7 +714,7 @@ def _selo_derivados(d, hoje=None):
             "base": hashlib.sha256(base.encode()).hexdigest()[:16]}
 
 
-_CAMPOS_TAREFA_CALCULO = ("id", "tipo", "dificuldade", "dias", "intervalo", "limite", "evitar", "pausada_ate",
+_CAMPOS_TAREFA_CALCULO = ("id", "tipo", "dificuldade", "dias", "intervalo", "limite", "evitar", "pausada_ate", "quantidade",
                           "criada_em", "subtarefas", "resgate_pendente", "resgate_pendente_em", "arquivada")
 
 
@@ -716,9 +754,13 @@ def reconstruir(d):
     ultima_quebra = ""
     rodadas = {}  # tarefa -> {semana: rodada}, das reativações que valem
     deslizes = {}  # hábito a evitar -> eventos "deslize" de hoje (tiram pontos)
+    progressos = {}  # (tarefa, período) -> eventos "progresso" (tarefas com quantidade)
     for e in efetivos:
         tipo = e["tipo"]
         pontos += e["pontos"]
+        if tipo == "progresso":
+            progressos.setdefault((e.get("tarefa"), e.get("periodo")), []).append(e)
+            continue
         if tipo == "deslize":
             if e["ts"][:10] == hoje_iso:
                 deslizes.setdefault(e.get("tarefa"), []).append(e)
@@ -767,6 +809,13 @@ def reconstruir(d):
         else:
             t.pop("rodadas", None)
         periodo = periodo_da_tarefa(d, t, hoje)
+        if t.get("quantidade"):  # quanto já foi feito no período (e o último registro, para o "−")
+            prog = progressos.get((t["id"], periodo), [])
+            t["progresso"] = round(sum(numero_valido(x.get("valor")) or 0 for x in prog), 4)
+            t["evento_progresso"] = prog[-1]["id"] if prog else None
+        else:
+            t.pop("progresso", None)
+            t.pop("evento_progresso", None)
         lim = limite_da_tarefa(t)
         if lim:  # várias conclusões no período: 'concluída' = limite atingido; o evento é o último (o que o ↶ desfaz)
             evs = multi.get((t["id"], periodo), [])

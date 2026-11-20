@@ -10,7 +10,8 @@ from atalhos_app import numero
 from dados import (
     DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, hora_valida, links_do_texto, nome_contem,
     intervalo_valido, limite_valido,
-    limite_da_tarefa, limite_semanal, parse_data_br, pausada_em, resumo_recorrencia, rodada_da_semana, subtarefa_feita,
+    limite_da_tarefa, limite_semanal, parse_data_br, pausada_em, quantidade_valida, resumo_recorrencia, texto_quantidade,
+    fmt_quantidade, rodada_da_semana, subtarefa_feita,
     subtarefas_feitas, texto_proxima, texto_progresso,
 )
 from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, escala_texto, halloween_ativo, moeda, txt, vibrar
@@ -32,6 +33,11 @@ class TarefasTela:
             txt("Seus pontos", 12, cor=cinza),
             ft.Row([moeda(30), txt(d.pontos, 30, True, key="saldo")], spacing=8, vertical_alignment=centro),
         ], spacing=0)
+        rotulo_desfazer = d.pode_desfazer()
+        if rotulo_desfazer:  # desfazer a última ação (marcar, resgatar, criar, editar, remover…)
+            pontos = ft.Row([pontos, ft.IconButton(icon=ft.Icons.UNDO, tooltip=f"Desfazer {rotulo_desfazer}",
+                                                   on_click=lambda e: self.desfazer_acao(), key="desfazer_acao")],
+                            spacing=4, vertical_alignment=centro)
         topo = [pontos]
         linhas = []
         if info["ativa"]:
@@ -534,6 +540,10 @@ class TarefasTela:
         hora_feita = t.get("feita_as") if feita else (t.get("marcada_as") if aguardando_resgate else None)
         if hora_feita and not evitar:
             detalhes.append((f"feita às {hora_feita}", cinza))
+        qtd = quantidade_valida(t.get("quantidade"))
+        if qtd:
+            detalhes.append((texto_quantidade(t) if not (feita or aguardando_resgate) else
+                             f"meta {fmt_quantidade(qtd['meta'])}{' ' + qtd['unidade'] if qtd['unidade'] else ''}", cinza))
         if t.get("lembrete"):
             detalhes.append((f"lembrete {t['lembrete']}", cinza))
         if t.get("notas"):
@@ -551,6 +561,9 @@ class TarefasTela:
                       ft.PopupMenuItem(content=ft.Text("Soltar do topo" if t.get("fixada") else "Fixar no topo"),
                                        icon=ft.Icons.PUSH_PIN if t.get("fixada") else ft.Icons.PUSH_PIN_OUTLINED,
                                        on_click=lambda e, i=t["id"]: self.fixar_tarefa(i))]
+        if qtd and t.get("evento_progresso") and not feita:
+            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Tirar o último registro"), icon=ft.Icons.REMOVE,
+                                               on_click=lambda e, i=t["id"]: self.desfazer_progresso(i)))
         if pausada:
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Retomar"), icon=ft.Icons.PLAY_ARROW,
                                                on_click=lambda e, i=t["id"]: self.pausar_tarefa(i, None)))
@@ -592,6 +605,9 @@ class TarefasTela:
                 marca = ft.IconButton(icon=ft.Icons.REMOVE_CIRCLE_OUTLINE, icon_color=COR_EVITAR,
                                       tooltip=f"Aconteceu (−{pts} pontos)",
                                       on_click=lambda e, i=t["id"]: self.alternar(i), key=f"tarefa_{t['nome']}")
+            elif qtd and not feita and not aguardando_resgate:  # com quantidade: "+" pergunta quanto fez
+                marca = ft.IconButton(icon=ft.Icons.ADD_CIRCLE_OUTLINE, tooltip="Registrar quanto fez",
+                                      on_click=lambda e, i=t["id"]: self.dialogo_quantidade(i), key=f"tarefa_{t['nome']}")
             elif com_limite and not feita:  # com limite em andamento: "+" registra mais uma vez (pode repetir no mesmo dia)
                 marca = ft.IconButton(icon=ft.Icons.ADD_CIRCLE_OUTLINE, tooltip="Registrar mais uma vez",
                                       on_click=lambda e, i=t["id"]: self.registrar(i), key=f"tarefa_{t['nome']}")
@@ -617,6 +633,10 @@ class TarefasTela:
         coluna = [titulo]
         if trechos:  # alinhada com o texto do título (10 do ponto + 8 de espaço)
             coluna.append(ft.Container(ft.Text(spans=trechos, size=12), padding=ft.Padding.only(left=18)))
+        if qtd:  # barra fina com o quanto já foi feito
+            frac = 1.0 if (feita or aguardando_resgate) else min(1.0, (t.get("progresso") or 0) / qtd["meta"])
+            coluna.append(ft.Container(ft.ProgressBar(value=frac, bar_height=4, border_radius=2),
+                                       padding=ft.Padding.only(left=18, top=2, right=8)))
         if t.get("subtarefas"):
             coluna.append(self._lista_subtarefas(t, fora or feita or aguardando_resgate))
 
@@ -725,6 +745,68 @@ class TarefasTela:
         elif msg:
             self.aviso(msg)
         self.render()
+
+    def desfazer_acao(self):
+        ok, msg = self.dados.desfazer_acao()
+        self._esquecer_linha()
+        self.render()
+        self.aviso(msg)
+        return ok
+
+    def dialogo_quantidade(self, id_):
+        """Tarefa com quantidade: quanto você fez agora (ou um dos atalhos: ¼ e ½ da meta, o que falta)."""
+        t = self.dados._achar("tarefas", id_)
+        q = quantidade_valida((t or {}).get("quantidade"))
+        if not t or not q:
+            return
+        unidade = f" {q['unidade']}" if q["unidade"] else ""
+        campo = ft.TextField(label=f"Fiz mais ({q['unidade'] or 'quantidade'})", keyboard_type=ft.KeyboardType.NUMBER,
+                             autofocus=True, dense=True, key="campo_quantidade")
+        erro = ft.Text("", color=ft.Colors.ERROR, size=12)
+        falta = max(0.0, q["meta"] - (t.get("progresso") or 0))
+        atalhos = []
+        for v in (q["meta"] / 4, q["meta"] / 2, falta):
+            v = round(v, 2) if v < 10 else round(v)
+            if v > 0 and v not in atalhos:
+                atalhos.append(v)
+
+        def usar(v):
+            campo.value = fmt_quantidade(v)
+            self.page.update()
+
+        chips = [ft.OutlinedButton(f"+{fmt_quantidade(v)}{unidade}", on_click=lambda e, x=v: usar(x),
+                                   key=f"qtd_{fmt_quantidade(v)}") for v in atalhos]
+        self.campos = {"quantidade": campo}
+
+        def salvar():
+            with self.dados.lote():
+                ok, msg = self.dados.registrar_progresso(id_, campo.value)
+                if ok and self.prefs.get("resgate_automatico"):
+                    depois = self.dados._achar("tarefas", id_) or {}
+                    if depois.get("resgate_pendente"):
+                        ok, msg = self.dados.resgatar_tarefa(id_)
+            if not ok:
+                erro.value = msg
+                self.page.update()
+                return False
+            depois = self.dados._achar("tarefas", id_) or {}
+            if depois.get("resgate_pendente") or depois.get("concluida"):
+                vibrar(self.page)
+                self.som.tocar("marcar" if depois.get("resgate_pendente") else "resgatar")
+            self._esquecer_linha(id_)
+            self.aviso(msg)
+            return None
+
+        self.dialogo(f"{t['nome']}: {texto_quantidade(t)}",
+                     ft.Column([campo, ft.Row(chips, wrap=True, spacing=6, run_spacing=6), erro], tight=True,
+                               spacing=10, width=320), salvar, "Somar")
+
+    def desfazer_progresso(self, id_):
+        ok, msg = self.dados.desfazer_progresso(id_)
+        self._esquecer_linha(id_)
+        self.render()
+        if msg:
+            self.aviso(msg)
 
     def fixar_tarefa(self, id_):
         fixada = self.dados.fixar_tarefa(id_)
@@ -1020,6 +1102,15 @@ class TarefasTela:
                                 helper="Notificação nesse horário nos dias da tarefa.")
         evitar = ft.Switch(label="Hábito a evitar (marcar tira pontos)", value=bool((t or {}).get("evitar")),
                            key="campo_evitar")
+        q0 = quantidade_valida((t or {}).get("quantidade"))
+        meta_qtd = ft.TextField(label="Meta (opcional)", value=fmt_quantidade(q0["meta"]) if q0 else "", hint_text="2000",
+                                keyboard_type=ft.KeyboardType.NUMBER, dense=True, expand=True, key="campo_meta")
+        unidade_qtd = ft.TextField(label="Unidade", value=(q0 or {}).get("unidade") or "", hint_text="ml", dense=True,
+                                   width=110, max_length=12, key="campo_unidade_qtd")
+        bloco_qtd = ft.Column([ft.Row([meta_qtd, unidade_qtd], spacing=8),
+                               txt("Com meta, você registra quanto fez (+500 ml, +5 páginas) e ela conclui ao chegar "
+                                   "nela (no dia, na semana ou no total). Não vale com “até N vezes”.", 11,
+                                   cor=ft.Colors.ON_SURFACE_VARIANT)], spacing=4)
         notas = ft.TextField(label="Anotações (opcional)", value=(t or {}).get("notas") or "", multiline=True,
                              min_lines=2, max_lines=6, max_length=2000, key="campo_notas",
                              helper="Detalhes, links, endereço… Aparecem em “Ver anotações” no menu ⋮.")
@@ -1087,15 +1178,16 @@ class TarefasTela:
             bloco_dias.visible = tipo.value == "diaria" and not habito
             bloco_semanal.visible = tipo.value == "semanal" and not habito
             subtarefas.visible = not habito
+            bloco_qtd.visible = not habito
             self.page.update()
 
         tipo.on_select = tipo_mudou
         evitar.on_change = tipo_mudou
         if evitar.value:  # editando um hábito: só nome, dificuldade e lembrete
-            tipo.visible = bloco_dias.visible = bloco_semanal.visible = subtarefas.visible = False
+            tipo.visible = bloco_dias.visible = bloco_semanal.visible = subtarefas.visible = bloco_qtd.visible = False
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
         self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana, "subtarefas": subtarefas,
-                       "lembrete": lembrete, "evitar": evitar, "notas": notas}
+                       "lembrete": lembrete, "evitar": evitar, "notas": notas, "meta": meta_qtd, "unidade_qtd": unidade_qtd}
 
         def salvar():
             if not (nome.value or "").strip():
@@ -1105,6 +1197,12 @@ class TarefasTela:
             hora = hora_valida(lembrete.value)
             if (lembrete.value or "").strip() and not hora:
                 erro.value = "Hora do lembrete inválida (use, por exemplo, 08:00 ou 21h30)."
+                self.page.update()
+                return False
+            texto_meta = (meta_qtd.value or "").strip()
+            quantidade = quantidade_valida({"meta": texto_meta, "unidade": unidade_qtd.value}) if texto_meta else None
+            if texto_meta and not quantidade:
+                erro.value = "Meta: um número maior que zero (ex.: 2000 ou 1,5)."
                 self.page.update()
                 return False
             if hora and not self.prefs.get("notificacoes"):
@@ -1172,12 +1270,12 @@ class TarefasTela:
             itens = (subtarefas.value or "").splitlines()
             if t:
                 self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias, intervalo, limite, subtarefas=itens,
-                                         lembrete=hora, evitar=False, notas=notas.value)
+                                         lembrete=hora, evitar=False, notas=notas.value, quantidade=quantidade)
             else:
                 self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias, intervalo, limite,
-                                            subtarefas=itens, lembrete=hora, notas=notas.value)
+                                            subtarefas=itens, lembrete=hora, notas=notas.value, quantidade=quantidade)
                 self.tipo = tipo.value
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
-                     ft.Column([nome, evitar, tipo, dif, bloco_dias, bloco_semanal, lembrete, subtarefas, notas, erro],
+                     ft.Column([nome, evitar, tipo, dif, bloco_dias, bloco_semanal, bloco_qtd, lembrete, subtarefas, notas, erro],
                                tight=True, spacing=12, width=340), salvar)

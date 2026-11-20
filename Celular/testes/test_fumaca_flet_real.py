@@ -540,6 +540,47 @@ class FumacaFletRealTests(unittest.TestCase):
         t.aba, t.sub = 3, "config"
         t.render()
 
+    def test_quantidade_meses_e_desfazer_no_celular(self):
+        t = self.tela
+        d = t.dados
+        salvos = []
+        t.dialogo = lambda titulo, conteudo, ao_salvar, texto_ok="Salvar": salvos.append((titulo, conteudo, ao_salvar))
+        t.aba, t.sub, t.tipo = 0, None, "diaria"
+        t.render()
+        # formulário com meta e unidade
+        t.dialogo_tarefa()
+        t.campos["nome"].value = "Beber água"
+        t.campos["tipo"].value = "diaria"
+        t.campos["meta"].value = "abc"
+        self.assertIs(salvos[-1][2](), False)
+        t.campos["meta"].value = "2000"
+        t.campos["unidade_qtd"].value = "ml"
+        salvos[-1][2]()
+        agua = next(x for x in d.d["tarefas"] if x["nome"] == "Beber água")
+        self.assertEqual(agua["quantidade"], {"meta": 2000.0, "unidade": "ml"})
+        t.render()
+        # "+" com quantidade
+        t.dialogo_quantidade(agua["id"])
+        t.campos["quantidade"].value = "500"
+        salvos[-1][2]()
+        self.assertEqual(d._achar("tarefas", agua["id"])["progresso"], 500)
+        t.render()
+        t.desfazer_progresso(agua["id"])
+        self.assertEqual(d._achar("tarefas", agua["id"])["progresso"], 0)
+        t.dialogo_quantidade(agua["id"])
+        t.campos["quantidade"].value = "2000"
+        salvos[-1][2]()
+        self.assertTrue(d._achar("tarefas", agua["id"])["resgate_pendente"])
+        t.render()
+        # desfazer a última ação pelo botão do cabeçalho
+        self.assertTrue(d.pode_desfazer())
+        t.desfazer_acao()
+        self.assertFalse(d._achar("tarefas", agua["id"]).get("resgate_pendente"))
+        # gráfico por mês
+        t.aba, t.sub, t.modo_grafico = 2, None, "Meses"
+        t.render()
+        t.modo_grafico = "Semanas"
+
     def test_anotacoes_no_celular(self):
         t = self.tela
         d = t.dados
