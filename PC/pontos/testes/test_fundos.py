@@ -68,6 +68,7 @@ class FundosTests(unittest.TestCase):
                 cartao = ctk.CTkFrame(raiz, fg_color=("gray93", "gray24"))
                 linha = ui_base.quadro_leve(cartao)
                 rotulo = ctk.CTkLabel(linha, text="tarefa")
+                ui_base.descarregar_desenhos()  # o desenho é adiado até o Tk ficar ocioso
                 esperado = cartao._apply_appearance_mode(cartao.cget("fg_color"))
                 self.assertEqual(linha.cget("bg"), esperado, fundo)
                 self.assertEqual(rotulo._canvas.cget("bg"), esperado, fundo)
@@ -97,3 +98,34 @@ class FundosTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DesenhoAdiadoTests(unittest.TestCase):
+    def test_cada_widget_e_desenhado_uma_vez_e_nada_fica_sem_desenho(self):
+        import customtkinter as ctk
+        try:
+            raiz = ctk.CTk()
+        except Exception as erro:  # sem tela
+            self.skipTest(str(erro))
+        try:
+            contagem = {}
+            original = ctk.CTkLabel.__dict__["_draw"].__wrapped__
+
+            def contar(self, no_color_updates=False):
+                contagem[self] = contagem.get(self, 0) + 1
+                return original(self, no_color_updates)
+            ctk.CTkLabel._draw = ui_base._adiar_desenho(contar)
+            try:
+                quadro = ctk.CTkFrame(raiz)
+                quadro.pack(fill="both", expand=True)
+                rotulos = [ctk.CTkLabel(quadro, text=f"r{i}") for i in range(5)]
+                for r in rotulos:
+                    r.configure(text="outro", text_color=("gray10", "gray90"))  # mais pedidos de desenho
+                    r.pack(fill="x")
+                raiz.update()
+            finally:
+                ctk.CTkLabel._draw = ui_base._adiar_desenho(original)
+            self.assertTrue(all(r._canvas.find_all() for r in rotulos))  # todos desenhados
+            self.assertLessEqual(max(contagem[r] for r in rotulos), 2)  # sem o adiamento: 3 ou mais cada
+        finally:
+            raiz.destroy()
