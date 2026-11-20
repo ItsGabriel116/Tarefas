@@ -21,13 +21,23 @@ from dados import Dados
 from icone import desenhar_chama, desenhar_icone_aba, desenhar_moeda
 from ui_base import (
     ALTURA_BANNER, aplicar_tema, BarraLateral, caminho_icone, configurar_log, cor_do_modo,
-    desenhar_icone_desfazer, desenhar_icone_edicao, desenhar_icone_simples, medir_tempo_ui, PainelAbas, TITULO,
+    desenhar_icone_desfazer, desenhar_icone_edicao, desenhar_icone_simples, medir_tempo_ui, PainelAbas, quadro_leve,
+    TITULO,
 )
 from ui_base import _escurecer
 from fontes_app import aplicar_fontes_tk, STATUS_FONTES
 from versao import VERSAO_PC as VERSAO
 
 # Tempos da abertura (ms, exceto SILENCIO_JANELA_S). Eram 350 / 50 x 30 / 80 / 0,25 s antes da 1.3.0.
+def fechar_tela_de_abertura():
+    """Fecha a imagem de abertura que o .exe mostra ao clicar (PyInstaller --splash). Fora do .exe não há nada."""
+    try:
+        import pyi_splash  # só existe no .exe gerado com --splash
+        pyi_splash.close()
+    except Exception:
+        pass
+
+
 ATRASO_REVELAR_MS = 20       # espera antes de começar a revelar a janela
 INTERVALO_REVELAR_MS = 25    # de quanto em quanto tempo confere se a janela já assentou
 TENTATIVAS_REVELAR = 60      # limite (~1,5 s) para não deixar a janela invisível se algo travar
@@ -158,6 +168,7 @@ class AppCoreMixin:
         if self._ui_adiada:
             self.withdraw()
             self._revelar_janela(pintar=False)  # escondida de qualquer jeito; a transparência não pode ficar para quando abrir
+            fechar_tela_de_abertura()
             logging.info("Iniciado na bandeja: a janela será montada só quando for aberta")
         else:
             self._construir()
@@ -272,6 +283,7 @@ class AppCoreMixin:
                 return
         except tk.TclError:
             logging.debug("Não foi possível preparar a janela", exc_info=True)
+        fechar_tela_de_abertura()
         logging.info("Janela visível %.0f ms depois de iniciar", (time.perf_counter() - self._inicio_abertura) * 1000)
 
     def _terminar_revelacao(self):
@@ -280,6 +292,7 @@ class AppCoreMixin:
         except tk.TclError:
             logging.debug("Não foi possível terminar de pintar a janela", exc_info=True)
         self._na_tela()
+        fechar_tela_de_abertura()
         logging.info("Janela visível %.0f ms depois de iniciar", (time.perf_counter() - self._inicio_abertura) * 1000)
 
     def _registrar_estado_da_abertura(self):
@@ -297,6 +310,7 @@ class AppCoreMixin:
     def _mostrar_aviso_recuperacao_dados(self):
         """Informa ao usuário se o JSON principal precisou ser recuperado ou não pôde ser lido."""
         if self._aviso_recuperacao_dados:
+            fechar_tela_de_abertura()  # não pode ficar por cima do aviso
             avisos.aviso(
                 "Verificação dos dados", self._aviso_recuperacao_dados, parent=self
             )
@@ -888,38 +902,50 @@ class AppCoreMixin:
         self.lbl_pontos = ctk.CTkLabel(chip, text="0", font=ctk.CTkFont(family="Roboto", size=28, weight="bold"))
         self.lbl_pontos.pack(side="left", padx=(0, 14))
 
-        # sequência (aparece só se o bônus estiver ativo)
-        self.frm_seq = ctk.CTkFrame(chip, fg_color="transparent")
+        # Sequência, meta e aviso só são montados na primeira vez que aparecem (com o bônus desligado, sem meta e
+        # sem aviso, o cabeçalho fica só com o essencial); os quadros sem cor própria são tk.Frame comuns.
+        self._chip_pontos = chip
+        self._com_banner = com_banner
+        self.frm_seq = self.meta_box = self.aviso = None
+        self._seq_visivel = False
+        self._meta_falta_visivel = False
+        self._meta_imagem_atual = None
+
+    def _garantir_sequencia(self):
+        if self.frm_seq is not None:
+            return
+        self.frm_seq = quadro_leve(self._chip_pontos)
         self.lbl_seq = ctk.CTkLabel(self.frm_seq, text="", font=ctk.CTkFont(family="Roboto", size=14, weight="bold"), anchor="w")
         self.lbl_seq.pack(anchor="w")
-        box_info = ctk.CTkFrame(self.frm_seq, fg_color="transparent")
+        box_info = quadro_leve(self.frm_seq)
         box_info.pack(anchor="w")
         self.lbl_seq_info = ctk.CTkLabel(box_info, text="", font=ctk.CTkFont(family="Roboto", size=12), text_color=("gray30", "gray72"), anchor="w")
         self.lbl_seq_info.pack(side="left")
         self.lbl_seq_moeda = ctk.CTkLabel(box_info, text="", image=self.moeda(14))  # só aparece com "bônus +N"
         self.barra_seq = ctk.CTkProgressBar(self.frm_seq, width=170, height=6)  # recorrentes de hoje já feitas
-        self._seq_visivel = False
 
-        # meta em destaque (lado direito; some quando não há meta)
+    def _garantir_meta(self):
+        """Meta em destaque (lado direito do cabeçalho; some quando não há meta)."""
+        if self.meta_box is not None:
+            return
         self.meta_box = ctk.CTkFrame(
-            self.topo, corner_radius=12, fg_color=("gray85", "gray17") if com_banner else ("gray88", "gray22"),
+            self.topo, corner_radius=12, fg_color=("gray85", "gray17") if self._com_banner else ("gray88", "gray22"),
         )
         # Miniatura da recompensa-meta à esquerda; nome e progresso ficam à direita.
-        self.meta_conteudo = ctk.CTkFrame(self.meta_box, fg_color="transparent")
+        self.meta_conteudo = quadro_leve(self.meta_box)
         self.meta_conteudo.pack(fill="both", expand=True, padx=10, pady=4)
         self.lbl_meta_imagem = ctk.CTkLabel(
             self.meta_conteudo, text="", width=1, height=1, fg_color="transparent",
         )
         self.lbl_meta_imagem.pack(side="left", padx=0)
-        self._meta_imagem_atual = None
-        self.meta_textos = ctk.CTkFrame(self.meta_conteudo, fg_color="transparent")
+        self.meta_textos = quadro_leve(self.meta_conteudo)
         self.meta_textos.pack(side="left", fill="both", expand=True)
         self.lbl_meta_nome = ctk.CTkLabel(
             self.meta_textos, text="", font=ctk.CTkFont(family="Roboto", size=12, weight="bold"), anchor="w",
             height=18,
         )
         self.lbl_meta_nome.pack(fill="x", pady=(0, 1))
-        linha_meta = ctk.CTkFrame(self.meta_textos, fg_color="transparent")
+        linha_meta = quadro_leve(self.meta_textos)
         linha_meta.pack(fill="x")
         self.barra_meta = ctk.CTkProgressBar(linha_meta, width=190)
         self.barra_meta.pack(side="left")
@@ -932,9 +958,11 @@ class AppCoreMixin:
             self.meta_textos, text="", font=ctk.CTkFont(family="Roboto", size=11), text_color=("gray30", "gray70"),
             anchor="w", height=16,
         )
-        self._meta_falta_visivel = False
 
-        # aviso temporário (bônus ganho etc.), no lado direito do cabeçalho
+    def _garantir_aviso(self):
+        """Aviso temporário (bônus ganho etc.), no lado direito do cabeçalho."""
+        if self.aviso is not None:
+            return
         self.aviso = ctk.CTkFrame(self.topo, corner_radius=12, fg_color=("gray85", "gray17"))
         self.lbl_aviso = ctk.CTkLabel(self.aviso, text="", font=ctk.CTkFont(family="Roboto", size=13, weight="bold"))
         self.lbl_aviso.pack(side="left", padx=14, pady=8)

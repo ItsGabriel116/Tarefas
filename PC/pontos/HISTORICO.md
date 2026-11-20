@@ -2,6 +2,12 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.3.0 — sem faixas pretas nas tarefas, tela de abertura e cabeçalho mais leve
+
+- **Correção:** com os fundos escuros mais fortes (Ônix, por exemplo), o nome e a bolinha de cada tarefa (e o "+N" de pontos) apareciam numa faixa preta ao abrir o programa, que só sumia ao passar o mouse. A cor de fundo era escurecida duas vezes; agora fica igual à do cartão desde o começo.
+- **Tela de abertura:** ao clicar no programa aparece na hora uma imagem com a moeda e "Abrindo…", que some quando a janela fica pronta (antes ficava ~1 s sem nada na tela).
+- **Cabeçalho mais leve:** a sequência, a meta e o aviso só são montados quando aparecem, e os quadros sem cor própria usam peças simples do Tk (mesma aparência): o cabeçalho passa de ~50 para ~15 ms quando não há meta nem sequência.
+
 ## PC 2.2.0 — abertura, lista longa, desfazer e Constância mais rápidos
 
 - **Abrir mais rápido:** o dados.json guarda um selo (SHA-256 e tamanho) do arquivo de histórico. Se ao abrir o arquivo é exatamente o que o programa gravou, ele não confere registro por registro de novo (com 2 anos de uso: ~36 → ~22 ms). Se o arquivo foi mexido por fora, a conferência completa continua.

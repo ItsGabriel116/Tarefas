@@ -47,6 +47,34 @@ class FundosTests(unittest.TestCase):
             self.assertLess(max(r, g, b), 70, fundo)  # e ainda é um fundo escuro
             self.assertLess(_nivel(janela), _nivel(ui_base.cor_no_fundo("gray24", fundo)), fundo)
 
+    def test_cor_ja_convertida_nao_e_convertida_de_novo(self):
+        # um CTkLabel dentro de um quadro_leve (tk.Frame) herda o "bg" já convertido; converter de novo
+        # deixava o fundo do nome e da bolinha das tarefas preto até passar o mouse
+        for fundo in ui_base.FUNDOS:
+            for cor in ("gray17", "gray24", "gray29", "#2b2b2b"):
+                uma = ui_base.cor_no_fundo(cor, fundo)
+                self.assertEqual(ui_base.cor_no_fundo(uma, fundo), uma, (fundo, cor))
+
+    def test_rotulo_dentro_de_quadro_leve_tem_o_fundo_do_cartao(self):
+        import customtkinter as ctk
+        try:
+            raiz = ctk.CTk()
+        except Exception as erro:  # sem tela
+            self.skipTest(str(erro))
+        try:
+            ctk.set_appearance_mode("dark")
+            for fundo in ui_base.FUNDOS:
+                ui_base.definir_fundo(fundo)
+                cartao = ctk.CTkFrame(raiz, fg_color=("gray93", "gray24"))
+                linha = ui_base.quadro_leve(cartao)
+                rotulo = ctk.CTkLabel(linha, text="tarefa")
+                esperado = cartao._apply_appearance_mode(cartao.cget("fg_color"))
+                self.assertEqual(linha.cget("bg"), esperado, fundo)
+                self.assertEqual(rotulo._canvas.cget("bg"), esperado, fundo)
+                cartao.destroy()
+        finally:
+            raiz.destroy()
+
     def test_fundo_desconhecido_vira_padrao(self):
         self.assertEqual(ui_base.fundo_valido("nao_existe"), "padrao")
         self.assertEqual(ui_base.fundo_valido(None), "padrao")

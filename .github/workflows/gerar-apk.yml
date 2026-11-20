@@ -416,6 +416,7 @@ jobs:
           # -B: sem __pycache__ em src/ (senão a segunda passada empacota o app de novo e quebra)
           python -B icones/aplicar_android.py --project-root build/flutter  # ícones alternativos e o temático
           python -B android/aplicar_extras.py --project-root build/flutter  # atalhos do ícone e widget
+          python -B android/enxugar_stdlib.py  # partes da biblioteca padrão que o app não usa ficam fora do APK
           rm -f build/apk/*.apk
           flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
           echo "Gerar o APK levou $((SECONDS - INICIO)) s." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -475,6 +476,21 @@ jobs:
                   print("::warning::A limpeza do pyproject não tirou: " + ", ".join(ficou))
               else:
                   print("Limpeza das bibliotecas sem uso: ok (oauthlib e flet/testing fora do APK).")
+          # android/enxugar_stdlib.py: o que saiu da biblioteca padrão (só avisa) e o essencial que tem de ficar (erro)
+          sl = [n for n in apk.namelist() if n.endswith("stdlib.zip")]
+          if sl:
+              sys.path.insert(0, "Celular/android")
+              from enxugar_stdlib import FORA
+              topos = {n.split("/")[0].removesuffix(".pyc").removesuffix(".py")
+                       for n in zipfile.ZipFile(io.BytesIO(apk.read(sl[0]))).namelist()}
+              essenciais = {"asyncio", "encodings", "json", "logging", "concurrent", "email", "http", "ssl", "decimal"}
+              if essenciais - topos:
+                  sys.exit("::error::Faltam módulos essenciais no stdlib.zip: " + ", ".join(sorted(essenciais - topos)))
+              ficou = sorted(set(FORA) & topos)
+              if ficou:
+                  print("::warning::A biblioteca padrão não foi enxugada: " + ", ".join(ficou))
+              else:
+                  print(f"Biblioteca padrão enxuta: ok ({len(FORA)} módulos fora, o essencial continua).")
           PY
 
       # Sem os receptores no manifesto, os lembretes agendados nunca disparariam (e sumiriam ao reiniciar o celular).
