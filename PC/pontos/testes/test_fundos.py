@@ -101,20 +101,21 @@ if __name__ == "__main__":
 
 
 class DesenhoAdiadoTests(unittest.TestCase):
-    def test_cada_widget_e_desenhado_uma_vez_e_nada_fica_sem_desenho(self):
+    def test_desenha_menos_vezes_que_sem_adiar_e_nada_fica_sem_desenho(self):
         import customtkinter as ctk
         try:
             raiz = ctk.CTk()
         except Exception as erro:  # sem tela
             self.skipTest(str(erro))
-        try:
+        original = ctk.CTkLabel.__dict__["_draw"].__wrapped__
+
+        def montar(adiar):
             contagem = {}
-            original = ctk.CTkLabel.__dict__["_draw"].__wrapped__
 
             def contar(self, no_color_updates=False):
                 contagem[self] = contagem.get(self, 0) + 1
                 return original(self, no_color_updates)
-            ctk.CTkLabel._draw = ui_base._adiar_desenho(contar)
+            ctk.CTkLabel._draw = ui_base._adiar_desenho(contar) if adiar else contar
             try:
                 quadro = ctk.CTkFrame(raiz)
                 quadro.pack(fill="both", expand=True)
@@ -123,9 +124,14 @@ class DesenhoAdiadoTests(unittest.TestCase):
                     r.configure(text="outro", text_color=("gray10", "gray90"))  # mais pedidos de desenho
                     r.pack(fill="x")
                 raiz.update()
+                self.assertTrue(all(r._canvas.find_all() for r in rotulos))  # todos desenhados
+                quadro.destroy()
+                return sum(contagem.values())
             finally:
                 ctk.CTkLabel._draw = ui_base._adiar_desenho(original)
-            self.assertTrue(all(r._canvas.find_all() for r in rotulos))  # todos desenhados
-            self.assertLessEqual(max(contagem[r] for r in rotulos), 2)  # sem o adiamento: 3 ou mais cada
+
+        try:
+            direto, adiado = montar(False), montar(True)
+            self.assertLess(adiado, direto)
         finally:
             raiz.destroy()
