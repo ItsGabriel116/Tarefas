@@ -14,6 +14,7 @@ Modelo pronto para sincronizar entre aparelhos:
 import calendar
 import copy
 import functools
+import hashlib
 import json
 import logging
 import time
@@ -604,13 +605,86 @@ def _selo_eventos(d):
     return (len(ev), ev[-1]["id"] if ev else None)
 
 
+def _analise_guardada(d):
+    """A análise da última reconstrução deste mesmo `d`, se os eventos não mudaram desde então; senão faz de novo
+    (e guarda). Devolve o registro {"selo", "duplicados", "dados", "efetivos", "por_tarefa"}."""
+    guardado = _ULTIMA_ANALISE.get(id(d))
+    selo = _selo_eventos(d)
+    if guardado and guardado["selo"] == selo and guardado["dados"] is d:
+        return guardado
+    efetivos, duplicados, _ = _analisar(d)
+    _ULTIMA_ANALISE.clear()
+    registro = _ULTIMA_ANALISE[id(d)] = {"selo": selo, "duplicados": duplicados, "dados": d, "efetivos": efetivos,
+                                         "por_tarefa": None}
+    return registro
+
+
 def duplicados_atuais(d):
     """Ids de eventos duplicados/ignorados. Reaproveita o que `reconstruir` acabou de calcular, se os eventos
     não mudaram desde então; senão analisa de novo."""
-    guardado = _ULTIMA_ANALISE.get(id(d))
-    if guardado and guardado[0] == _selo_eventos(d) and guardado[2] is d:
-        return guardado[1]
-    return _analisar(d)[1]
+    return _analise_guardada(d)["duplicados"]
+
+
+def efetivos_atuais(d):
+    """Os eventos que valem, em ordem de data (o mesmo que _analisar(d)[0]), sem refazer a análise a cada consulta.
+    Não altere a lista devolvida."""
+    return _analise_guardada(d)["efetivos"]
+
+
+def conclusoes_por_tarefa(d):
+    """{id da tarefa: [eventos "concluir" que valem, em ordem de data]}: o índice que o histórico da tarefa, a
+    sequência dela e o bônus usam (montado uma vez por conjunto de eventos). Não altere o que é devolvido."""
+    registro = _analise_guardada(d)
+    if registro["por_tarefa"] is None:
+        indice = {}
+        for e in registro["efetivos"]:
+            if e["tipo"] == "concluir":
+                indice.setdefault(e.get("tarefa"), []).append(e)
+        registro["por_tarefa"] = indice
+    return registro["por_tarefa"]
+
+
+def _assinatura_das_regras():
+    """Muda quando o código das regras muda (versão nova do programa): os valores salvos são recalculados."""
+    try:
+        with open(__file__, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:16]
+    except OSError:
+        return None
+
+
+_REGRAS = _assinatura_das_regras()
+
+
+def _selo_derivados(d, hoje=None):
+    """O que os valores calculados dependem: os eventos (quantos e quais, sem depender da ordem), o dia, a
+    configuração das tarefas e as regras."""
+    soma = 0
+    for e in d["eventos"]:
+        try:
+            soma = (soma + int(e["id"][-12:], 16)) & 0xFFFFFFFFFFFF
+        except (ValueError, TypeError):
+            soma = (soma + hash(e["id"])) & 0xFFFFFFFFFFFF
+    # o que das tarefas, recompensas e configurações entra nos cálculos (os campos calculados ficam de fora)
+    base = json.dumps([
+        [[t.get(k) for k in _CAMPOS_TAREFA_CALCULO] for t in d["tarefas"]],
+        [[r.get(k) for k in ("id", "preco_reais", "repetivel", "limite", "custo")] for r in d["recompensas"]],
+        {k: d["config"].get(k) for k in ("pontos", "inicio_semana", "sequencia", "taxa_ponto", "meta_recompensa")},
+        d.get("estatisticas_base"), d.get("sequencia_base_melhor"),
+    ], sort_keys=True, default=str, separators=(",", ":"))
+    return {"n": len(d["eventos"]), "ids": soma, "dia": (hoje or date.today()).isoformat(), "regras": _REGRAS,
+            "base": hashlib.sha256(base.encode()).hexdigest()[:16]}
+
+
+_CAMPOS_TAREFA_CALCULO = ("id", "tipo", "dificuldade", "dias", "intervalo", "limite", "evitar", "pausada_ate",
+                          "criada_em", "subtarefas", "resgate_pendente", "resgate_pendente_em", "arquivada")
+
+
+def derivados_em_dia(d):
+    """Os valores salvos (saldo, concluídas, estatísticas) foram calculados com estes mesmos eventos, hoje e com
+    estas regras? Aí a abertura não precisa recalcular tudo."""
+    selo = d.get("derivados")
+    return bool(_REGRAS and isinstance(selo, dict) and selo == _selo_derivados(d))
 
 
 def reconstruir(d):
@@ -623,7 +697,8 @@ def reconstruir(d):
     d["eventos"].sort(key=lambda e: (instante(e["ts"]), e["id"]))
     efetivos, duplicados, _ = _analisar(d, ordenados=True)
     _ULTIMA_ANALISE.clear()  # guarda só a análise do conjunto de dados atual
-    _ULTIMA_ANALISE[id(d)] = (_selo_eventos(d), duplicados, d)
+    _ULTIMA_ANALISE[id(d)] = {"selo": _selo_eventos(d), "duplicados": duplicados, "dados": d, "efetivos": efetivos,
+                              "por_tarefa": None}
 
     base = d["estatisticas_base"]
     est = d["estatisticas"]
@@ -757,6 +832,7 @@ def reconstruir(d):
         if b["tarefas"] < 0:
             b["tarefas"] = 0
     est["dias"] = dias
+    d["derivados"] = _selo_derivados(d, hoje)
     duracao = time.perf_counter() - inicio
     if duracao >= 0.15:
         logging.info(

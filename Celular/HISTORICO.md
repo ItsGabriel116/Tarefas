@@ -2,6 +2,12 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.7.0 — mais rápido
+
+- **Contas da tarefa mais rápidas:** o bônus da sequência, o histórico da tarefa, o horário produtivo e o resumo da semana usam um índice montado uma vez, em vez de reler todo o histórico a cada toque.
+- **Abertura mais rápida:** se nada mudou desde a última vez (mesmo dia, mesmos registros, mesmas tarefas), o app não recalcula o saldo e as estatísticas ao abrir.
+- **Menos gravações:** com o "resgate automático" ligado, marcar uma tarefa grava os dados uma vez só (antes eram duas); criar as tarefas de um modelo de rotina também grava uma vez só.
+
 ## 1.6.0 — fixar no topo, pausar tarefa, bônus por sequência da tarefa, resumo da semana e criar várias
 
 - **Fixar no topo:** menu ⋮ do cartão > "Fixar no topo". A tarefa ganha um alfinete e fica sempre em cima, em qualquer ordem. Sincroniza com o PC.

@@ -2,6 +2,14 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.9.0 — mais leve e mais rápido
+
+- **Atualização só com o que mudou:** a partir desta versão, o "Baixar e instalar" confere os arquivos que você já tem e baixa só as partes que mudaram (em geral só a parte do programa, cerca de 6 MB, em vez do zip inteiro de 17 MB). Se algo não bater, baixa o zip inteiro, como antes. (A atualização para esta 1.9.0 ainda vem inteira; a economia vale da próxima em diante.)
+- **Executável menor:** saíram o suporte a fotos AVIF (formato que o programa não abre; 7,5 MB) e os fusos horários do Tcl (1 MB, não usados).
+- **Contas da tarefa mais rápidas:** o bônus da sequência, o histórico da tarefa, o horário produtivo e o resumo da semana usam um índice montado uma vez, em vez de reler todo o histórico (de 4 a 7 ms para menos de 1 ms cada, com 2 anos de uso).
+- **Abertura mais rápida:** se nada mudou desde a última vez que o programa foi fechado (mesmo dia, mesmos registros, mesmas tarefas), ele não recalcula o saldo e as estatísticas ao abrir.
+- **Menos gravações:** criar as tarefas de um modelo de rotina grava os dados uma vez só, no fim.
+
 ## PC 1.8.0 — fixar no topo, pausar tarefa, bônus por sequência da tarefa, resumo da semana e criar várias
 
 - **Fixar no topo:** clique com o botão direito numa tarefa (ou no ⓘ) > "Fixar no topo". A tarefa ganha uma ★ e fica sempre em cima, em qualquer ordem escolhida. Sincroniza com o celular.
