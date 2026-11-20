@@ -23,7 +23,7 @@ import tkinter as tk
 import customtkinter as ctk
 from customtkinter.windows.widgets.appearance_mode import CTkAppearanceModeBaseClass
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageTk
 
 
 
@@ -487,6 +487,31 @@ class CaixaMarcacao(ctk.CTkLabel):
         self.configure(image=self._imgs[1])
 
 
+def cor_de_fundo(widget):
+    """A cor (#rrggbb) que aparece atrás de `widget`, no modo claro/escuro atual."""
+    w = widget
+    while w is not None:
+        try:
+            if isinstance(w, ctk.CTkBaseClass) or isinstance(w, (ctk.CTk, ctk.CTkToplevel)):
+                cor = w.cget("fg_color")
+                if cor != "transparent":
+                    return w._apply_appearance_mode(cor)
+            else:
+                return w.cget("bg")
+        except (tk.TclError, ValueError, AttributeError):
+            pass
+        w = getattr(w, "master", None)
+    return "#2b2b2b"
+
+
+def quadro_leve(pai, **kwargs):
+    """Um tk.Frame comum no lugar do CTkFrame transparente (~30x mais rápido de criar): as linhas da lista têm
+    vários. Usa a cor de quem está atrás; ao passar o mouse, _pintar_bloco troca a cor dele junto."""
+    f = tk.Frame(pai, bg=cor_de_fundo(pai), bd=0, highlightthickness=0, **kwargs)
+    f._quadro_leve = True
+    return f
+
+
 class CartaoSuave(ctk.CTkFrame):
     """Cartão com cantos arredondados e suaves: um retângulo reto do Tk (as retas são sempre nítidas) com quatro
     pequenas imagens nos cantos. `fundos` = (rgb claro, rgb escuro) do que está atrás do cartão; `cor_borda` =
@@ -517,17 +542,27 @@ class CartaoSuave(ctk.CTkFrame):
                     "ie": dict(x=0, rely=1.0, y=-raio), "id": dict(relx=1.0, x=-raio, rely=1.0, y=-raio)}
         # guardados na janela principal: imagens do Tk só valem dentro do programa (da janela) em que nasceram
         prontos = self.winfo_toplevel().__dict__.setdefault("_cantos_prontos", {})
+        # Os cantos são tk.Label com a imagem já na escala da tela e no modo atual (claro/escuro): ~10x mais rápidos
+        # de criar que o CTkLabel, e a lista tem quatro por tarefa. Trocar o tema remonta a janela inteira.
+        escuro = ctk.get_appearance_mode() == "Dark"
+        escala = self._get_widget_scaling()
+        lado = max(1, round(raio * escala))
+        fundo_cartao = self._apply_appearance_mode(self.cget("fg_color"))
         for canto, pos in posicoes.items():
             # os quatro cantos são iguais em todos os cartões da mesma cor: desenhados uma vez e compartilhados
             chave = (canto, raio, tuple(fundos[0]), tuple(fundos[1]),
-                     tuple(cor_borda[0]) if cor_borda else None, tuple(cor_borda[1]) if cor_borda else None)
+                     tuple(cor_borda[0]) if cor_borda else None, tuple(cor_borda[1]) if cor_borda else None,
+                     escuro, lado)
             imagem = prontos.get(chave)
             if imagem is None:
-                claro = desenhar_canto(canto, raio, fundos[0], cor_borda[0] if cor_borda else None)
-                escuro = desenhar_canto(canto, raio, fundos[1], cor_borda[1] if cor_borda else None)
-                imagem = prontos[chave] = ctk.CTkImage(light_image=claro, dark_image=escuro, size=(raio, raio))
-            rotulo = ctk.CTkLabel(self, text="", image=imagem, width=raio, height=raio, fg_color="transparent")
-            rotulo.place(**pos)
+                i = 1 if escuro else 0
+                pil = desenhar_canto(canto, raio, fundos[i], cor_borda[i] if cor_borda else None)
+                imagem = prontos[chave] = ImageTk.PhotoImage(pil.resize((lado, lado), Image.Resampling.LANCZOS),
+                                                             master=self.winfo_toplevel())
+            rotulo = tk.Label(self, image=imagem, bd=0, highlightthickness=0, padx=0, pady=0, bg=fundo_cartao)
+            rotulo._quadro_leve = True  # ao passar o mouse, a cor de trás (dentro do arco) acompanha o cartão
+            rotulo.place(**{k: (round(v * escala) if k in ("x", "y") else v) for k, v in pos.items()},
+                         width=lado, height=lado)
             self._cantos.append(rotulo)
 
     def elevar_cantos(self):

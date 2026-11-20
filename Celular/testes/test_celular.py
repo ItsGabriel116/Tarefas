@@ -66,12 +66,12 @@ class NucleoCelularTests(unittest.TestCase):
         self.assertTrue(os.path.exists(destino))
         copias = [n for n in os.listdir(self.tmp.name) if n.startswith("dados.antes-da-sinc-")]
         self.assertEqual(len(copias), 3)
-        with open(destino) as f:  # segunda chamada no mesmo dia não sobrescreve
+        with open(destino, "rb") as f:  # segunda chamada no mesmo dia não sobrescreve
             antes = f.read()
         m.adicionar_tarefa("X", "outra", "facil")
         m.salvar()
         m.copia_antes_de_mesclar()
-        with open(destino) as f:
+        with open(destino, "rb") as f:
             self.assertEqual(f.read(), antes)
 
     def test_mesclar_dois_aparelhos_soma_sem_duplicar(self):
