@@ -156,3 +156,162 @@ class NucleoMixin:
         if duracao >= 0.15:
             logging.info("Desempenho: calcular histórico de %d registros levou %.0f ms", len(itens), duracao * 1000)
         return itens
+
+
+# ---- desfazer qualquer ação (Ctrl+Z no PC, "Desfazer" no celular) ----
+
+LISTAS_DESFAZER = ("tarefas", "recompensas", "modelos")
+# campos que o reconstruir recalcula (e o carimbo): não contam como "a ação mudou este item"
+_CALCULADOS = frozenset((
+    "concluida", "concluida_em", "evento_conclusao", "pontos_ganhos", "ultima_conclusao", "contagem", "feitas_hoje",
+    "deslizes_hoje", "evento_deslize", "rodadas", "feita_as", "progresso", "evento_progresso", "resgates",
+    "ultimo_resgate", "custo_pago", "evento_resgate", "finalizada", "resgates_periodo", "modificado_em",
+    "modificado_por",
+))
+
+
+def _essencial(item):
+    return None if item is None else {k: v for k, v in item.items() if k not in _CALCULADOS}
+
+
+class DesfazerMixin:
+    """Guarda, só neste aparelho e enquanto o programa está aberto, como desfazer as últimas ações. Cada ação
+    registrada (ver ACOES_DESFAZIVEIS em dados.py) guarda o estado anterior dos itens que ela mudou e os eventos que
+    criou. Desfazer devolve os itens (com carimbo novo, para a sincronização levar a volta) e anula os eventos com
+    "desfazer" (ou refaz, com um id novo, o que a ação tinha anulado)."""
+
+    MAX_DESFAZER = 20
+
+    def _pilha_desfazer(self):
+        if not hasattr(self, "_desfazer_pilha"):
+            self._desfazer_pilha, self._acao_nivel = [], 0
+        return self._desfazer_pilha
+
+    def _foto_para_desfazer(self):
+        self._pilha_desfazer()
+        return {
+            "d": id(self.d),
+            "eventos": {e["id"] for e in self.d["eventos"]},
+            "itens": {lista: {x["id"]: copy.deepcopy(x) for x in self.d.get(lista, [])} for lista in LISTAS_DESFAZER},
+            "removidos": copy.deepcopy(self.d.get("removidos", {})),
+            "meta": self.d["config"].get("meta_recompensa"),
+        }
+
+    def _registrar_desfazer(self, rotulo, antes):
+        if antes["d"] != id(self.d):  # os dados foram trocados no meio (sincronização): não dá para desfazer
+            self._desfazer_pilha.clear()
+            return
+        novos = [e["id"] for e in self.d["eventos"] if e["id"] not in antes["eventos"]]
+        mudou = {}
+        for lista in LISTAS_DESFAZER:
+            agora_ = {x["id"]: x for x in self.d.get(lista, [])}
+            velhos = antes["itens"][lista]
+            for id_ in set(velhos) | set(agora_):
+                if _essencial(velhos.get(id_)) != _essencial(agora_.get(id_)):
+                    mudou.setdefault(lista, {})[id_] = velhos.get(id_)  # None: o item foi criado pela ação
+        meta = antes["meta"] if antes["meta"] != self.d["config"].get("meta_recompensa") else False
+        if not novos and not mudou and meta is False:
+            return
+        self._desfazer_pilha.append({"rotulo": rotulo, "d": id(self.d), "eventos": novos, "itens": mudou,
+                                     "removidos": antes["removidos"], "meta": meta})
+        del self._desfazer_pilha[:-self.MAX_DESFAZER]
+
+    def pode_desfazer(self):
+        """O rótulo da última ação que dá para desfazer ("a marcação de “Ler”") ou None."""
+        pilha = self._pilha_desfazer()
+        if pilha and pilha[-1]["d"] != id(self.d):
+            pilha.clear()
+        return pilha[-1]["rotulo"] if pilha else None
+
+    def desfazer_acao(self):
+        """Desfaz a última ação registrada. Retorna (ok, mensagem)."""
+        pilha = self._pilha_desfazer()
+        if not pilha:
+            return False, "Nada para desfazer."
+        entrada = pilha.pop()
+        if entrada["d"] != id(self.d):
+            pilha.clear()
+            return False, "Os dados mudaram (sincronização); não dá mais para desfazer."
+        reserva = copy.deepcopy(self.d)
+        pontos_antes = self.d["pontos"]
+        por_id = {e["id"]: e for e in self.d["eventos"]}
+        for id_ in reversed(entrada["eventos"]):
+            e = por_id.get(id_)
+            if e is None:
+                continue
+            if e["tipo"] == "desfazer":  # a ação anulou um evento: refaz (cópia com id novo; o original segue anulado)
+                orig = por_id.get(e.get("ref"))
+                if orig is not None:
+                    copia = copy.deepcopy(orig)
+                    copia["id"] = uuid.uuid4().hex
+                    self.d["eventos"].append(copia)
+            else:
+                self._evento("desfazer", f"Desfez: {e.get('descricao', '')}", -e.get("pontos", 0), ref=e["id"],
+                             oculto=bool(e.get("oculto")) or not e.get("pontos"))
+        for lista, itens in entrada["itens"].items():
+            for id_, anterior in itens.items():
+                atual = self._achar(lista, id_)
+                if anterior is None:  # criado pela ação: sai de novo (sem ir para a lixeira)
+                    if atual is not None:
+                        self.d[lista] = [x for x in self.d[lista] if x["id"] != id_]
+                        self.d["removidos"].setdefault(lista, {})[id_] = agora()
+                        if lista == "recompensas" and hasattr(self, "_apagar_imagem"):
+                            for campo in ("imagem", "imagem_original"):
+                                if atual.get(campo):
+                                    self._apagar_imagem(atual[campo])
+                    continue
+                item = copy.deepcopy(anterior)
+                removida_em = self.d["removidos"].get(lista, {}).pop(id_, None)
+                if id_ in entrada["removidos"].get(lista, {}):  # já estava removido antes: continua
+                    self.d["removidos"][lista][id_] = entrada["removidos"][lista][id_]
+                carimbos = [x for x in (removida_em, (atual or {}).get("modificado_em")) if x]
+                if carimbos:
+                    item["modificado_em"] = max(carimbos + [item.get("modificado_em", "")], key=instante)
+                self._tocar(item)  # carimbo novo: a volta vence na sincronização
+                if atual is not None:
+                    self.d[lista] = [item if x["id"] == id_ else x for x in self.d[lista]]
+                else:
+                    self.d[lista].append(item)
+                    if lista in ("tarefas", "recompensas"):
+                        self._tirar_da_lixeira(lista, id_)
+        if entrada["meta"] is not False:
+            self.d["config"]["meta_recompensa"] = entrada["meta"]
+            self._tocar_config("meta_recompensa")
+        reconstruir(self.d)
+        if self.d["pontos"] < 0 <= pontos_antes:
+            self.d = reserva
+            pilha.clear()  # a reserva é outro objeto: o resto da pilha não vale mais
+            return False, "Não dá para desfazer: os pontos já foram gastos em recompensas."
+        self.salvar()
+        return True, f"Desfeito: {entrada['rotulo']}."
+
+
+def desfazivel(rotulo):
+    """Decorador: a ação passa a poder ser desfeita (só a mais externa, quando uma chama a outra). `rotulo` pode ter
+    {nome}: o nome da tarefa ou recompensa do primeiro argumento (id), ou o próprio primeiro argumento (texto)."""
+    import functools
+
+    def decorar(funcao):
+        @functools.wraps(funcao)
+        def envolvida(self, *args, **kwargs):
+            self._pilha_desfazer()
+            if self._acao_nivel:
+                return funcao(self, *args, **kwargs)
+            nome = ""
+            if args:
+                item = None
+                if isinstance(args[0], str):
+                    item = self._achar("tarefas", args[0]) or self._achar("recompensas", args[0])
+                nome = item.get("nome", "") if item else (str(args[0])[:40] if isinstance(args[0], str) else "")
+            antes = self._foto_para_desfazer()
+            self._acao_nivel += 1
+            try:
+                resultado = funcao(self, *args, **kwargs)
+            finally:
+                self._acao_nivel -= 1
+            falhou = (isinstance(resultado, tuple) and resultado and resultado[0] is False) or resultado is False
+            if not falhou:
+                self._registrar_desfazer(rotulo.format(nome=nome), antes)
+            return resultado
+        return envolvida
+    return decorar

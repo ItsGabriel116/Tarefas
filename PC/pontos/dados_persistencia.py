@@ -355,7 +355,8 @@ class PersistenciaMixin:
             estado["eventos_arquivo"] = os.path.basename(self.caminho_eventos)
             with open(tmp, "w", encoding="utf-8", newline="\n") as f:
                 inicio_json = time.perf_counter()
-                json.dump(estado, f, ensure_ascii=False, separators=(",", ":"))
+                # dumps (em C) + write: o json.dump com arquivo usa o codificador em Python puro, ~10x mais lento
+                f.write(json.dumps(estado, ensure_ascii=False, separators=(",", ":")))
                 tempo_json = time.perf_counter() - inicio_json
                 inicio_disco = time.perf_counter()
                 f.flush()

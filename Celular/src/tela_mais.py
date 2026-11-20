@@ -37,18 +37,28 @@ class MaisTela:
         grade.controls.append(ft.OutlinedButton("Resumo da semana", icon=ft.Icons.SUMMARIZE_OUTLINED,
                                                 on_click=lambda ev: self.ver_resumo_semana(), key="resumo_semana"))
 
-        serie = d.serie_semanas(8) if self.modo_grafico == "Semanas" else d.serie_dias(14)
+        serie = (d.serie_meses(12) if self.modo_grafico == "Meses" else
+                 d.serie_semanas(8) if self.modo_grafico == "Semanas" else d.serie_dias(14))
         maximo = max([v for _, v in serie] + [1])
         barras = []
+        meses = self.modo_grafico == "Meses"
+
+        def curto(v):  # 1240 -> "1,2k": cabe na barra estreita dos meses
+            if not meses or v < 1000:
+                return v
+            return f"{v / 1000:.1f}k".replace(".", ",") if v < 10000 else f"{v / 1000:.0f}k"
         for rotulo, valor in serie:
             altura = max(2, int(130 * max(0, valor) / maximo)) if valor > 0 else 2
+            if meses:
+                rotulo = rotulo[:3]  # só "nov": "nov/26" não cabe em 12 barras
             barras.append(ft.Column(
-                [txt(valor if valor else "", 9, cor=cinza), ft.Container(height=altura, bgcolor=ft.Colors.PRIMARY if valor else ft.Colors.OUTLINE_VARIANT,
+                [txt(curto(valor) if valor else "", 9 if not meses else 8, cor=cinza), ft.Container(height=altura, bgcolor=ft.Colors.PRIMARY if valor else ft.Colors.OUTLINE_VARIANT,
                                                                        border_radius=ft.BorderRadius.only(top_left=4, top_right=4), width=None, expand=False),
-                 txt(rotulo, 8 if self.modo_grafico == "Dias" else 10, cor=cinza)],
+                 txt(rotulo, 8 if self.modo_grafico in ("Dias", "Meses") else 10, cor=cinza)],
                 spacing=2, expand=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.END))
         seg = ft.SegmentedButton(selected=[self.modo_grafico], show_selected_icon=False, key="grafico",
-                                 segments=[ft.Segment(value="Semanas", label=ft.Text("Semanas")),
+                                 segments=[ft.Segment(value="Meses", label=ft.Text("Meses")),
+                                           ft.Segment(value="Semanas", label=ft.Text("Semanas")),
                                            ft.Segment(value="Dias", label=ft.Text("Dias")),
                                            ft.Segment(value="Constância", label=ft.Text("Constância"))],
                                  on_change=self.trocar_grafico)
@@ -56,7 +66,8 @@ class MaisTela:
             titulo = "Constância: recorrentes feitas por dia"
             corpo = self._quadro_constancia()
         else:
-            titulo = "Pontos ganhos por semana (8 últimas)" if self.modo_grafico == "Semanas" else "Pontos ganhos por dia (14 últimos)"
+            titulo = {"Meses": "Pontos ganhos por mês (12 últimos)", "Semanas": "Pontos ganhos por semana (8 últimas)"}.get(
+                self.modo_grafico, "Pontos ganhos por dia (14 últimos)")
             corpo = ft.Container(ft.Row(barras, spacing=3, vertical_alignment=ft.CrossAxisAlignment.END), height=175)
         grafico = bloco(
             padding=12, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,

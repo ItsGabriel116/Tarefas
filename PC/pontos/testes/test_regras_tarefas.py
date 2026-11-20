@@ -1122,3 +1122,134 @@ class OtimizacoesTests(unittest.TestCase):
                 self.assertEqual(gravar.call_count, 0)
             self.assertEqual(gravar.call_count, 1)
         self.assertEqual(dados.Dados(self.caminho).pontos, self.m.pontos)
+
+
+class QuantidadeEDesfazerTests(unittest.TestCase):
+    """Tarefa com quantidade (meta numérica), gráfico por mês e desfazer qualquer ação."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _t(self, nome):
+        return next(t for t in self.m.d["tarefas"] if t["nome"] == nome)
+
+    def test_quantidade_soma_e_marca_ao_chegar_na_meta(self):
+        self.m.adicionar_tarefa("Beber água", "diaria", "facil", quantidade={"meta": "2000", "unidade": "ml"})
+        t = self._t("Beber água")
+        self.assertEqual(t["quantidade"], {"meta": 2000.0, "unidade": "ml"})
+        self.assertEqual(regras.texto_quantidade(t), "0/2000 ml")
+        self.assertFalse(self.m.registrar_progresso(t["id"], "abc")[0])
+        ok, msg = self.m.registrar_progresso(t["id"], "500")
+        self.assertTrue(ok)
+        self.assertIn("500/2000 ml", msg)
+        self.m.registrar_progresso(t["id"], "1000")
+        self.assertTrue(self.m.desfazer_progresso(t["id"])[0])
+        self.assertEqual(self._t("Beber água")["progresso"], 500)
+        ok, msg = self.m.registrar_progresso(t["id"], "1500,5")
+        self.assertIn("Meta atingida", msg)
+        t = self._t("Beber água")
+        self.assertTrue(t["resgate_pendente"])
+        self.assertFalse(self.m.registrar_progresso(t["id"], "1")[0])  # já bateu a meta
+        self.m.desfazer_progresso(t["id"])  # voltou para baixo da meta: desmarca
+        self.assertFalse(self._t("Beber água").get("resgate_pendente"))
+        self.m.registrar_progresso(t["id"], "2000")
+        ok, msg = self.m.resgatar_tarefa(t["id"])
+        self.assertTrue(ok)
+        self.assertGreater(self.m.pontos, 0)
+        # os registros não aparecem no histórico (só a conclusão)
+        self.assertFalse(any(h["tipo"] == "progresso" for h in self.m.historico_exibicao()))
+
+    def test_quantidade_sincroniza_somando_os_dois_aparelhos(self):
+        self.m.adicionar_tarefa("Ler", "diaria", "facil", quantidade={"meta": 20, "unidade": "páginas"})
+        t = self._t("Ler")
+        outro = copy.deepcopy(self.m.d)
+        self.m.registrar_progresso(t["id"], 5)
+        outro_dados = dados.Dados(os.path.join(self.tmp.name, "outro.json"))
+        outro_dados.d = outro
+        outro_dados.registrar_progresso(t["id"], 7)
+        r = sync.mesclar(self.m.d, outro_dados.d)
+        self.assertEqual(next(x for x in r["tarefas"] if x["id"] == t["id"])["progresso"], 12)
+
+    def test_quantidade_nao_vale_com_limite_nem_habito(self):
+        self.m.adicionar_tarefa("X", "diaria", "facil", limite={"vezes": 3, "por": "semana"}, quantidade={"meta": 5})
+        self.m.adicionar_tarefa("Y", "outra", "facil", evitar=True, quantidade={"meta": 5})
+        self.assertIsNone(self._t("X")["quantidade"])
+        self.assertIsNone(self._t("Y")["quantidade"])
+        self.assertIsNone(regras.quantidade_valida({"meta": "0"}))
+        self.assertEqual(regras.fmt_quantidade(1.5), "1,5")
+
+    def test_serie_por_mes(self):
+        from datetime import date as d_
+        self.m.d["estatisticas"]["dias"] = {"2026-01-10": {"ganhos": 30, "tarefas": 3},
+                                            "2026-01-20": {"ganhos": 10, "tarefas": 1},
+                                            "2025-12-31": {"ganhos": 5, "tarefas": 1}}
+        serie = self.m.serie_meses(3, hoje=d_(2026, 2, 5))
+        self.assertEqual(serie, [("dez/25", 5), ("jan/26", 40), ("fev/26", 0)])
+
+    def test_desfazer_marcar_resgatar_remover_e_resgate_de_recompensa(self):
+        self.m.adicionar_tarefa("Ler", "outra", "facil")
+        t = self._t("Ler")
+        self.assertEqual(self.m.pode_desfazer(), "a criação de “Ler”")
+        self.m.alternar_tarefa(t["id"])
+        self.m.resgatar_tarefa(t["id"])
+        pontos = self.m.pontos
+        self.assertGreater(pontos, 0)
+        self.assertEqual(self.m.pode_desfazer(), "o resgate de “Ler”")
+        ok, msg = self.m.desfazer_acao()
+        self.assertTrue(ok, msg)
+        self.assertEqual(self.m.pontos, 0)
+        self.assertTrue(self._t("Ler")["resgate_pendente"])  # volta a aguardar resgate
+        self.m.desfazer_acao()  # desfaz a marcação
+        self.assertFalse(self._t("Ler").get("resgate_pendente"))
+        self.m.remover_tarefa(t["id"])
+        self.assertTrue(self.m.desfazer_acao()[0])
+        self.assertIsNotNone(self.m._achar("tarefas", t["id"]))
+        self.assertNotIn(t["id"], self.m.d["removidos"]["tarefas"])
+        self.m.desfazer_acao()  # desfaz a criação
+        self.assertIsNone(self.m._achar("tarefas", t["id"]))
+        self.assertIsNone(self.m.pode_desfazer())
+        self.assertFalse(self.m.desfazer_acao()[0])
+
+    def test_desfazer_resgate_de_recompensa_e_refazer_o_que_foi_anulado(self):
+        self.m.adicionar_tarefa("Ler", "outra", "facil")
+        t = self._t("Ler")
+        self.m.alternar_tarefa(t["id"])
+        self.m.resgatar_tarefa(t["id"])
+        pontos = self.m.pontos
+        self.m.adicionar_recompensa("Doce", 1)
+        r = next(x for x in self.m.d["recompensas"] if x["nome"] == "Doce")
+        self.assertTrue(self.m.resgatar(r["id"])[0])
+        self.assertEqual(self.m.pontos, pontos - 1)
+        self.m.desfazer_acao()
+        self.assertEqual(self.m.pontos, pontos)
+        # desmarcar a já resgatada anula os pontos; desfazer isso devolve (refaz a conclusão)
+        self.m.alternar_tarefa(t["id"])
+        self.assertEqual(self.m.pontos, 0)
+        self.m.desfazer_acao()
+        self.assertEqual(self.m.pontos, pontos)
+        self.assertTrue(self._t("Ler")["concluida"])
+
+    def test_nao_desfaz_se_os_pontos_ja_foram_gastos(self):
+        self.m.adicionar_tarefa("Ler", "outra", "facil")
+        t = self._t("Ler")
+        self.m.alternar_tarefa(t["id"])
+        self.m.resgatar_tarefa(t["id"])
+        self.m.adicionar_recompensa("Doce", self.m.pontos)
+        r = next(x for x in self.m.d["recompensas"] if x["nome"] == "Doce")
+        self.m.resgatar(r["id"])
+        pilha = self.m._desfazer_pilha
+        entrada_resgate_tarefa = pilha[-3]  # resgate da tarefa (antes: criar e resgatar a recompensa)
+        pilha[:] = [entrada_resgate_tarefa]
+        ok, msg = self.m.desfazer_acao()
+        self.assertFalse(ok)
+        self.assertIn("gastos", msg)
+        self.assertEqual(self.m.pontos, 0)
+
+    def test_sincronizacao_invalida_a_pilha(self):
+        self.m.adicionar_tarefa("Ler", "outra", "facil")
+        self.m.d = sync.mesclar(self.m.d, copy.deepcopy(self.m.d))
+        self.assertIsNone(self.m.pode_desfazer())
