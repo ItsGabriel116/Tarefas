@@ -5,7 +5,8 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 import copy
 
 from regras import (
-    ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, chave_nome, conta_na_sequencia, data_proxima, fim_do_dia,
+    ORDENS_TAREFAS, _NO_PERIODO, _POR, _analisar, agora, bonus_da_sequencia_da_tarefa, chave_nome,
+    conta_na_sequencia, data_proxima, fim_do_dia, pausada_em,
     date, hora_valida, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, subtarefas_feitas, reconstruir,
     timedelta, uuid,
 )
@@ -57,6 +58,8 @@ class TarefasMixin:
         return not dias or dia_semana in dias
 
     def tarefa_visivel_hoje(self, tarefa):
+        if pausada_em(tarefa) and not tarefa.get("concluida"):
+            return False  # pausada: fica em "Futuras" até a pausa acabar
         if tarefa["tipo"] == "diaria" and limite_valido(tarefa.get("limite")):
             return True  # com limite: pode ser feita em qualquer dia
         prox = data_proxima(tarefa)
@@ -93,7 +96,7 @@ class TarefasMixin:
         return saida
 
     def adicionar_tarefa(self, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None,
-                         lembrete=None, evitar=False, notas=""):
+                         lembrete=None, evitar=False, notas="", salvar=True):
         """`evitar`: hábito a evitar (marcar tira os pontos da dificuldade; vira "Outra", sem repetição).
         `lembrete`: hora ("HH:MM") de um lembrete só desta tarefa, ou None."""
         if evitar:
@@ -122,8 +125,10 @@ class TarefasMixin:
         }
         self._tocar(t)
         self.d["tarefas"].append(t)
-        reconstruir(self.d)
-        self.salvar()
+        if salvar:
+            reconstruir(self.d)
+            self.salvar()
+        return t
 
     def editar_tarefa(self, id_, nome, tipo, dificuldade, dias=None, intervalo=None, limite=None, subtarefas=None,
                       lembrete=_MANTER, evitar=_MANTER, notas=_MANTER):
@@ -242,7 +247,100 @@ class TarefasMixin:
             self.salvar()
 
     def tarefas_em_ordem(self, tarefas):
-        return ordenar_tarefas(tarefas, self.d["config"].get("ordenacao_tarefas", "nome"), self.pontos_da_tarefa)
+        """Na ordem escolhida, com as fixadas (estrela) sempre em cima."""
+        ordem = ordenar_tarefas(tarefas, self.d["config"].get("ordenacao_tarefas", "nome"), self.pontos_da_tarefa)
+        return sorted(ordem, key=lambda t: not t.get("fixada"))
+
+    def fixar_tarefa(self, id_, fixada=None):
+        """Fixa (ou solta) a tarefa no topo da lista. `fixada=None` alterna. Retorna o novo estado ou None."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return None
+        t["fixada"] = (not t.get("fixada")) if fixada is None else bool(fixada)
+        self._tocar(t)
+        self.salvar()
+        return t["fixada"]
+
+    MAX_DIAS_PAUSA = 366
+
+    def pausar_tarefa(self, id_, ate):
+        """Pausa a tarefa até a data `ate` (inclusive; date ou None para tirar a pausa). Pausada, ela sai de "Em
+        aberto" (fica em "Futuras"), não avisa nem conta na sequência. Retorna (ok, mensagem)."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        if ate is None:
+            if not t.get("pausada_ate"):
+                return True, ""
+            t["pausada_ate"] = None
+            msg = f"“{t['nome']}” voltou."
+        else:
+            hoje = date.today()
+            if ate < hoje:
+                return False, "A data da pausa já passou."
+            if (ate - hoje).days > self.MAX_DIAS_PAUSA:
+                return False, "A pausa pode ter no máximo um ano."
+            t["pausada_ate"] = ate.isoformat()
+            msg = f"“{t['nome']}” pausada até {ate.strftime('%d/%m')}. Volta sozinha em {(ate + timedelta(days=1)).strftime('%d/%m')}."
+        self._tocar(t)
+        reconstruir(self.d)
+        self.salvar()
+        return True, msg
+
+    MAX_VARIAS = 50
+
+    def adicionar_varias(self, texto, tipo, dificuldade, dias=None):
+        """Cria uma tarefa por linha de `texto` (linhas vazias e nomes repetidos ou já existentes são pulados).
+        Retorna (criadas, puladas)."""
+        existentes = {" ".join(t["nome"].split()).casefold() for t in self.d["tarefas"]}
+        criadas = puladas = 0
+        for linha in str(texto or "").replace("\r", "\n").split("\n"):
+            nome = " ".join(linha.strip().lstrip("-•*·").split())[:80]
+            if not nome:
+                continue
+            chave = nome.casefold()
+            if chave in existentes or criadas >= self.MAX_VARIAS:
+                puladas += 1
+                continue
+            existentes.add(chave)
+            self.adicionar_tarefa(nome, tipo, dificuldade, dias=dias, salvar=False)
+            criadas += 1
+        if criadas:
+            reconstruir(self.d)
+            self.salvar()
+        return criadas, puladas
+
+    @staticmethod
+    def linhas_de_tarefas(texto):
+        """Quantas tarefas um texto colado criaria (linhas com conteúdo)."""
+        return sum(1 for x in str(texto or "").replace("\r", "\n").split("\n") if x.strip().lstrip("-•*·").strip())
+
+    def sequencia_da_tarefa(self, t, ate=None, dias_feitos=None):
+        """Dias seguidos (até `ate`, inclusive se feita nele) em que a recorrente foi feita. Os dias em que ela não
+        estava agendada (dias da semana, pausa) não contam nem quebram. Só para as que entram na sequência."""
+        ate = ate or date.today()
+        if dias_feitos is None:
+            dias_feitos = {e["ts"][:10] for e in _analisar(self.d)[0]
+                           if e["tipo"] == "concluir" and e.get("tarefa") == t["id"]}
+        dia = ate if ate.isoformat() in dias_feitos else ate - timedelta(days=1)
+        seq = neutros = 0
+        while neutros <= 14 and seq < 1000:
+            if dia.isoformat() in dias_feitos:
+                seq += 1
+                neutros = 0
+            elif not self._visivel_em(t, dia.weekday()) or pausada_em(t, dia):
+                neutros += 1
+            else:
+                break
+            dia -= timedelta(days=1)
+        return seq
+
+    def _bonus_sequencia(self, t, dia):
+        """(% a mais, dias seguidos contando `dia`) para a conclusão de uma recorrente, ou (0, n)."""
+        if not conta_na_sequencia(t) or not self.d["config"]["sequencia"].get("bonus_tarefa", True):
+            return 0, 0
+        n = self.sequencia_da_tarefa(t, dia - timedelta(days=1)) + 1
+        return bonus_da_sequencia_da_tarefa(n), n
 
     def limpar_concluidas(self):
         """'Outras' concluídas são removidas; recorrentes/semanais concluídas são só arquivadas
@@ -318,7 +416,7 @@ class TarefasMixin:
         hoje = hoje or date.today()
         saida = []
         for t in self.d["tarefas"]:
-            if not t.get("lembrete") or t.get("arquivada"):
+            if not t.get("lembrete") or t.get("arquivada") or pausada_em(t, dia):
                 continue
             if t.get("evitar"):
                 saida.append(t)
@@ -344,7 +442,7 @@ class TarefasMixin:
     def _diarias_do_dia(self, dia):
         return [
             t for t in self.d["tarefas"]
-            if conta_na_sequencia(t) and self._visivel_em(t, dia.weekday())
+            if conta_na_sequencia(t) and self._visivel_em(t, dia.weekday()) and not pausada_em(t, dia)
         ]
 
     def _continua(self, hoje):
@@ -441,11 +539,21 @@ class TarefasMixin:
         self.salvar()
         return True, aviso
 
+    def _pontos_com_bonus(self, t, dia):
+        """(pontos, extras do evento, texto) da conclusão, com o bônus por sequência da própria tarefa."""
+        pts = self.pontos_da_tarefa(t)
+        pct, n = self._bonus_sequencia(t, dia)
+        if not pct or pts <= 0:
+            return pts, {}, ""
+        extra = max(1, round(pts * pct / 100))
+        return pts + extra, {"bonus_seq": pct, "seq_tarefa": n}, f" (+{pct}% por {n} dias seguidos)"
+
     def _creditar_pendente(self, t):
         """Credita uma tarefa pendente (sem salvar nem checar a sequência). Retorna os pontos."""
-        pts = self.pontos_da_tarefa(t)
+        pts, extras, texto = self._pontos_com_bonus(t, date.today())
+        self._ultimo_bonus_texto = texto  # o resgate de uma tarefa mostra o bônus na mensagem
         self._evento("concluir", f"Concluiu: {t['nome']}", pts, tarefa=t["id"],
-                     periodo=periodo_da_tarefa(self.d, t), resgate_manual=True)
+                     periodo=periodo_da_tarefa(self.d, t), resgate_manual=True, **extras)
         t["resgate_pendente"] = False
         t.pop("resgate_pendente_em", None)
         t.pop("marcada_as", None)
@@ -471,10 +579,11 @@ class TarefasMixin:
             return False, "Esta tarefa não está aguardando resgate."
         # A verificação do estado e o evento são gravados juntos; repetir a ação não duplica pontos.
         pts = self._creditar_pendente(t)
+        bonus = self._ultimo_bonus_texto
         reconstruir(self.d)
         aviso = self._aviso_sequencia() if conta_na_sequencia(t) else ""
         self.salvar()
-        return True, f"+{pts} pontos resgatados.{aviso}"
+        return True, f"+{pts} pontos resgatados{bonus}.{aviso}"
 
     def quantas_aguardando_resgate(self):
         """Quantas tarefas estão marcadas e aguardando resgate (para o botão "Resgatar todas")."""
@@ -513,9 +622,10 @@ class TarefasMixin:
             return False
         for t in pendentes:
             dia = t["resgate_pendente_em"]
-            e = self._evento("concluir", f"Concluiu: {t['nome']} (resgate automático)", self.pontos_da_tarefa(t),
+            pts, extras, _ = self._pontos_com_bonus(t, date.fromisoformat(dia))
+            e = self._evento("concluir", f"Concluiu: {t['nome']} (resgate automático)", pts,
                              tarefa=t["id"], periodo=periodo_da_tarefa(self.d, t, date.fromisoformat(dia)),
-                             resgate_automatico=True)
+                             resgate_automatico=True, **extras)
             e["ts"] = fim_do_dia(date.fromisoformat(dia))
             # mesmo id nos dois aparelhos: se os dois resgatam sozinhos, o evento é um só depois da sincronização
             id_fixo = f"auto-{t['id']}-{dia}"

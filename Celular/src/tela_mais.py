@@ -34,6 +34,8 @@ class MaisTela:
             grade.controls.append(ft.Row([cartao(
                 "Horário mais produtivo", f"{h:02d}h–{(h + 1) % 24:02d}h", False,
                 f"{produtivo['parte']}% das tarefas dos últimos 60 dias")], spacing=8))
+        grade.controls.append(ft.OutlinedButton("Resumo da semana", icon=ft.Icons.SUMMARIZE_OUTLINED,
+                                                on_click=lambda ev: self.ver_resumo_semana(), key="resumo_semana"))
 
         serie = d.serie_semanas(8) if self.modo_grafico == "Semanas" else d.serie_dias(14)
         maximo = max([v for _, v in serie] + [1])
@@ -130,6 +132,50 @@ class MaisTela:
             item(ft.Icons.SYNC, "Dados e sincronização", self.resumo_sinc(), "dados", "ir_dados"),
             ft.Container(txt(f"Tarefas · celular · versão {VERSAO_APP}", 11, cor=ft.Colors.ON_SURFACE_VARIANT), padding=16),
         ], expand=True)
+
+    def ver_resumo_semana(self, inicio=None):
+        """Resumo da semana (pontos e tarefas comparados com a anterior, melhor dia, mais esquecida, sequência)."""
+        from datetime import timedelta
+        d = self.dados
+        r = d.resumo_da_semana(inicio)
+        linhas = d.texto_resumo_da_semana(r)
+        corpo = [txt(linhas[1], 18, True, key="resumo_total")] + [txt(x, 13) for x in linhas[2:]]
+
+        def ir(dias):
+            dlg.open = False
+            dlg.update()
+            self.ver_resumo_semana(r["inicio"] + timedelta(days=dias))
+
+        def fechar(e):
+            dlg.open = False
+            dlg.update()
+
+        acoes = [ft.TextButton("‹ Anterior", on_click=lambda e: ir(-7), key="resumo_anterior")]
+        if r["inicio"] < d.semana_do_resumo():
+            acoes.append(ft.TextButton("Próxima ›", on_click=lambda e: ir(7), key="resumo_proxima"))
+        acoes.append(ft.TextButton("Fechar", on_click=fechar, key="fechar_resumo"))
+        dlg = ft.AlertDialog(title=ft.Text(linhas[0]), content=ft.Column(corpo, tight=True, spacing=6, width=320),
+                             actions=acoes, scrollable=True)
+        self.page.show_dialog(dlg)
+        return linhas
+
+    def conferir_resumo_semana(self):
+        """Uma vez por semana (a partir das 18h do último dia dela), ao abrir ou voltar ao app: mostra o resumo, se
+        houve alguma atividade."""
+        try:
+            inicio = self.dados.semana_do_resumo()
+            if self.prefs.get("resumo_semana_visto") == inicio.isoformat():
+                return False
+            r = self.dados.resumo_da_semana(inicio)
+            if not (r["pontos"] or r["tarefas"] or r["pontos_anterior"]):
+                return False
+            self._guardar_pref(resumo_semana_visto=inicio.isoformat())
+            self.ver_resumo_semana(inicio)
+            return True
+        except Exception:
+            import logging
+            logging.exception("Falha ao mostrar o resumo da semana")
+            return False
 
     def _resumo_lixeira(self):
         n = len(self.dados.lixeira())

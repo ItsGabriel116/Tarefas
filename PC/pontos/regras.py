@@ -343,6 +343,21 @@ def conta_na_sequencia(t):
             and not t.get("evitar"))
 
 
+def pausada_em(t, dia=None):
+    """A tarefa está pausada nesse dia? ("pausada_ate" = último dia da pausa; no dia seguinte ela volta sozinha.)"""
+    ate = t.get("pausada_ate")
+    return bool(ate) and (dia or date.today()).isoformat() <= str(ate)
+
+
+# Bônus por sequência de uma tarefa recorrente: (dias seguidos, % a mais nos pontos), do maior para o menor
+BONUS_SEQUENCIA_TAREFA = ((100, 30), (30, 20), (7, 10))
+
+
+def bonus_da_sequencia_da_tarefa(dias):
+    """Quantos % a mais uma recorrente rende com `dias` seguidos (0 abaixo de 7)."""
+    return next((pct for minimo, pct in BONUS_SEQUENCIA_TAREFA if dias >= minimo), 0)
+
+
 LINK = re.compile(r"(?:https?://|www\.)[^\s<>\"']+", re.IGNORECASE)
 
 

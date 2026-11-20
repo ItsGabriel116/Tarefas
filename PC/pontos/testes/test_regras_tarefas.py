@@ -1,10 +1,13 @@
 """Regras de tarefas: sequência diária (bônus), tarefas por intervalo e tarefas com limite de vezes."""
+import copy
 import os
 import tempfile
 import unittest
 from datetime import date, timedelta
 
 import dados
+import regras
+import sync
 
 
 class BaseTests(unittest.TestCase):
@@ -925,3 +928,123 @@ class NovidadesTresADezTests(unittest.TestCase):
         juntos = sync.mesclar(self.m.d, dados_outro.d)
         self.assertFalse(any(t["id"] == comum for t in juntos["tarefas"]))
         self.assertTrue(any(e["item"]["id"] == comum for e in juntos["lixeira"]))
+
+
+class GeraisFixarPausarTests(unittest.TestCase):
+    """Fixar no topo, pausar até uma data, bônus por sequência da tarefa, resumo da semana e criar várias."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _t(self, nome):
+        return next(t for t in self.m.d["tarefas"] if t["nome"] == nome)
+
+    def _feita_em(self, t, dia):
+        e = self.m._evento("concluir", f"Concluiu: {t['nome']}", 5, tarefa=t["id"],
+                           periodo=regras.periodo_da_tarefa(self.m.d, t, dia))
+        e["ts"] = f"{dia.isoformat()}T09:00:00.000-03:00"
+
+    def test_fixada_vem_primeiro_em_qualquer_ordem(self):
+        for nome in ("Ana", "Bia", "Caio"):
+            self.m.adicionar_tarefa(nome, "outra", "facil")
+        self.assertTrue(self.m.fixar_tarefa(self._t("Caio")["id"]))
+        self.assertEqual([t["nome"] for t in self.m.tarefas_em_ordem(self.m.d["tarefas"])], ["Caio", "Ana", "Bia"])
+        self.assertFalse(self.m.fixar_tarefa(self._t("Caio")["id"]))
+        self.assertEqual(self.m.tarefas_em_ordem(self.m.d["tarefas"])[0]["nome"], "Ana")
+
+    def test_pausada_some_de_hoje_nao_quebra_a_sequencia_e_volta_sozinha(self):
+        self.m.adicionar_tarefa("Academia", "diaria", "facil", lembrete="07:00")
+        t = self._t("Academia")
+        hoje = date.today()
+        ok, msg = self.m.pausar_tarefa(t["id"], hoje + timedelta(days=3))
+        self.assertTrue(ok, msg)
+        self.assertFalse(self.m.tarefa_visivel_hoje(t))
+        self.assertEqual(self.m._diarias_do_dia(hoje), [])
+        self.assertNotIn(t, self.m.lembretes_do_dia(hoje))
+        self.assertIn(t, self.m.lembretes_do_dia(hoje + timedelta(days=4)))
+        self.assertEqual(self.m._diarias_do_dia(hoje + timedelta(days=4)), [t])
+        self.assertFalse(self.m.pausar_tarefa(t["id"], hoje - timedelta(days=1))[0])
+        self.assertFalse(self.m.pausar_tarefa(t["id"], hoje + timedelta(days=400))[0])
+        self.assertTrue(self.m.pausar_tarefa(t["id"], None)[0])
+        self.assertTrue(self.m.tarefa_visivel_hoje(t))
+
+    def test_bonus_por_sequencia_da_propria_tarefa(self):
+        self.m.adicionar_tarefa("Ler", "diaria", "facil")
+        t = self._t("Ler")
+        hoje = date.today()
+        for i in range(1, 7):  # 6 dias seguidos antes de hoje: hoje é o 7º
+            self._feita_em(t, hoje - timedelta(days=i))
+        regras.reconstruir(self.m.d)
+        self.assertEqual(self.m.sequencia_da_tarefa(t, hoje - timedelta(days=1)), 6)
+        pts = self.m.pontos_da_tarefa(t)
+        self.m.alternar_tarefa(t["id"])
+        ok, msg = self.m.resgatar_tarefa(t["id"])
+        self.assertIn("+10% por 7 dias seguidos", msg)
+        ev = next(e for e in self.m.d["eventos"] if e.get("bonus_seq"))
+        self.assertEqual(ev["pontos"], pts + max(1, round(pts * 0.1)))
+        self.assertEqual(self.m.historico_da_tarefa(t["id"])["sequencia"], 7)
+        # dá para desligar
+        self.m.d["config"]["sequencia"]["bonus_tarefa"] = False
+        self.assertEqual(self.m._bonus_sequencia(t, hoje + timedelta(days=1)), (0, 0))
+        self.assertEqual(regras.bonus_da_sequencia_da_tarefa(30), 20)
+        self.assertEqual(regras.bonus_da_sequencia_da_tarefa(150), 30)
+        self.assertEqual(regras.bonus_da_sequencia_da_tarefa(6), 0)
+
+    def test_dia_sem_agendamento_nao_quebra_a_sequencia_da_tarefa(self):
+        hoje = date.today()
+        ontem, anteontem = hoje - timedelta(days=1), hoje - timedelta(days=2)
+        # agendada só hoje e anteontem: ontem é neutro
+        self.m.adicionar_tarefa("Piano", "diaria", "facil", dias=[hoje.weekday(), anteontem.weekday()])
+        t = self._t("Piano")
+        self._feita_em(t, anteontem)
+        self._feita_em(t, hoje)
+        regras.reconstruir(self.m.d)
+        self.assertEqual(self.m.sequencia_da_tarefa(t, hoje), 2)
+        self.assertNotEqual(ontem.weekday(), hoje.weekday())
+
+    def test_resumo_da_semana(self):
+        from datetime import datetime
+        self.m.adicionar_tarefa("Ler", "diaria", "facil")
+        t = self._t("Ler")
+        inicio = self.m._inicio_semana_de(date.today()) - timedelta(days=7)
+        t["criada_em"] = (inicio - timedelta(days=30)).isoformat() + "T08:00:00"
+        self._feita_em(t, inicio + timedelta(days=1))
+        self._feita_em(t, inicio + timedelta(days=2))
+        regras.reconstruir(self.m.d)
+        r = self.m.resumo_da_semana(inicio)
+        self.assertEqual((r["pontos"], r["tarefas"]), (10, 2))
+        self.assertEqual(r["melhor_dia"][0], inicio + timedelta(days=1))
+        self.assertEqual(r["esquecida"]["nome"], "Ler")
+        self.assertEqual((r["esquecida"]["feitas"], r["esquecida"]["programadas"]), (2, 7))
+        linhas = self.m.texto_resumo_da_semana(r)
+        self.assertTrue(linhas[1].startswith("10 pontos · 2 tarefas"))
+        self.assertTrue(any("Mais esquecida: Ler (2 de 7 dias)" in x for x in linhas))
+        # a partir das 18h do último dia, o resumo é da semana atual
+        ultimo = self.m._inicio_semana_de(date.today()) + timedelta(days=6)
+        self.assertEqual(self.m.semana_do_resumo(datetime.combine(ultimo, datetime.min.time()).replace(hour=19)),
+                         ultimo - timedelta(days=6))
+        self.assertEqual(self.m.semana_do_resumo(datetime.combine(ultimo, datetime.min.time()).replace(hour=10)),
+                         ultimo - timedelta(days=13))
+
+    def test_criar_varias_colando_uma_lista(self):
+        self.m.adicionar_tarefa("Ler", "outra", "facil")
+        texto = "- Beber água\n\n• Alongar\r\nler\nAlongar\n   "
+        self.assertEqual(self.m.linhas_de_tarefas(texto), 4)
+        self.assertEqual(self.m.adicionar_varias(texto, "diaria", "media"), (2, 2))
+        self.assertEqual(self._t("Beber água")["tipo"], "diaria")
+        self.assertEqual(self._t("Alongar")["dificuldade"], "media")
+
+    def test_fixada_e_pausa_sincronizam(self):
+        self.m.adicionar_tarefa("Ler", "diaria", "facil")
+        outro = copy.deepcopy(self.m.d)
+        t = next(x for x in outro["tarefas"] if x["nome"] == "Ler")
+        t["fixada"], t["pausada_ate"] = True, (date.today() + timedelta(days=2)).isoformat()
+        t["modificado_em"] = "2999-01-01T00:00:00.000-03:00"
+        r = sync.mesclar(self.m.d, outro)
+        t2 = next(x for x in r["tarefas"] if x["nome"] == "Ler")
+        self.assertTrue(t2["fixada"])
+        self.assertEqual(t2["pausada_ate"], t["pausada_ate"])

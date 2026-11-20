@@ -4,6 +4,7 @@ import math
 import threading
 import time
 import tkinter as tk
+from datetime import date, timedelta
 
 import customtkinter as ctk
 from ui_base import cor_destaque
@@ -11,7 +12,7 @@ import logging
 import ui_avisos as avisos
 from PIL import Image, ImageOps
 from dados import (
-    DIFICULDADES, fmt_num, nome_contem, ORDENS_TAREFAS, limite_da_tarefa, links_do_texto, resumo_dias, resumo_intervalo,
+    DIFICULDADES, fmt_data_br, fmt_num, nome_contem, parse_data_br, pausada_em, ORDENS_TAREFAS, limite_da_tarefa, links_do_texto, resumo_dias, resumo_intervalo,
     resumo_limite,
     resumo_recorrencia, rodada_da_semana, subtarefa_feita, subtarefas_feitas, texto_progresso, texto_proxima, TIPOS,
 )
@@ -63,6 +64,7 @@ class TarefasMixin:
         self.ent_tarefa = ctk.CTkEntry(barra, placeholder_text="Nova tarefa...", border_width=0, fg_color=CARTAO)
         self.ent_tarefa.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.ent_tarefa.bind("<Return>", lambda e: self._add_tarefa())
+        self.ent_tarefa.bind("<<Paste>>", self._colar_varias)  # colar uma lista: uma tarefa por linha
         menu_neutro = dict(fg_color=NEUTRO_BOTAO, button_color=NEUTRO_HOVER, button_hover_color=("gray58", "gray42"),
                            text_color=TEXTO)
         self.menu_tipo = ctk.CTkOptionMenu(barra, values=list(TIPOS.values()) + [ROTULO_EVITAR], width=100,
@@ -323,7 +325,7 @@ class TarefasMixin:
         for tarefa in tarefas:
             concluida = bool(tarefa.get("concluida"))
             futura = (
-                tarefa.get("tipo") == "diaria"
+                (tarefa.get("tipo") == "diaria" or pausada_em(tarefa))
                 and not concluida
                 and not self._visivel_hoje(tarefa)
             )
@@ -449,6 +451,35 @@ class TarefasMixin:
         self._limite_nova = None
         self.btn_dias.configure(text="1x por semana" if tipo == "semanal" else "Todos os dias")
         self.atualizar_tarefas()
+
+    def _colar_varias(self, evento=None, texto=None):
+        """Colar no "Nova tarefa..." um texto com várias linhas cria uma tarefa por linha (com o tipo e a
+        dificuldade escolhidos), depois de confirmar. Uma linha só: cola normalmente."""
+        if texto is None:
+            try:
+                texto = self.clipboard_get()
+            except tk.TclError:
+                return None
+        n = self.dados.linhas_de_tarefas(texto)
+        if n < 2:
+            return None
+        if self.menu_tipo.get() == ROTULO_EVITAR:
+            tipo, rotulo_tipo = "outra", "Outras"
+        else:
+            tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
+            rotulo_tipo = self.menu_tipo.get()
+        dif = chave_por_rotulo(DIFICULDADES, self.menu_dif.get())
+        if not avisos.confirmar(TITULO, f"Criar {n} tarefas ({rotulo_tipo}, {self.menu_dif.get()}), uma por linha?\n"
+                                        "Nomes que já existem são pulados."):
+            return "break"
+        criadas, puladas = self.dados.adicionar_varias(texto, tipo, dif, self._dias_nova if tipo == "diaria" else None)
+        self.ent_tarefa.delete(0, "end")
+        self.atualizar_tarefas()
+        msg = f"{criadas} tarefa{'s' if criadas != 1 else ''} criada{'s' if criadas != 1 else ''}"
+        if puladas:
+            msg += f"; {puladas} pulada{'s' if puladas != 1 else ''} (já existia ou repetida)"
+        self._avisar(msg + ".")
+        return "break"
 
     def _tipo_tarefa(self, id_):
         tarefa = next((x for x in self.dados.d["tarefas"] if x["id"] == id_), None)
@@ -895,6 +926,7 @@ class TarefasMixin:
             rodada_da_semana(self.dados.d, t), self.dados.pode_desfazer_reativacao(t["id"]),
             subtarefas_feitas(self.dados.d, t),
             bool(t.get("evitar")), t.get("deslizes_hoje", 0), t.get("lembrete"), t.get("notas"), self._ordem_manual(),
+            bool(t.get("fixada")), t.get("pausada_ate") if pausada_em(t) else None, t.get("feita_as"), t.get("marcada_as"),
         )
 
     def _ordem_manual(self):
@@ -1103,7 +1135,8 @@ class TarefasMixin:
             for t in self.dados.d["tarefas"]:
                 if t.get("arquivada") or t["id"] in self._linhas_guardadas:
                     continue
-                futura = t["tipo"] == "diaria" and not t["concluida"] and not self.dados.tarefa_visivel_hoje(t)
+                futura = ((t["tipo"] == "diaria" or pausada_em(t)) and not t["concluida"]
+                          and not self.dados.tarefa_visivel_hoje(t))
                 variante = "futura" if futura else "normal"
                 criar = self._criar_linha_futura if futura else self._criar_linha_tarefa
                 self._linhas_guardadas[t["id"]] = (self._assinatura_tarefa(t, variante), criar(self.lista_tarefas, t))
@@ -1452,7 +1485,8 @@ class TarefasMixin:
             cb.select()
         indicador.pack(side="left", padx=(ESPACO_ITENS, ESPACO_ITENS))
         rotulo = ctk.CTkLabel(
-            linha, text=t["nome"], anchor="w", font=ctk.CTkFont(family="Roboto", size=dens["fonte"]),
+            linha, text=("★ " if t.get("fixada") else "") + t["nome"], anchor="w",
+            font=ctk.CTkFont(family="Roboto", size=dens["fonte"]),
             text_color=TEXTO_SUAVE if t["concluida"] else TEXTO,
         )
         rotulo.pack(side="left", fill="x", expand=True)
@@ -1487,6 +1521,7 @@ class TarefasMixin:
             linha.pack_configure(pady=(dens["topo"], dens["base"]))
         bloco.elevar_cantos()
         self._interativa(bloco, mostrar, ocultar)
+        self._ligar_menu_tarefa(bloco, t["id"])
         return bloco
 
     def _linha_evitar(self, bloco, linha, t, pts, mostrar, ocultar):
@@ -1512,7 +1547,8 @@ class TarefasMixin:
         ctk.CTkLabel(linha, text="⊘", width=LADO_CAIXA, text_color=COR_EVITAR,
                      font=ctk.CTkFont(family="Roboto", size=18, weight="bold")).pack(side="left")
         ctk.CTkLabel(
-            linha, text=t["nome"], anchor="w", font=ctk.CTkFont(family="Roboto", size=dens["fonte"]), text_color=TEXTO,
+            linha, text=("★ " if t.get("fixada") else "") + t["nome"], anchor="w",
+            font=ctk.CTkFont(family="Roboto", size=dens["fonte"]), text_color=TEXTO,
         ).pack(side="left", fill="x", expand=True, padx=(ESPACO_ITENS + LADO_BOLINHA + ESPACO_ITENS, 0))
         sub = ctk.CTkFrame(bloco, fg_color="transparent")
         sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
@@ -1522,6 +1558,7 @@ class TarefasMixin:
         self._etiqueta(sub, f"{vezes}x hoje" if vezes else "Nenhuma vez hoje", cor_texto=TEXTO_SUAVE).pack(side="left")
         bloco.elevar_cantos()
         self._interativa(bloco, mostrar, ocultar)
+        self._ligar_menu_tarefa(bloco, t["id"])
         return bloco
 
     # ---- "Minha ordem": arrastar pela alça ≡ ----
@@ -1653,6 +1690,17 @@ class TarefasMixin:
                          justify="left", wraplength=360).pack(fill="x")
             ctk.CTkButton(corpo, text="Ver anotações", width=120, command=lambda: (janela.destroy(), self._ver_notas(id_))
                           ).pack(anchor="w", pady=(4, 0))
+        botoes = ctk.CTkFrame(corpo, fg_color="transparent")
+        botoes.pack(anchor="w", pady=(10, 0))
+        ctk.CTkButton(botoes, text="Soltar do topo" if t.get("fixada") else "★ Fixar no topo", width=130,
+                      fg_color="transparent", border_width=1, text_color=TEXTO,
+                      command=lambda: (janela.destroy(), self._fixar(id_))).pack(side="left", padx=(0, 6))
+        if pausada_em(t):
+            ctk.CTkButton(botoes, text="Retomar", width=100, fg_color="transparent", border_width=1, text_color=TEXTO,
+                          command=lambda: (janela.destroy(), self._pausar(id_, None))).pack(side="left")
+        elif not t.get("evitar"):
+            ctk.CTkButton(botoes, text="Pausar…", width=100, fg_color="transparent", border_width=1, text_color=TEXTO,
+                          command=lambda: (janela.destroy(), self._janela_pausa(id_))).pack(side="left")
         ctk.CTkButton(janela, text="Fechar", width=90, command=janela.destroy).pack(pady=(0, 12))
         janela.bind("<Escape>", lambda e: janela.destroy())
         self._janela_detalhes = janela
@@ -1837,13 +1885,122 @@ class TarefasMixin:
             ("✕", lambda i=t["id"]: self._remover_tarefa(i), "#7a2b2b"),
             ("✎", lambda i=t["id"]: self._editar_tarefa(i), ("gray75", "gray30")),
         ])
-        ctk.CTkLabel(linha, text=t["nome"], text_color=TEXTO_SUAVE, anchor="w",
+        if pausada_em(t):
+            bt = ctk.CTkButton(linha, text="Retomar", width=78, height=24, command=lambda i=t["id"]: self._pausar(i, None))
+            bt.pack(side="right", padx=(4, 2))
+            Dica(bt, "Tirar a pausa: a tarefa volta hoje")
+        ctk.CTkLabel(linha, text=("★ " if t.get("fixada") else "") + t["nome"], text_color=TEXTO_SUAVE, anchor="w",
                      font=ctk.CTkFont(family="Roboto", size=dens["fonte"])).pack(side="left", fill="x", expand=True,
                                                                                  padx=(4, 0))
-        self._etiquetas_repeticao(bloco, t, (14, 0))
+        if pausada_em(t):
+            etq = ctk.CTkFrame(bloco, fg_color="transparent")
+            etq.pack(anchor="w", padx=(14, 0), pady=(0, dens["etiqueta_base"]))
+            self._etiqueta(etq, f"pausada até {fmt_data_br(date.fromisoformat(t['pausada_ate']))[:5]}", cor_texto=COR_ATRASO).pack(side="left")
+            if t["tipo"] == "diaria":
+                self._etiqueta(etq, resumo_recorrencia(t)).pack(side="left", padx=(6, 0))
+        else:
+            self._etiquetas_repeticao(bloco, t, (14, 0))
         bloco.elevar_cantos()
         self._interativa(bloco, mostrar, ocultar)
+        self._ligar_menu_tarefa(bloco, t["id"])
         return bloco
+
+    # ---- fixar no topo e pausar (clique direito na tarefa, ou nos detalhes) ----
+
+    def _ligar_menu_tarefa(self, bloco, id_):
+        """Clique direito em qualquer parte da linha abre o menu da tarefa."""
+        def ligar(w):
+            try:
+                w.bind("<Button-3>", lambda e=None, i=id_: self._menu_tarefa(i, e), add="+")
+            except (NotImplementedError, ValueError, tk.TclError):
+                pass
+            for f in w.winfo_children():
+                ligar(f)
+        ligar(bloco)
+
+    def _menu_tarefa(self, id_, evento=None):
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return None
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="Soltar do topo" if t.get("fixada") else "Fixar no topo", command=lambda: self._fixar(id_))
+        if pausada_em(t):
+            menu.add_command(label=f"Retomar (pausada até {fmt_data_br(date.fromisoformat(t['pausada_ate']))[:5]})",
+                             command=lambda: self._pausar(id_, None))
+        elif not t.get("evitar"):
+            menu.add_command(label="Pausar…", command=lambda: self._janela_pausa(id_))
+        menu.add_separator()
+        menu.add_command(label="Detalhes…", command=lambda: self._detalhes_tarefa(id_))
+        if evento is not None:
+            try:
+                menu.tk_popup(evento.x_root, evento.y_root)
+            finally:
+                menu.grab_release()
+        return menu
+
+    def _fixar(self, id_):
+        fixada = self.dados.fixar_tarefa(id_)
+        if fixada is None:
+            return
+        self._invalidar_linha_tarefa(id_)
+        self.atualizar_tarefas()
+        self._avisar("Fixada no topo." if fixada else "Solta do topo.")
+
+    def _pausar(self, id_, ate):
+        ok, msg = self.dados.pausar_tarefa(id_, ate)
+        if not ok:
+            avisos.aviso(TITULO, msg)
+            return False
+        self._invalidar_linha_tarefa(id_)
+        self.atualizar_tarefas()
+        if msg:
+            self._avisar(msg, ms=5000)
+        return True
+
+    def _janela_pausa(self, id_):
+        """Pausar até: amanhã, 1 ou 2 semanas, ou uma data digitada."""
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return None
+        hoje = date.today()
+        janela = ctk.CTkToplevel(self)
+        janela.title("Pausar tarefa")
+        janela.transient(self)
+        corpo = ctk.CTkFrame(janela, fg_color="transparent")
+        corpo.pack(padx=16, pady=14, fill="both")
+        ctk.CTkLabel(corpo, text=f"Pausar “{t['nome']}”", anchor="w",
+                     font=ctk.CTkFont(family="Roboto", size=15, weight="bold")).pack(fill="x")
+        ctk.CTkLabel(corpo, anchor="w", justify="left", wraplength=340, text_color=TEXTO_SUAVE,
+                     text="Enquanto pausada, ela fica em Futuras, não avisa e não quebra a sequência. "
+                          "No dia seguinte ao fim da pausa, volta sozinha.").pack(fill="x", pady=(2, 8))
+
+        def pausar(ate):
+            if self._pausar(id_, ate):
+                janela.destroy()
+
+        for rotulo, dias in (("Até amanhã", 1), ("Por 1 semana", 7), ("Por 2 semanas", 14), ("Por 1 mês", 30)):
+            ctk.CTkButton(corpo, text=rotulo, width=200,
+                          command=lambda d=dias: pausar(hoje + timedelta(days=d))).pack(anchor="w", pady=2)
+        linha = ctk.CTkFrame(corpo, fg_color="transparent")
+        linha.pack(fill="x", pady=(8, 0))
+        data = ctk.CTkEntry(linha, placeholder_text="Até (dd/mm/aaaa)", width=150)
+        data.pack(side="left")
+
+        def pela_data():
+            dia = parse_data_br(data.get())
+            if dia is None:
+                avisos.aviso(TITULO, "Digite a data como dd/mm/aaaa.")
+                return
+            pausar(dia)
+        ctk.CTkButton(linha, text="Pausar", width=80, command=pela_data).pack(side="left", padx=(6, 0))
+        data.bind("<Return>", lambda e: pela_data())
+        ctk.CTkButton(janela, text="Cancelar", width=90, fg_color="transparent", border_width=1, text_color=TEXTO,
+                      command=janela.destroy).pack(pady=(4, 12))
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        janela._pausar = pausar
+        janela._data = data
+        janela._pela_data = pela_data
+        return janela
 
     def _etiquetas_repeticao(self, bloco, t, recuo):
         """Etiqueta com a repetição; nas tarefas por intervalo, outra com a situação (vence hoje, atrasada, próxima)."""

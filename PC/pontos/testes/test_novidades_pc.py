@@ -137,8 +137,59 @@ class NovidadesInterfaceTests(InterfaceFumacaTests):
         janela.destroy()
 
 
+@unittest.skipUnless(TEM_TELA, "sem tela disponível para abrir a janela")
+class GeraisInterfaceTests(InterfaceFumacaTests):
+    def test_fixar_e_pausar_pelo_menu_da_tarefa(self):
+        from datetime import date, timedelta
+        self._criar_tarefas(2)
+        app = self._abrir()
+        a, b = app.dados.d["tarefas"][0], app.dados.d["tarefas"][1]
+        menu = app._menu_tarefa(b["id"])
+        self.assertEqual(menu.entrycget(0, "label"), "Fixar no topo")
+        app._fixar(b["id"])
+        self.assertTrue(app.dados._achar("tarefas", b["id"])["fixada"])
+        self.assertEqual(app.dados.tarefas_em_ordem(app.dados.d["tarefas"])[0]["id"], b["id"])
+        janela = app._janela_pausa(a["id"])
+        janela._data.insert(0, (date.today() + timedelta(days=3)).strftime("%d/%m/%Y"))
+        janela._pela_data()
+        self.assertEqual(app.dados._achar("tarefas", a["id"])["pausada_ate"],
+                         (date.today() + timedelta(days=3)).isoformat())
+        app._filtro_estado = "Futuras"
+        app.atualizar_tarefas()
+        app.update_idletasks()
+        self.assertTrue(app._pausar(a["id"], None))
+        self.assertIsNone(app.dados._achar("tarefas", a["id"])["pausada_ate"])
+        detalhes = app._detalhes_tarefa(a["id"])
+        detalhes.destroy()
+
+    def test_colar_uma_lista_cria_varias(self):
+        app = self._abrir()
+        with mock.patch("ui_avisos.confirmar", return_value=True):
+            self.assertEqual(app._colar_varias(texto="Beber água\nAlongar\n\nLer"), "break")
+        self.assertEqual(sorted(t["nome"] for t in app.dados.d["tarefas"]), ["Alongar", "Beber água", "Ler"])
+        self.assertIsNone(app._colar_varias(texto="Uma só"))  # uma linha: cola normalmente
+
+    def test_resumo_da_semana_abre_e_aparece_uma_vez(self):
+        self._criar_tarefas(1)
+        app = self._abrir()
+        janela = app._janela_resumo_semana()
+        self.assertTrue(janela._linhas[0].startswith("Semana de"))
+        janela.destroy()
+        app.dados.alternar_tarefa(app.dados.d["tarefas"][0]["id"])
+        app.dados.resgatar_tarefa(app.dados.d["tarefas"][0]["id"])
+        inicio = app.dados._inicio_semana_de(__import__("datetime").date.today())
+        with mock.patch.object(type(app.dados), "semana_do_resumo", return_value=inicio), \
+                mock.patch.object(app, "winfo_viewable", return_value=True):
+            primeira = app._conferir_resumo_semana()
+            self.assertIsNotNone(primeira)
+            primeira.destroy()
+            self.assertIsNone(app._conferir_resumo_semana())  # já visto nesta semana
+
+
 # a classe herdada traz os testes da fumaça: tira-os daqui para não rodarem duas vezes
 for _nome in [n for n in dir(InterfaceFumacaTests) if n.startswith("test_")]:
-    if _nome not in NovidadesInterfaceTests.__dict__:
-        setattr(NovidadesInterfaceTests, _nome, None)
+    for _classe in (NovidadesInterfaceTests, GeraisInterfaceTests):
+        if _nome not in _classe.__dict__:
+            setattr(_classe, _nome, None)
+del _classe, _nome
 del InterfaceFumacaTests  # o descobridor não roda a fumaça de novo a partir deste módulo

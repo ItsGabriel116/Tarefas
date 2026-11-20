@@ -2,6 +2,15 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.8.0 — fixar no topo, pausar tarefa, bônus por sequência da tarefa, resumo da semana e criar várias
+
+- **Fixar no topo:** clique com o botão direito numa tarefa (ou no ⓘ) > "Fixar no topo". A tarefa ganha uma ★ e fica sempre em cima, em qualquer ordem escolhida. Sincroniza com o celular.
+- **Pausar uma tarefa até uma data:** botão direito > "Pausar…" (amanhã, 1 ou 2 semanas, 1 mês ou uma data). Pausada, ela vai para Futuras com "pausada até dd/mm", não avisa e não quebra a sequência; no dia seguinte ao fim da pausa volta sozinha. "Retomar" tira a pausa antes.
+- **Bônus pela sequência de cada recorrente:** uma recorrente feita 7 dias seguidos rende +10% de pontos; 30 dias, +20%; 100 dias, +30%. Dias em que ela não estava agendada (ou pausada) não quebram. A mensagem do resgate mostra o bônus. Dá para desligar em Configurações, junto do bônus por sequência.
+- **Resumo da semana:** em Estatísticas, botão "Resumo da semana" (pontos e tarefas comparados com a semana anterior, melhor dia, recorrente mais esquecida e sequência; dá para ver as semanas anteriores). A partir das 18h do último dia da semana ele abre sozinho, uma vez (ou avisa pela bandeja se o programa estiver escondido).
+- **Criar várias tarefas colando uma lista:** cole no "Nova tarefa..." um texto com várias linhas: o programa pergunta e cria uma tarefa por linha, com o tipo e a dificuldade escolhidos (nomes que já existem são pulados).
+- **Núcleo compartilhado:** campos "fixada" e "pausada_ate" das tarefas (sincronizados), o bônus por sequência da tarefa e o resumo da semana.
+
 ## PC 1.7.0 — histórico da tarefa, hora feita, modelos de rotina, lixeira, som, atalho global e QR code
 
 - **Histórico de uma tarefa:** botão ⓘ na linha da tarefa. Mostra quantas vezes foi feita no mês, nos últimos 30 dias e no total, a sequência dela e as últimas vezes (data, hora e pontos), além das anotações.

@@ -10,7 +10,7 @@ from atalhos_app import numero
 from dados import (
     DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, hora_valida, links_do_texto, nome_contem,
     intervalo_valido, limite_valido,
-    limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, subtarefa_feita,
+    limite_da_tarefa, limite_semanal, parse_data_br, pausada_em, resumo_recorrencia, rodada_da_semana, subtarefa_feita,
     subtarefas_feitas, texto_proxima, texto_progresso,
 )
 from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, escala_texto, halloween_ativo, moeda, txt, vibrar
@@ -75,7 +75,7 @@ class TarefasTela:
         pendente_resgate = bool(tarefa.get("resgate_pendente"))
         concluida = bool(tarefa.get("concluida")) and not pendente_resgate
         futura = (
-            tarefa.get("tipo") == "diaria"
+            (tarefa.get("tipo") == "diaria" or pausada_em(tarefa))
             and not concluida
             and not self.dados.tarefa_visivel_hoje(tarefa)
         )
@@ -509,6 +509,9 @@ class TarefasTela:
         # Detalhes numa linha só, em texto simples separado por "·" (antes eram etiquetas com borda que quebravam em
         # várias linhas e deixavam cada tarefa com uma altura diferente).
         detalhes = []
+        pausada = pausada_em(t)
+        if pausada:
+            detalhes.append((f"pausada até {t['pausada_ate'][8:10]}/{t['pausada_ate'][5:7]}", ft.Colors.ORANGE_400))
         if t["tipo"] == "diaria":
             detalhes.append((resumo_recorrencia(t), cinza))
             situacao = texto_proxima(t)  # tarefas por intervalo: vence hoje / atrasada / próxima data
@@ -544,7 +547,16 @@ class TarefasTela:
             trechos.append(ft.TextSpan(texto, style=ft.TextStyle(color=cor)))
 
         menu_itens = [ft.PopupMenuItem(content=ft.Text("Histórico"), icon=ft.Icons.QUERY_STATS,
-                                       on_click=lambda e, i=t["id"]: self.ver_historico_tarefa(i))]
+                                       on_click=lambda e, i=t["id"]: self.ver_historico_tarefa(i)),
+                      ft.PopupMenuItem(content=ft.Text("Soltar do topo" if t.get("fixada") else "Fixar no topo"),
+                                       icon=ft.Icons.PUSH_PIN if t.get("fixada") else ft.Icons.PUSH_PIN_OUTLINED,
+                                       on_click=lambda e, i=t["id"]: self.fixar_tarefa(i))]
+        if pausada:
+            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Retomar"), icon=ft.Icons.PLAY_ARROW,
+                                               on_click=lambda e, i=t["id"]: self.pausar_tarefa(i, None)))
+        elif not t.get("evitar"):
+            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Pausar…"), icon=ft.Icons.PAUSE,
+                                               on_click=lambda e, i=t["id"]: self.dialogo_pausa(i)))
         if t.get("notas"):
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Ver anotações"), icon=ft.Icons.NOTES,
                                                on_click=lambda e, i=t["id"]: self.ver_notas(i)))
@@ -599,6 +611,7 @@ class TarefasTela:
 
         titulo = ft.Row([
             ponto,
+            *([ft.Icon(ft.Icons.PUSH_PIN, size=14, color=ft.Colors.PRIMARY)] if t.get("fixada") else []),
             txt(t["nome"], 16, cor=cinza if (feita or fora) else None, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, expand=True),
         ], spacing=8, vertical_alignment=centro)
         coluna = [titulo]
@@ -709,6 +722,74 @@ class TarefasTela:
         elif msg:
             self.aviso(msg)
         self.render()
+
+    def fixar_tarefa(self, id_):
+        fixada = self.dados.fixar_tarefa(id_)
+        if fixada is None:
+            return
+        self._esquecer_linha()
+        self.render()
+        self.aviso("Fixada no topo." if fixada else "Solta do topo.")
+
+    def pausar_tarefa(self, id_, ate):
+        ok, msg = self.dados.pausar_tarefa(id_, ate)
+        self._esquecer_linha()
+        self.render()
+        if msg:
+            self.aviso(msg)
+        return ok
+
+    def dialogo_pausa(self, id_):
+        """Pausar até: amanhã, 1 ou 2 semanas, 1 mês ou uma data."""
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return
+        hoje = date.today()
+        data = ft.TextField(label="Ou até a data (dd/mm/aaaa)", dense=True, key="pausa_data",
+                            keyboard_type=ft.KeyboardType.DATETIME)
+        erro = ft.Text("", color=ft.Colors.ERROR, size=12)
+        escolha = {"dias": None}
+
+        def opcao(rotulo, dias):
+            def tocar(e):
+                escolha["dias"] = dias
+                for b in botoes:
+                    b.style = None
+                e.control.style = ft.ButtonStyle(bgcolor=ft.Colors.PRIMARY_CONTAINER)
+                data.value = ""
+                self.page.update()
+            return ft.OutlinedButton(rotulo, on_click=tocar, key=f"pausa_{dias}")
+
+        botoes = [opcao("Até amanhã", 1), opcao("1 semana", 7), opcao("2 semanas", 14), opcao("1 mês", 30)]
+        self.campos = {"pausa_data": data, "pausa_escolha": escolha}
+
+        def salvar():
+            if (data.value or "").strip():
+                ate = parse_data_br(data.value)
+                if ate is None:
+                    erro.value = "Digite a data como dd/mm/aaaa."
+                    self.page.update()
+                    return False
+            elif escolha["dias"]:
+                ate = hoje + timedelta(days=escolha["dias"])
+            else:
+                erro.value = "Escolha por quanto tempo."
+                self.page.update()
+                return False
+            ok, msg = self.dados.pausar_tarefa(id_, ate)
+            if not ok:
+                erro.value = msg
+                self.page.update()
+                return False
+            self._esquecer_linha()
+            self.aviso(msg)
+            return None
+
+        self.dialogo(f"Pausar: {t['nome']}", ft.Column([
+            txt("Enquanto pausada, ela fica em Futuras, não avisa e não quebra a sequência. Volta sozinha no dia "
+                "seguinte ao fim da pausa.", 12, cor=ft.Colors.ON_SURFACE_VARIANT),
+            ft.Row(botoes, wrap=True, spacing=6, run_spacing=6), data, erro], tight=True, spacing=10, width=320),
+            salvar, "Pausar")
 
     def ver_historico_tarefa(self, id_):
         """Quantas vezes a tarefa foi feita (no mês, em 30 dias, no total), a sequência dela e as últimas vezes."""
@@ -919,7 +1000,9 @@ class TarefasTela:
 
     def dialogo_tarefa(self, id_=None):
         t = next((x for x in self.dados.d["tarefas"] if x["id"] == id_), None)
-        nome = ft.TextField(label="Nome", value=t["nome"] if t else "", autofocus=True, key="campo_nome")
+        nome = ft.TextField(label="Nome", value=t["nome"] if t else "", autofocus=True, key="campo_nome",
+                            **({} if t else {"multiline": True, "min_lines": 1, "max_lines": 5,
+                                             "helper": "Para criar várias, cole uma por linha."}))
         tipo = ft.Dropdown(label="Tipo", value=t["tipo"] if t else self.tipo, key="campo_tipo",
                            options=[ft.DropdownOption(key=k, text=v) for k, v in TIPOS.items()])
         dif = ft.Dropdown(label="Dificuldade", value=t["dificuldade"] if t else "media", key="campo_dif",
@@ -1023,6 +1106,17 @@ class TarefasTela:
                 return False
             if hora and not self.prefs.get("notificacoes"):
                 self.aviso("Para o lembrete tocar, ligue as notificações em Mais > Configurações.")
+            if not t and not evitar.value and self.dados.linhas_de_tarefas(nome.value) >= 2:
+                # várias de uma vez: uma por linha, com o tipo, a dificuldade e os dias escolhidos
+                dias_v = sorted(dias_sel) if tipo.value == "diaria" and modo.value == "semana" else None
+                criadas, puladas = self.dados.adicionar_varias(nome.value, tipo.value, dif.value, dias_v)
+                self.tipo = tipo.value
+                msg = f"{criadas} tarefa{'s' if criadas != 1 else ''} criada{'s' if criadas != 1 else ''}"
+                if puladas:
+                    msg += f"; {puladas} pulada{'s' if puladas != 1 else ''} (já existia ou repetida)"
+                self.aviso(msg + ".")
+                return None
+            nome.value = " ".join((nome.value or "").split())
             if evitar.value:
                 if t:
                     self.dados.editar_tarefa(id_, nome.value, "outra", dif.value, lembrete=hora, evitar=True,
