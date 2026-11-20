@@ -39,8 +39,7 @@ class PersistenciaMixin:
 
     @staticmethod
     def _ler_json_dict(caminho):
-        with open(caminho, "r", encoding="utf-8") as f:
-            bruto = json.load(f)
+        bruto = backups.abrir_json(caminho)  # as cópias de segurança novas são compactadas (.json.gz)
         if not isinstance(bruto, dict):
             raise ValueError("O arquivo JSON não contém um objeto de dados.")
         return bruto

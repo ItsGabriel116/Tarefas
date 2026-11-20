@@ -1253,3 +1253,92 @@ class QuantidadeEDesfazerTests(unittest.TestCase):
         self.m.adicionar_tarefa("Ler", "outra", "facil")
         self.m.d = sync.mesclar(self.m.d, copy.deepcopy(self.m.d))
         self.assertIsNone(self.m.pode_desfazer())
+
+
+class ReconstrucaoIncrementalTests(unittest.TestCase):
+    """A conta incremental (só os eventos novos) tem que dar exatamente o mesmo que a conta do zero."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _confere(self):
+        import json
+        # o selo "derivados" pode estar velho quando a ação não recalcula (ex.: só marcar): fica de fora; ao abrir,
+        # selo diferente = conta do zero (o lado seguro)
+        atual = json.loads(json.dumps({k: v for k, v in self.m.d.items() if k != "derivados"}, sort_keys=True, default=str))
+        copia = copy.deepcopy(self.m.d)
+        guardados = dict(regras._INCREMENTAL), dict(regras._ULTIMA_ANALISE)
+        regras.reconstruir(copia, completa=True)
+        regras._INCREMENTAL.clear()  # devolve o estado incremental dos dados de verdade (a cópia não pode trocá-lo)
+        regras._INCREMENTAL.update(guardados[0])
+        regras._ULTIMA_ANALISE.clear()
+        regras._ULTIMA_ANALISE.update(guardados[1])
+        copia.pop("derivados")
+        self.assertEqual(atual, json.loads(json.dumps(copia, sort_keys=True, default=str)))
+
+    def test_sequencia_aleatoria_de_acoes_da_o_mesmo_resultado(self):
+        import random
+        aleatorio = random.Random(int(os.environ.get("LT_SEMENTE", "42")))
+        m = self.m
+        m.adicionar_tarefa("Ler", "diaria", "facil")
+        m.adicionar_tarefa("Correr", "diaria", "media")
+        m.adicionar_tarefa("Água", "diaria", "facil", quantidade={"meta": 4, "unidade": "copos"})
+        m.adicionar_tarefa("Limite", "diaria", "facil", limite={"vezes": 2, "por": "dia"})
+        m.adicionar_tarefa("Semana", "semanal", "dificil")
+        m.adicionar_tarefa("Doce", "outra", "facil", evitar=True)
+        m.adicionar_recompensa("Filme", 5, repetivel=True)
+        acoes = 0
+        for _ in range(120):
+            t = aleatorio.choice(m.d["tarefas"])
+            escolha = aleatorio.random()
+            if t.get("quantidade"):
+                m.registrar_progresso(t["id"], aleatorio.choice([1, 2])) if escolha < .7 else m.desfazer_progresso(t["id"])
+            elif escolha < .5:
+                m.alternar_tarefa(t["id"])
+            elif escolha < .75:
+                m.resgatar_tarefa(t["id"])
+            elif escolha < .85:
+                if m.d["recompensas"]:  # o desfazer pode ter tirado a recompensa criada no começo
+                    m.resgatar(m.d["recompensas"][0]["id"])
+            elif escolha < .9:
+                m.desfazer_acao()
+            else:
+                m.resgatar_todas()
+            acoes += 1
+            self._confere()
+        self.assertEqual(acoes, 120)
+
+    def test_usa_o_caminho_incremental_ao_marcar(self):
+        from unittest import mock
+        self.m.adicionar_tarefa("Ler", "outra", "facil")
+        t = self.m.d["tarefas"][0]
+        self.m.alternar_tarefa(t["id"])
+        with mock.patch.object(regras, "_reconstrucao_completa", wraps=regras._reconstrucao_completa) as completa:
+            self.m.resgatar_tarefa(t["id"])
+            self.assertEqual(completa.call_count, 0)
+            self.m.alternar_tarefa(t["id"])  # desmarcar cria um "desfazer": conta do zero
+            self.assertGreaterEqual(completa.call_count, 1)
+        self._confere()
+
+    def test_sincronizacao_continua_a_conta_e_da_o_mesmo_resultado(self):
+        import random
+        aleatorio = random.Random(int(os.environ.get("LT_SEMENTE", "7")))
+        pc = self.m
+        for nome in ("Ler", "Correr", "Meditar"):
+            pc.adicionar_tarefa(nome, "diaria", "facil")
+        cel = dados.Dados(os.path.join(self.tmp.name, "cel.json"))
+        cel.d = sync.novo_aparelho_a_partir_de(pc.d)
+        for rodada in range(25):
+            for aparelho in (pc, cel):
+                t = aleatorio.choice(aparelho.d["tarefas"])
+                (aparelho.alternar_tarefa if aleatorio.random() < .6 else aparelho.resgatar_tarefa)(t["id"])
+            regras.reconstruir(pc.d)  # o PC com a conta em dia, como no programa
+            pc.d = sync.mesclar(pc.d, cel.d)
+            self.m = pc
+            self._confere()
+            cel.d = sync.mesclar(cel.d, pc.d)
+        self.assertEqual(pc.pontos, cel.pontos)

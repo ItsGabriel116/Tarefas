@@ -466,6 +466,15 @@ jobs:
           if faltam:
               sys.exit("::error::Arquivos do núcleo fora do APK: " + ", ".join(faltam))
           print(f"Núcleo completo dentro do APK ({len(NUCLEO)} arquivos).")
+          # [tool.flet.cleanup] package_files do pyproject: só avisa se algo que devia sair continuou (não é erro)
+          sp = [n for n in apk.namelist() if n.endswith("sitepackages.zip")]
+          if sp:
+              nomes = zipfile.ZipFile(io.BytesIO(apk.read(sp[0]))).namelist()
+              ficou = sorted({n.split("/")[0] for n in nomes if n.startswith(("oauthlib/", "flet/testing/"))})
+              if ficou:
+                  print("::warning::A limpeza do pyproject não tirou: " + ", ".join(ficou))
+              else:
+                  print("Limpeza das bibliotecas sem uso: ok (oauthlib e flet/testing fora do APK).")
           PY
 
       # Sem os receptores no manifesto, os lembretes agendados nunca disparariam (e sumiriam ao reiniciar o celular).
