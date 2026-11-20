@@ -1,4 +1,4 @@
-"""Tira do APK partes da biblioteca padrão do Python que o app nunca usa (~2 MB a menos).
+"""Tira do APK partes da biblioteca padrão do Python que o app nunca usa (~1 MB a menos no APK).
 
 O stdlib.zip do APK é montado pelo Gradle do plugin serious_python_android (tarefa splitStdlib), a partir do Python
 para Android que ele baixa. Este script acrescenta nessa tarefa um filtro com a lista abaixo. Roda entre a primeira

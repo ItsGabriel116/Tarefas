@@ -4,7 +4,7 @@ Da mais recente para a mais antiga. A visão geral do projeto está no [`README.
 
 ## 2.1.0 — APK menor
 
-- **APK ~2 MB menor:** partes da biblioteca padrão do Python que o app nunca usa (ferramentas de teste, depurador, multiprocessamento, e-mail por IMAP/SMTP, etc.) ficam fora do APK.
+- **APK ~1 MB menor (31,1 → ~30 MB):** partes da biblioteca padrão do Python que o app nunca usa (ferramentas de teste, depurador, multiprocessamento, e-mail por IMAP/SMTP, etc.) ficam fora do APK.
 
 ## 2.0.0 — abertura, desfazer e Constância mais rápidos
 
