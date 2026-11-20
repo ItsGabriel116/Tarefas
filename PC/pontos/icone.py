@@ -83,6 +83,33 @@ def salvar_ico(caminho):
     desenhar_moeda(256).save(caminho, format="ICO", sizes=tamanhos)
 
 
+def desenhar_splash(versao=""):
+    """Imagem da tela de abertura do .exe (o PyInstaller mostra assim que se clica, antes de o Python carregar)."""
+    from PIL import ImageFont
+    pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fontes")
+    L, A, k = 380, 132, 2  # desenhada no dobro e reduzida: bordas e letras suaves
+    img = Image.new("RGB", (L * k, A * k), (20, 20, 22))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, L * k - 1, A * k - 1), outline=(58, 58, 62), width=2 * k)
+    moeda = desenhar_moeda(72 * k)
+    img.paste(moeda, (28 * k, (A - 72) // 2 * k), moeda)
+    titulo = ImageFont.truetype(os.path.join(pasta, "Roboto-Bold.ttf"), 26 * k)
+    texto = ImageFont.truetype(os.path.join(pasta, "Roboto-Regular.ttf"), 15 * k)
+    d.text((118 * k, 38 * k), "Lista de tarefas", font=titulo, fill=(236, 236, 240))
+    d.text((119 * k, 76 * k), "Abrindo…" + (f"  ·  v{versao}" if versao else ""), font=texto, fill=(160, 160, 168))
+    return img.resize((L, A), Image.LANCZOS)
+
+
+def salvar_splash(caminho):
+    try:
+        from versao import VERSAO_PC as versao
+    except ImportError:
+        versao = ""
+    desenhar_splash(versao).save(caminho, format="PNG", optimize=True)
+
+
 if __name__ == "__main__":
-    salvar_ico(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icone.ico"))
-    print("icone.ico gerado")
+    pasta = os.path.dirname(os.path.abspath(__file__))
+    salvar_ico(os.path.join(pasta, "icone.ico"))
+    salvar_splash(os.path.join(pasta, "splash.png"))
+    print("icone.ico e splash.png gerados")

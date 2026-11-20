@@ -91,7 +91,9 @@ jobs:
 
       - name: Gerar o executável
         run: |
-          python -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico \
+          # tela de abertura (aparece ao clicar, antes de o Python carregar); leva a versão, então é gerada aqui
+          python -c "import icone; icone.salvar_splash('splash.png')"
+          python -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico --splash splash.png \
             --collect-all customtkinter --collect-data certifi --collect-submodules qrcode --hidden-import pystray._win32 --add-data "fontes;fontes" \
             --exclude-module PIL._avif --exclude-module PIL.AvifImagePlugin \
             --distpath saida main.py

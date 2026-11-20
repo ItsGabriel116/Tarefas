@@ -727,6 +727,7 @@ class TarefasMixin:
     def _avisar(self, texto, ms=5000):
         if self._aviso_job:
             self.after_cancel(self._aviso_job)
+        self._garantir_aviso()
         self.lbl_aviso.configure(text=texto)
         if "+" in texto:  # aviso com pontos: mostra a moeda
             self.lbl_aviso.pack_configure(padx=(14, 4))
@@ -735,11 +736,13 @@ class TarefasMixin:
             self.lbl_aviso_moeda.pack_forget()
             self.lbl_aviso.pack_configure(padx=14)
         self.aviso.place(relx=1.0, x=-10, rely=0.5, anchor="e")
+        self.aviso.lift()  # por cima da meta, mesmo que ela tenha sido montada depois
         self._aviso_job = self.after(ms, self._esconder_aviso)
 
     def _esconder_aviso(self):
         self._aviso_job = None
-        self.aviso.place_forget()
+        if self.aviso is not None:
+            self.aviso.place_forget()
 
     def _limpar_concluidas(self):
         if not any(t["concluida"] and not t.get("arquivada") for t in self.dados.d["tarefas"]):
@@ -815,6 +818,7 @@ class TarefasMixin:
                 self._seq_visivel = False
             return
         if not self._seq_visivel:
+            self._garantir_sequencia()
             self.frm_seq.pack(side="left", padx=(0, 14), pady=6)
             self._seq_visivel = True
         # Com dias seguidos, a sequência ganha a chama e a cor de destaque; zerada, fica discreta como antes.
@@ -866,8 +870,10 @@ class TarefasMixin:
     def _render_meta(self):
         meta = self.dados.meta()
         if meta is None:
-            self.meta_box.place_forget()
+            if self.meta_box is not None:
+                self.meta_box.place_forget()
             return
+        self._garantir_meta()
         nome = meta["nome"] if len(meta["nome"]) <= 28 else meta["nome"][:27] + "…"
         self.lbl_meta_nome.configure(text=f"Meta: {nome}")
 
