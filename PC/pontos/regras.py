@@ -341,6 +341,23 @@ def conta_na_sequencia(t):
             and not t.get("evitar"))
 
 
+LINK = re.compile(r"(?:https?://|www\.)[^\s<>\"']+", re.IGNORECASE)
+
+
+def links_do_texto(texto, maximo=5):
+    """Os links de um texto (anotações), na ordem, sem repetir e sem a pontuação final ('.', ',', ')')."""
+    saida = []
+    for m in LINK.finditer(str(texto or "")):
+        link = m.group(0).rstrip(".,;:!?)]}")
+        if link.lower().startswith("www."):
+            link = "https://" + link
+        if link not in saida:
+            saida.append(link)
+        if len(saida) >= maximo:
+            break
+    return saida
+
+
 def hora_valida(texto):
     """'8', '8:5', '08:05', '8h30' -> '08:05'/'08:30'; vazio ou inválido -> None (lembrete de uma tarefa)."""
     t = str(texto or "").strip().lower().replace("h", ":").replace(".", ":")
