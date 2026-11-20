@@ -4,6 +4,7 @@ Mesmo modelo do PC: o histórico de eventos fica em arquivo próprio, só com ac
 estado (tarefas, recompensas, configurações). Salvar uma ação grava poucas linhas em vez do histórico inteiro."""
 
 import contextlib
+import hashlib
 import logging
 import time
 
@@ -34,6 +35,13 @@ class PersistenciaMixin:
         self.aviso_recuperacao = ""
         self._lote = 0  # > 0: dentro de "with dados.lote()": as gravações esperam o fim do bloco
         self._lote_pendente = False
+        # Selo do arquivo de eventos (SHA-256 do conteúdo, tamanho e se está em ordem), guardado no dados.json.
+        # Ao abrir, se o arquivo é exatamente o que este programa gravou, não precisa conferir evento por evento.
+        self._selo_esperado = None
+        self._hash_eventos = None
+        self._tamanho_eventos = 0
+        self._eventos_ordenados = False
+        self._ultima_chave_gravada = None
         self.d, migrou = self._carregar()
         if migrou:
             self.salvar()
@@ -85,6 +93,12 @@ class PersistenciaMixin:
                 bruto = f.read()
         except FileNotFoundError:
             return None, 0, False, False
+        self._hash_eventos = hashlib.sha256(bruto)
+        self._tamanho_eventos = len(bruto)
+        selo = self._selo_esperado
+        confiavel = (isinstance(selo, dict) and selo.get("tamanho") == len(bruto)
+                     and selo.get("sha") == self._hash_eventos.hexdigest())
+        self._eventos_ordenados = bool(confiavel and selo.get("ordenado"))
         linhas = bruto.split(b"\n")
         terminou_em_quebra = bruto.endswith(b"\n") or not bruto
         # Caminho rápido: o arquivo todo é decodificado de uma vez (bem mais rápido que linha a linha).
@@ -92,7 +106,8 @@ class PersistenciaMixin:
         com_texto = [ln for ln in linhas if ln.strip()]
         try:
             todos = json.loads(b"[" + b",".join(com_texto) + b"]")
-            if len(todos) == len(com_texto) and all(self._evento_valido(e) for e in todos):
+            # arquivo idêntico ao que foi gravado (selo): os eventos já foram conferidos ao gravar
+            if len(todos) == len(com_texto) and (confiavel or all(self._evento_valido(e) for e in todos)):
                 return todos, 0, False, not terminou_em_quebra
         except (ValueError, UnicodeError):
             pass
@@ -192,6 +207,7 @@ class PersistenciaMixin:
             if bruto is not None:
                 versao = bruto.get("versao_dados", 1)
                 marca_eventos = bruto.pop("eventos_arquivo", None)
+                self._selo_esperado = bruto.pop("eventos_selo", None)
                 eventos_json = [e for e in (bruto.get("eventos") or []) if self._evento_valido(e)]
                 bruto["eventos"] = []
                 d = _mesclar(PADRAO, bruto)
@@ -252,8 +268,11 @@ class PersistenciaMixin:
         if (migrou or self._reescrever_eventos or self.aviso_recuperacao or ruins
                 or not derivados_em_dia(d)):
             reconstruir(d)
-        else:
+        elif not (self._eventos_ordenados and len(d["eventos"]) == len(self._ids_gravados)):
             d["eventos"].sort(key=lambda e: (instante(e["ts"]), e["id"]))
+        if d["eventos"] and self._eventos_ordenados:
+            ultimo = d["eventos"][-1]
+            self._ultima_chave_gravada = (instante(ultimo["ts"]), ultimo["id"])
         return d, migrou
 
     def _backup_antes_de_migrar(self):
@@ -291,10 +310,11 @@ class PersistenciaMixin:
         sumiu_algum = len(atuais) - len(novos) != len(self._ids_gravados)
         if self._reescrever_eventos or sumiu_algum:
             tmp = self.caminho_eventos + ".tmp"
+            ordem = sorted(atuais, key=lambda x: (instante(x["ts"]), x["id"]))
+            conteudo = "".join(self._linha_evento(e) for e in ordem).encode("utf-8")
             try:
-                with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-                    for e in sorted(atuais, key=lambda x: (instante(x["ts"]), x["id"])):
-                        f.write(self._linha_evento(e))
+                with open(tmp, "wb") as f:
+                    f.write(conteudo)
                     f.flush()
                     os.fsync(f.fileno())
                 self._substituir(tmp, self.caminho_eventos)
@@ -306,19 +326,35 @@ class PersistenciaMixin:
                     pass
             self._ids_gravados = {e["id"] for e in atuais}
             self._reescrever_eventos = False
+            self._hash_eventos, self._tamanho_eventos = hashlib.sha256(conteudo), len(conteudo)
+            self._eventos_ordenados = True
+            self._ultima_chave_gravada = (instante(ordem[-1]["ts"]), ordem[-1]["id"]) if ordem else None
             return "completo"
         if novos:
-            with open(self.caminho_eventos, "a", encoding="utf-8", newline="\n") as f:
-                f.write("".join(self._linha_evento(e) for e in novos))
+            conteudo = "".join(self._linha_evento(e) for e in novos).encode("utf-8")
+            with open(self.caminho_eventos, "ab") as f:
+                f.write(conteudo)
                 f.flush()
                 os.fsync(f.fileno())
             self._ids_gravados.update(e["id"] for e in novos)
+            if self._hash_eventos is not None:
+                self._hash_eventos.update(conteudo)
+                self._tamanho_eventos += len(conteudo)
+            chaves = [(instante(e["ts"]), e["id"]) for e in novos]
+            anterior = self._ultima_chave_gravada
+            if self._eventos_ordenados and all(anterior is None or c > anterior for c in chaves[:1]) \
+                    and chaves == sorted(chaves):
+                self._ultima_chave_gravada = chaves[-1]
+            else:
+                self._eventos_ordenados = False
             return "acrescimo"
         if not os.path.exists(self.caminho_eventos):
             # Ainda sem nenhum evento: cria o arquivo vazio mesmo assim. Sem isso, ao reabrir o app o
             # dados.json diria "meu histórico está em outro arquivo" e o arquivo não existiria (falso alarme).
             with open(self.caminho_eventos, "a", encoding="utf-8", newline="\n"):
                 pass
+            self._hash_eventos, self._tamanho_eventos = hashlib.sha256(b""), 0
+            self._eventos_ordenados, self._ultima_chave_gravada = True, None
             return "criado"
         return None
 
@@ -356,6 +392,9 @@ class PersistenciaMixin:
             estado = {k: v for k, v in self.d.items() if k != "eventos"}
             estado["eventos"] = []
             estado["eventos_arquivo"] = os.path.basename(self.caminho_eventos)
+            if self._hash_eventos is not None:
+                estado["eventos_selo"] = {"sha": self._hash_eventos.hexdigest(), "tamanho": self._tamanho_eventos,
+                                          "ordenado": self._eventos_ordenados}
             with open(tmp, "w", encoding="utf-8", newline="\n") as f:
                 inicio_json = time.perf_counter()
                 # dumps (em C) + write: o json.dump com arquivo usa o codificador em Python puro, ~10x mais lento

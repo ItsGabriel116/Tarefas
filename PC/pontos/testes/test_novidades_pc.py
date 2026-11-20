@@ -242,9 +242,30 @@ class QuantidadeMesesDesfazerInterfaceTests(InterfaceFumacaTests):
         self.assertFalse(app.dados._achar("tarefas", t["id"]).get("resgate_pendente"))
 
 
+@unittest.skipUnless(TEM_TELA, "sem tela disponível para abrir a janela")
+class ListaVirtualInterfaceTests(InterfaceFumacaTests):
+    def test_so_cria_as_linhas_que_aparecem(self):
+        import ui_tarefas
+        self._criar_tarefas(60, "outra")
+        with mock.patch.object(ui_tarefas.TarefasMixin, "_linhas_em_lotes", True):
+            app = self._abrir()
+            app._mudar_filtro_tipo("Outras")
+            self.assertEqual(len(app._linhas_tarefas), app.LOTE_LINHAS)
+            with mock.patch.object(app, "_precisa_de_mais_linhas", return_value=False):  # a tela já está cheia
+                app._talvez_proximo_lote()
+            self.assertEqual(len(app._linhas_tarefas), app.LOTE_LINHAS)  # nada novo enquanto não rolar
+            self.assertIsNotNone(app._job_lotes)  # continua de olho na rolagem
+            with mock.patch.object(app, "_precisa_de_mais_linhas", return_value=True):  # rolou até o fim
+                app._talvez_proximo_lote()
+            self.assertEqual(len(app._linhas_tarefas), 2 * app.LOTE_LINHAS)
+            app._concluir_lotes_de_linhas()
+            self.assertEqual(len(app._linhas_tarefas), 60)
+
+
 # a classe herdada traz os testes da fumaça: tira-os daqui para não rodarem duas vezes
 for _nome in [n for n in dir(InterfaceFumacaTests) if n.startswith("test_")]:
-    for _classe in (NovidadesInterfaceTests, GeraisInterfaceTests, QuantidadeMesesDesfazerInterfaceTests):
+    for _classe in (NovidadesInterfaceTests, GeraisInterfaceTests, QuantidadeMesesDesfazerInterfaceTests,
+                    ListaVirtualInterfaceTests):
         if _nome not in _classe.__dict__:
             setattr(_classe, _nome, None)
 del _classe, _nome

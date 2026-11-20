@@ -6,7 +6,7 @@ import csv
 import io
 
 from regras import (
-    chave_nome, conclusoes_por_tarefa, conta_na_sequencia, efetivos_atuais, date, datetime, instante, timedelta,
+    bonus_efetivos, chave_nome, conclusoes_por_tarefa, conta_na_sequencia, efetivos_atuais, date, datetime, instante, timedelta,
 )
 
 NIVEIS_CONSTANCIA = 5  # 0 = nada feito ... 4 = todas as recorrentes do dia (fechou a sequência)
@@ -101,13 +101,32 @@ class EstatisticasMixin:
         dias_bonus = set()
         criadas = [t.get("criada_em", "")[:10] for t in self.d["tarefas"] if t.get("criada_em")]
         primeiro = min([c for c in criadas if c and c[:4].isdigit() and c[:4] > "2000"] or [hoje.isoformat()])
-        for e in efetivos_atuais(self.d):
-            if e["tipo"] == "bonus":
+        # só os bônus e as conclusões das recorrentes (índices já montados), não o histórico inteiro
+        de = inicio.isoformat()
+        folga = (inicio - timedelta(days=7)).isoformat()  # eventos em ordem de data; o dia de que falam pode vir antes
+        bonus = bonus_efetivos(self.d)
+        for e in reversed(bonus):
+            if e["dia"] < folga:
+                break
+            if e["dia"] >= de:
                 dias_bonus.add(e["dia"])
-                primeiro = min(primeiro, e["dia"])
-            elif e["tipo"] == "concluir" and e.get("tarefa") in ids_seq and str(e.get("periodo", "")).startswith("d:"):
-                feitas.setdefault(e["periodo"][2:], set()).add(e["tarefa"])
-                primeiro = min(primeiro, e["periodo"][2:])
+        if bonus:
+            primeiro = min(primeiro, bonus[0]["dia"])
+        indice = conclusoes_por_tarefa(self.d)
+        for id_ in ids_seq:
+            lista = indice.get(id_, ())
+            for e in lista:  # a mais antiga (em ordem de data): a primeira com período de dia
+                periodo = str(e.get("periodo", ""))
+                if periodo.startswith("d:"):
+                    primeiro = min(primeiro, periodo[2:])
+                    break
+            for e in reversed(lista):  # só a janela do quadro: do fim para trás, até antes do início
+                periodo = str(e.get("periodo", ""))
+                if periodo.startswith("d:"):
+                    if periodo[2:] < folga:
+                        break
+                    if periodo[2:] >= de:
+                        feitas.setdefault(periodo[2:], set()).add(id_)
         colunas = []
         for k in range(semanas):
             coluna = []
