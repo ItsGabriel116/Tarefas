@@ -8,8 +8,8 @@ import flet as ft
 
 from atalhos_app import numero
 from dados import (
-    DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, hora_valida, nome_contem, intervalo_valido,
-    limite_valido,
+    DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, hora_valida, links_do_texto, nome_contem,
+    intervalo_valido, limite_valido,
     limite_da_tarefa, limite_semanal, parse_data_br, resumo_recorrencia, rodada_da_semana, subtarefa_feita,
     subtarefas_feitas, texto_proxima, texto_progresso,
 )
@@ -530,6 +530,8 @@ class TarefasTela:
             detalhes.append((f"{vezes_hoje}x hoje" if vezes_hoje else "nenhuma vez hoje", cinza))
         if t.get("lembrete"):
             detalhes.append((f"lembrete {t['lembrete']}", cinza))
+        if t.get("notas"):
+            detalhes.append(("anotações", cinza))
         com_limite = limite_da_tarefa(t) is not None
         reativavel = t["tipo"] == "semanal" and feita and not fora and not com_limite
         trechos = []
@@ -539,6 +541,9 @@ class TarefasTela:
             trechos.append(ft.TextSpan(texto, style=ft.TextStyle(color=cor)))
 
         menu_itens = []
+        if t.get("notas"):
+            menu_itens.append(ft.PopupMenuItem(content=ft.Text("Ver anotações"), icon=ft.Icons.NOTES,
+                                               on_click=lambda e, i=t["id"]: self.ver_notas(i)))
         if evitar and t.get("deslizes_hoje"):
             menu_itens.append(ft.PopupMenuItem(content=ft.Text("Desfazer a última vez de hoje"), icon=ft.Icons.UNDO,
                                                on_click=lambda e, i=t["id"]: self.desfazer_deslize(i)))
@@ -697,6 +702,26 @@ class TarefasTela:
         elif msg:
             self.aviso(msg)
         self.render()
+
+    def ver_notas(self, id_):
+        """As anotações da tarefa (dá para selecionar e copiar) e um botão para cada link."""
+        t = self.dados._achar("tarefas", id_)
+        if not t:
+            return
+
+        async def abrir(link):
+            try:
+                await self.abrir_endereco(link)
+            except Exception:
+                logging.warning("Não consegui abrir o link %s", link, exc_info=True)
+                self.aviso("Não consegui abrir o link.")
+
+        links = [ft.TextButton(link if len(link) <= 38 else link[:35] + "…", icon=ft.Icons.OPEN_IN_NEW,
+                               on_click=lambda e, u=link: self.page.run_task(abrir, u), key=f"link_{i}")
+                 for i, link in enumerate(links_do_texto(t.get("notas")))]
+        conteudo = ft.Column([ft.Text(t.get("notas") or "", selectable=True, size=14, key="texto_notas"), *links],
+                             tight=True, spacing=8, width=340, scroll=ft.ScrollMode.AUTO)
+        self.dialogo(f"Anotações: {t['nome']}", conteudo, lambda: self.dialogo_tarefa(id_), texto_ok="Editar")
 
     def desfazer_deslize(self, id_):
         self._esquecer_linha(id_)
@@ -866,6 +891,9 @@ class TarefasTela:
                                 helper="Notificação nesse horário nos dias da tarefa.")
         evitar = ft.Switch(label="Hábito a evitar (marcar tira pontos)", value=bool((t or {}).get("evitar")),
                            key="campo_evitar")
+        notas = ft.TextField(label="Anotações (opcional)", value=(t or {}).get("notas") or "", multiline=True,
+                             min_lines=2, max_lines=6, max_length=2000, key="campo_notas",
+                             helper="Detalhes, links, endereço… Aparecem em “Ver anotações” no menu ⋮.")
         chips = []
 
         def alternar_dia(e, i):
@@ -938,7 +966,7 @@ class TarefasTela:
             tipo.visible = bloco_dias.visible = bloco_semanal.visible = subtarefas.visible = False
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
         self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana, "subtarefas": subtarefas,
-                       "lembrete": lembrete, "evitar": evitar}
+                       "lembrete": lembrete, "evitar": evitar, "notas": notas}
 
         def salvar():
             if not (nome.value or "").strip():
@@ -954,9 +982,11 @@ class TarefasTela:
                 self.aviso("Para o lembrete tocar, ligue as notificações em Mais > Configurações.")
             if evitar.value:
                 if t:
-                    self.dados.editar_tarefa(id_, nome.value, "outra", dif.value, lembrete=hora, evitar=True)
+                    self.dados.editar_tarefa(id_, nome.value, "outra", dif.value, lembrete=hora, evitar=True,
+                                             notas=notas.value)
                 else:
-                    self.dados.adicionar_tarefa(nome.value.strip(), "outra", dif.value, lembrete=hora, evitar=True)
+                    self.dados.adicionar_tarefa(nome.value.strip(), "outra", dif.value, lembrete=hora, evitar=True,
+                                                notas=notas.value)
                     self.tipo = "outra"
                 return None
             dias = sorted(dias_sel) if tipo.value == "diaria" else []
@@ -1002,12 +1032,12 @@ class TarefasTela:
             itens = (subtarefas.value or "").splitlines()
             if t:
                 self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias, intervalo, limite, subtarefas=itens,
-                                         lembrete=hora, evitar=False)
+                                         lembrete=hora, evitar=False, notas=notas.value)
             else:
                 self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias, intervalo, limite,
-                                            subtarefas=itens, lembrete=hora)
+                                            subtarefas=itens, lembrete=hora, notas=notas.value)
                 self.tipo = tipo.value
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
-                     ft.Column([nome, evitar, tipo, dif, bloco_dias, bloco_semanal, lembrete, subtarefas, erro],
+                     ft.Column([nome, evitar, tipo, dif, bloco_dias, bloco_semanal, lembrete, subtarefas, notas, erro],
                                tight=True, spacing=12, width=340), salvar)

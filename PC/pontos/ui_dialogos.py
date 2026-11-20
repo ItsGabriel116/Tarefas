@@ -315,6 +315,10 @@ class DialogoTarefa(DialogoBase):
         self.txt_subtarefas.pack(pady=(2, 0))
         ctk.CTkLabel(c, text="Marcar a última conclui a tarefa. Elas recomeçam a cada dia/semana.", anchor="w",
                      text_color="gray", font=ctk.CTkFont(size=11)).pack(fill="x")
+        ctk.CTkLabel(c, text="Anotações (opcional: detalhes, links, endereço…)", anchor="w").pack(fill="x", pady=(10, 0))
+        self.txt_notas = ctk.CTkTextbox(c, width=440, height=80, wrap="word")
+        self.txt_notas.insert("1.0", tarefa.get("notas") or "")
+        self.txt_notas.pack(pady=(2, 0))
         self._tipo_mudou(self.menu_tipo.get())
         self.botoes()
         self.finalizar(self.ent_nome)
@@ -337,7 +341,7 @@ class DialogoTarefa(DialogoBase):
         if self.var_evitar.get():
             self.resultado = {"nome": nome, "tipo": "outra", "dificuldade": chave_por_rotulo(DIFICULDADES, self.menu_dif.get()),
                               "dias": [], "intervalo": None, "limite": None, "subtarefas": [], "lembrete": lembrete,
-                              "evitar": True}
+                              "evitar": True, "notas": self.txt_notas.get("1.0", "end")}
             self.confirmado = True
             self.destroy()
             return
@@ -359,6 +363,7 @@ class DialogoTarefa(DialogoBase):
             "subtarefas": self.txt_subtarefas.get("1.0", "end").splitlines(),
             "lembrete": lembrete,
             "evitar": False,
+            "notas": self.txt_notas.get("1.0", "end"),
             **repeticao,
         }
         self.confirmado = True

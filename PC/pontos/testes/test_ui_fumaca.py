@@ -563,6 +563,29 @@ class InterfaceFumacaTests(unittest.TestCase):
         with open(destino, encoding="utf-8-sig") as f:
             self.assertTrue(f.readline().startswith("Data;Hora;Tipo"))
 
+    def test_anotacoes_no_pc(self):
+        import dados
+        from ui_dialogos import DialogoTarefa
+        d = dados.Dados()
+        d.adicionar_tarefa("Dentista", "outra", "media")
+        app = self._abrir()
+        app._mudar_filtro_tipo("Outras")
+        app.update()
+        t = app.dados.d["tarefas"][0]
+        self.assertNotIn("Anotações", self._rotulos_da_linha(app._linhas_tarefas[t["id"]][1]))
+        dialogo = DialogoTarefa(app, t)
+        dialogo.txt_notas.insert("1.0", "Rua X, 10 — confirmar em https://clinica.exemplo.com/agenda.")
+        dialogo._ok()
+        app.dados.editar_tarefa(t["id"], **dialogo.resultado)
+        app.atualizar_tarefas()
+        app.update()
+        self.assertIn("Anotações", self._rotulos_da_linha(app._linhas_tarefas[t["id"]][1]))
+        janela = app._ver_notas(t["id"])
+        botoes = [w.cget("text") for w in janela.winfo_children()[1].winfo_children() if hasattr(w, "cget")
+                  and isinstance(w, __import__("customtkinter").CTkButton)]
+        self.assertEqual(botoes, ["Abrir https://clinica.exemplo.com/agenda"])
+        janela.destroy()
+
     def _criar_recorrentes_com_atrasada(self):
         """'Zebra' (por intervalo, atrasada há 4 dias), 'Alfa' e 'Mamão' (todos os dias, em dia)."""
         import dados

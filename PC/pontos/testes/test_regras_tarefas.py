@@ -792,3 +792,37 @@ class LembretesDoDiaTests(unittest.TestCase):
         self.assertNotIn("Dentista", self._nomes(amanha))  # outra já feita: acabou
         semana_que_vem = self.m._inicio_semana_de(self.hoje) + timedelta(days=7)
         self.assertIn("Faxina", self._nomes(semana_que_vem))
+
+
+class AnotacoesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = dados.Dados(os.path.join(self.tmp.name, "dados.json"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_criar_editar_e_manter(self):
+        self.m.adicionar_tarefa("Dentista", "outra", "media", notas="  Rua X, 10\r\nLevar exames  ")
+        t = self.m.d["tarefas"][0]
+        self.assertEqual(t["notas"], "Rua X, 10\nLevar exames")
+        self.m.editar_tarefa(t["id"], "Dentista", "outra", "media")  # sem informar: mantém
+        self.assertEqual(self.m.d["tarefas"][0]["notas"], "Rua X, 10\nLevar exames")
+        self.m.editar_tarefa(t["id"], "Dentista", "outra", "media", notas="x" * 5000)
+        self.assertEqual(len(self.m.d["tarefas"][0]["notas"]), 2000)
+        self.m.editar_tarefa(t["id"], "Dentista", "outra", "media", notas="")
+        self.assertEqual(self.m.d["tarefas"][0]["notas"], "")
+
+    def test_sincroniza_e_migra(self):
+        import sync
+        self.assertIn("notas", sync.CAMPOS["tarefas"])
+        self.m.adicionar_tarefa("Velha", "outra", "facil")
+        del self.m.d["tarefas"][0]["notas"]
+        self.m.salvar()
+        self.assertEqual(dados.Dados(self.m.caminho).d["tarefas"][0]["notas"], "")
+
+    def test_links(self):
+        from regras import links_do_texto
+        texto = "Veja https://exemplo.com/a?b=1, e www.site.com.br. De novo: https://exemplo.com/a?b=1"
+        self.assertEqual(links_do_texto(texto), ["https://exemplo.com/a?b=1", "https://www.site.com.br"])
+        self.assertEqual(links_do_texto(""), [])

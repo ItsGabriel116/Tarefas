@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.4.1 — anotações nas tarefas
+
+- **Anotações:** campo "Anotações" no formulário da tarefa (detalhes, links, endereço; até 2000 caracteres). A tarefa mostra "anotações" no cartão, e o menu ⋮ ganha "Ver anotações": o texto dá para selecionar e copiar, cada link vira um botão que abre no navegador, e "Editar" volta ao formulário. Sincroniza com o PC.
+
 ## 1.4.0 — hábitos a evitar, lembrete por tarefa, limite nas recompensas, constância, planilha e foco
 
 - **Hábitos a evitar:** no formulário da tarefa, "Hábito a evitar". Cada vez que acontecer, toque no ⊖ (ou deslize para a direita): tira os pontos da dificuldade na hora (o saldo pode ficar negativo). O cartão mostra quantas vezes foi hoje, e dá para desfazer pelo aviso ou pelo menu ⋮. Não entra na sequência nem no "faltam N".
