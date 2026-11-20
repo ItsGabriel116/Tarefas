@@ -1320,8 +1320,13 @@ class ReconstrucaoIncrementalTests(unittest.TestCase):
         with mock.patch.object(regras, "_reconstrucao_completa", wraps=regras._reconstrucao_completa) as completa:
             self.m.resgatar_tarefa(t["id"])
             self.assertEqual(completa.call_count, 0)
-            self.m.alternar_tarefa(t["id"])  # desmarcar cria um "desfazer": conta do zero
-            self.assertGreaterEqual(completa.call_count, 1)
+            import time
+            time.sleep(0.003)  # outro milissegundo: no mesmo, a ordem depende do id e a conta do zero é o seguro
+            self.m.alternar_tarefa(t["id"])  # desmarcar cria um "desfazer": tira só aquele evento da conta
+            self.assertEqual(completa.call_count, 0)
+            # desfazer o desmarcar "refaz" a conclusão com a data antiga (conta do zero, ou incremental se tudo
+            # caiu no mesmo milissegundo): o resultado tem que ser o mesmo nos dois casos
+            self.m.desfazer_acao()
         self._confere()
 
     def test_sincronizacao_continua_a_conta_e_da_o_mesmo_resultado(self):
@@ -1342,3 +1347,54 @@ class ReconstrucaoIncrementalTests(unittest.TestCase):
             self._confere()
             cel.d = sync.mesclar(cel.d, pc.d)
         self.assertEqual(pc.pontos, cel.pontos)
+
+
+class AberturaConfiavelTests(unittest.TestCase):
+    """Ao abrir: se o arquivo de eventos é exatamente o que foi gravado (selo), não confere evento por evento."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.caminho = os.path.join(self.tmp.name, "dados.json")
+        self.m = dados.Dados(self.caminho)
+        for nome in ("Ler", "Correr"):
+            self.m.adicionar_tarefa(nome, "outra", "facil")
+            t = self.m.d["tarefas"][-1]
+            self.m.alternar_tarefa(t["id"])
+            self.m.resgatar_tarefa(t["id"])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _abrir_contando(self):
+        from unittest import mock
+        import dados_persistencia
+        with mock.patch.object(dados_persistencia.PersistenciaMixin, "_evento_valido",
+                               wraps=dados_persistencia.PersistenciaMixin._evento_valido) as valido:
+            outro = dados.Dados(self.caminho)
+        return outro, valido.call_count
+
+    def test_arquivo_igual_ao_gravado_nao_e_conferido_de_novo(self):
+        outro, conferidos = self._abrir_contando()
+        self.assertEqual(conferidos, 0)
+        self.assertEqual(outro.pontos, self.m.pontos)
+        self.assertEqual(len(outro.d["eventos"]), len(self.m.d["eventos"]))
+
+    def test_arquivo_mexido_por_fora_e_conferido(self):
+        with open(self.m.caminho_eventos, "ab") as f:
+            f.write(b'{"id": 5}\n')
+        outro, conferidos = self._abrir_contando()
+        self.assertGreater(conferidos, 0)
+        self.assertEqual(outro.pontos, self.m.pontos)  # a linha estranha é ignorada
+
+    def test_selo_acompanha_acrescimos_e_reescrita(self):
+        import json
+        t = self.m.d["tarefas"][0]
+        self.m.alternar_tarefa(t["id"])  # desmarcar: "desfazer" no fim (acréscimo)
+        self.assertEqual(self._abrir_contando()[1], 0)
+        self.m._reescrever_eventos = True
+        self.m.salvar()  # reescrita completa
+        outro, conferidos = self._abrir_contando()
+        self.assertEqual(conferidos, 0)
+        with open(self.caminho, encoding="utf-8") as f:
+            self.assertTrue(json.load(f)["eventos_selo"]["ordenado"])
+        self.assertEqual(outro.pontos, self.m.pontos)

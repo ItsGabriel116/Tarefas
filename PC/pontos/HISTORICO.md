@@ -2,6 +2,14 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.2.0 — abertura, lista longa, desfazer e Constância mais rápidos
+
+- **Abrir mais rápido:** o dados.json guarda um selo (SHA-256 e tamanho) do arquivo de histórico. Se ao abrir o arquivo é exatamente o que o programa gravou, ele não confere registro por registro de novo (com 2 anos de uso: ~36 → ~22 ms). Se o arquivo foi mexido por fora, a conferência completa continua.
+- **Lista longa sem custo:** com muitas tarefas, só as que aparecem na tela são desenhadas; as outras aparecem ao rolar (120 tarefas: 24 linhas criadas ao abrir, em vez de todas). As linhas escondidas preparadas de antemão param em 48.
+- **Desmarcar e desfazer sem refazer a conta inteira:** tirar uma conclusão, um resgate, um bônus ou uma quantidade agora só desconta aquele registro (marcar + resgatar + desmarcar: ~22 → ~9 ms). Casos raros (o mesmo registro feito nos dois aparelhos, quebra de sequência, reativação) ainda fazem a conta do zero.
+- **Constância:** o quadro usa os índices já montados e olha só as 17 semanas dele (4,8 → 1,3 ms).
+- **Bibliotecas de rede sob demanda:** o "Buscar atualização" só carrega o suporte a HTTPS quando é usado (~13 ms a menos ao abrir).
+
 ## PC 2.1.0 — mais rápido (contas, sincronização e lista) e cópias de segurança menores
 
 - **Recalcular só o que mudou:** marcar, resgatar, registrar quantidade e resgatar recompensa continuam a conta de onde ela parou, em vez de reler o histórico inteiro (com 2 anos de uso: de 14 para 4 ms por ação). Desfazer, sincronizar com mudanças antigas e a virada do dia ainda fazem a conta completa (o resultado é o mesmo; há testes que comparam as duas).

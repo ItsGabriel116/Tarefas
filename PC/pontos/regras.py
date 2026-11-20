@@ -599,12 +599,29 @@ def _limites(d):
 class _Analise:
     """Separa os eventos (em ordem) em efetivos e duplicados, um a um. Guarda o estado para continuar depois com
     eventos novos (reconstrução incremental)."""
-    __slots__ = ("cancelados", "vistos", "efetivos", "duplicados", "limites", "feitas")
+    __slots__ = ("cancelados", "vistos", "efetivos", "duplicados", "limites", "feitas", "dup_chaves")
 
     def __init__(self, limites, cancelados):
         self.limites, self.cancelados = limites, cancelados
         self.vistos, self.efetivos, self.duplicados = set(), [], set()
         self.feitas = {}  # (tarefa, período) -> quantas conclusões com limite já valeram
+        self.dup_chaves = set()  # chaves que já tiveram duplicado (desfazer a que vale exige a conta do zero)
+
+    @staticmethod
+    def chave(e):
+        """A chave de "mesma coisa" do evento (ou None, se cada um vale por si)."""
+        tipo = e["tipo"]
+        if tipo == "concluir":
+            return ("m", e["tarefa"], e["periodo"]) if e.get("multi") else ("c", e["tarefa"], e["periodo"])
+        if tipo == "bonus":
+            return ("b", e["dia"])
+        if tipo == "resgate":
+            return ("r", e["recompensa"]) if e.get("unica") else None
+        if tipo == "quebra":
+            return ("q", e["dia"])
+        if tipo == "reativar":
+            return ("a", e["tarefa"], e["periodo"], e["rodada"])
+        return None
 
     def adicionar(self, e):
         """Processa o próximo evento; True se ele vale (e entrou em efetivos)."""
@@ -619,6 +636,7 @@ class _Analise:
                 k = (e["tarefa"], e["periodo"])
                 if limite and self.feitas.get(k, 0) >= limite:
                     self.duplicados.add(e["id"])
+                    self.dup_chaves.add(("m", e["tarefa"], e["periodo"]))
                     return False
                 self.feitas[k] = self.feitas.get(k, 0) + 1
             else:
@@ -635,6 +653,7 @@ class _Analise:
         if chave is not None:
             if chave in self.vistos:
                 self.duplicados.add(e["id"])
+                self.dup_chaves.add(chave)
                 return False
             self.vistos.add(chave)
         self.efetivos.append(e)
@@ -694,6 +713,18 @@ def efetivos_atuais(d):
     """Os eventos que valem, em ordem de data (o mesmo que _analisar(d)[0]), sem refazer a análise a cada consulta.
     Não altere a lista devolvida."""
     return _analise_guardada(d)["efetivos"]
+
+
+def bonus_efetivos(d):
+    """Os eventos de bônus de sequência que valem, em ordem de data (sem reler o histórico quando a conta
+    incremental está em dia). Não altere a lista devolvida."""
+    registro = _analise_guardada(d)
+    estado = registro.get("estado")
+    if estado is not None:
+        return estado["acc"]["bonus"]
+    if registro.get("bonus") is None:
+        registro["bonus"] = [e for e in registro["efetivos"] if e["tipo"] == "bonus"]
+    return registro["bonus"]
 
 
 def conclusoes_por_tarefa(d):
@@ -833,6 +864,85 @@ def _reconstrucao_completa(d, hoje_iso):
             "soma": _soma_ids(ev)}
 
 
+def _tirar_do_dia(acc, d, dia, ganhos, tarefas):
+    b = acc["dias"].get(dia)
+    if b is None:
+        return
+    b["ganhos"] -= ganhos
+    b["tarefas"] -= tarefas
+    if b["ganhos"] == 0 and b["tarefas"] == 0 and dia not in d["estatisticas_base"]["dias"]:
+        del acc["dias"][dia]  # a conta do zero nem criaria o dia
+
+
+def _retirar_de_lista(lista, e):
+    for i in range(len(lista) - 1, -1, -1):  # quase sempre um dos últimos
+        if lista[i] is e:
+            del lista[i]
+            return True
+    return False
+
+
+def _retirar(est, d, alvo, hoje_iso):
+    """Tira um evento efetivo da conta (o "desfazer" chegou). False se não dá para fazer só isso (a conta do
+    zero resolve): duplicados da mesma coisa, quebra de sequência ou reativação."""
+    analise, acc = est["analise"], est["acc"]
+    tipo = alvo["tipo"]
+    chave = _Analise.chave(alvo)
+    if tipo in ("quebra", "reativar") or (chave is not None and chave in analise.dup_chaves):
+        return False
+    if not _retirar_de_lista(analise.efetivos, alvo):
+        return False
+    acc["pontos"] -= alvo["pontos"]
+    if chave is not None and chave[0] != "m":
+        analise.vistos.discard(chave)
+    if tipo == "concluir":
+        k = (alvo["tarefa"], alvo["periodo"])
+        if alvo.get("multi"):
+            _retirar_de_lista(acc["multi"].get(k, []), alvo)
+            if not acc["multi"].get(k):
+                acc["multi"].pop(k, None)
+            if k in analise.feitas:
+                analise.feitas[k] -= 1
+                if analise.feitas[k] <= 0:
+                    del analise.feitas[k]
+        elif acc["por_tarefa"].get(k) is alvo:
+            del acc["por_tarefa"][k]
+        acc["total_ganho"] -= alvo["pontos"]
+        acc["n_tarefas"] -= 1
+        _tirar_do_dia(acc, d, alvo["ts"][:10], alvo["pontos"], 1)
+        if est["indice"] is not None:
+            _retirar_de_lista(est["indice"].get(alvo["tarefa"], []), alvo)
+            if not est["indice"].get(alvo["tarefa"]):
+                est["indice"].pop(alvo["tarefa"], None)
+        ultima = next((x["ts"][:10] for x in reversed(analise.efetivos)
+                       if x["tipo"] == "concluir" and x["tarefa"] == alvo["tarefa"]), None)
+        if ultima is None:
+            acc["ultima_conclusao"].pop(alvo["tarefa"], None)
+        else:
+            acc["ultima_conclusao"][alvo["tarefa"]] = ultima
+    elif tipo == "bonus":
+        _retirar_de_lista(acc["bonus"], alvo)
+        acc["total_ganho"] -= alvo["pontos"]
+        _tirar_do_dia(acc, d, alvo["dia"], alvo["pontos"], 0)
+    elif tipo == "resgate":
+        _retirar_de_lista(acc["resgates"].get(alvo["recompensa"], []), alvo)
+        if not acc["resgates"].get(alvo["recompensa"]):
+            acc["resgates"].pop(alvo["recompensa"], None)
+        acc["total_gasto"] -= alvo["custo_pago"]
+        acc["n_resgates"] -= 1
+    elif tipo == "progresso":
+        k = (alvo.get("tarefa"), alvo.get("periodo"))
+        _retirar_de_lista(acc["progressos"].get(k, []), alvo)
+        if not acc["progressos"].get(k):
+            acc["progressos"].pop(k, None)
+    elif tipo == "deslize":
+        if alvo["ts"][:10] == hoje_iso:
+            _retirar_de_lista(acc["deslizes"].get(alvo.get("tarefa"), []), alvo)
+            if not acc["deslizes"].get(alvo.get("tarefa")):
+                acc["deslizes"].pop(alvo.get("tarefa"), None)
+    return True
+
+
 def _continuar_incremental(d, hoje_iso):
     """Se desde a última reconstrução só entraram eventos novos no fim (o caso de marcar, resgatar, registrar),
     soma só eles e devolve o estado; senão (desfazer, sincronização, outro dia, eventos fora de ordem) None."""
@@ -846,14 +956,30 @@ def _continuar_incremental(d, hoje_iso):
         return None
     novos = ev[n:]
     anterior = est["ultimo"]
+    analise = est["analise"]
+    efetivos_ids = None
     for e in novos:
         chave = _chave_evento(e)
-        if e["tipo"] == "desfazer" or e["id"] in est["analise"].cancelados or (anterior and chave <= anterior):
+        if e["id"] in analise.cancelados or (anterior and chave <= anterior):
             return None
+        if e["tipo"] == "desfazer":
+            # desfazer: só se o alvo é um evento que vale agora (e não um dos novos); senão, conta do zero
+            if efetivos_ids is None:
+                efetivos_ids = {x["id"] for x in analise.efetivos[-200:]}
+            if e.get("ref") not in efetivos_ids or any(x["id"] == e.get("ref") for x in novos):
+                return None
         anterior = chave
-    analise, acc, indice = est["analise"], est["acc"], est["indice"]
+    acc, indice = est["acc"], est["indice"]
+    por_id = {x["id"]: x for x in analise.efetivos[-200:]} if efetivos_ids is not None else {}
     est["mexendo"] = est.get("mexendo", 0) + 1  # ímpar: no meio da conta (herdar_incremental não copia agora)
     for e in novos:
+        if e["tipo"] == "desfazer":
+            analise.cancelados.add(e["ref"])
+            if not _retirar(est, d, por_id[e["ref"]], hoje_iso):
+                est["mexendo"] += 1
+                _INCREMENTAL.pop(id(d), None)  # a conta ficou pela metade: não serve mais
+                return None
+            continue
         if analise.adicionar(e):
             _acumular(acc, e, hoje_iso)
             if indice is not None and e["tipo"] == "concluir":
@@ -880,6 +1006,7 @@ def herdar_incremental(novo, origem):
     analise = _Analise(dict(a.limites), set(a.cancelados))
     analise.vistos, analise.efetivos = set(a.vistos), list(a.efetivos)
     analise.duplicados, analise.feitas = set(a.duplicados), dict(a.feitas)
+    analise.dup_chaves = set(a.dup_chaves)
     acc = est["acc"]
     copia = {k: acc[k] for k in ("pontos", "total_ganho", "total_gasto", "n_tarefas", "n_resgates", "ultima_quebra")}
     copia.update({

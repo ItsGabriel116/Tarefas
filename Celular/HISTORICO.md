@@ -2,6 +2,12 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.0.0 — abertura, desfazer e Constância mais rápidos
+
+- **Abrir mais rápido:** se o arquivo de histórico é exatamente o que o app gravou (selo SHA-256 guardado no dados.json), ele não é conferido registro por registro de novo ao abrir.
+- **Desmarcar e desfazer sem refazer a conta inteira:** só o registro desfeito é descontado.
+- **Constância:** o quadro olha só as semanas que mostra.
+
 ## 1.9.0 — mais rápido e mais leve
 
 - **Recalcular só o que mudou:** marcar, resgatar, registrar quantidade e resgatar recompensa continuam a conta de onde ela parou, em vez de reler o histórico inteiro a cada toque.

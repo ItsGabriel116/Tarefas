@@ -1095,7 +1095,9 @@ class TarefasMixin:
         visiveis = {w for w, _ in plano}
         self._linhas_tarefas = {i: r for i, r in guardadas.items() if r[1] in visiveis}
         if faltam[0]:
-            self._job_lotes = self.after(1, self._proximo_lote_de_linhas)
+            # lista "virtual": o próximo lote só é criado quando a tela precisa dele (a lista não enche a área
+            # visível ou você rolou perto do fim). Tarefas que nunca aparecem na tela não custam nada.
+            self._job_lotes = self.after(1, self._talvez_proximo_lote)
         elif self._linhas_em_lotes:
             self._job_aquecer = self.after(self.ESPERA_AQUECER_MS, self._aquecer_linhas)
 
@@ -1134,6 +1136,29 @@ class TarefasMixin:
                     w.pack(**opcoes)
             anterior = w
 
+    ESPERA_ROLAGEM_MS = 120   # com linhas ainda por criar, de quanto em quanto tempo olha a rolagem
+    MAX_AQUECER = 48          # linhas escondidas preparadas de antemão (o resto só quando aparecer na tela)
+
+    def _precisa_de_mais_linhas(self):
+        """A área visível da lista ainda não está cheia, ou a rolagem chegou perto do fim?"""
+        try:
+            area = self.lista_tarefas._parent_canvas
+            _, fim = area.yview()
+            return fim >= 0.85
+        except Exception:
+            return True
+
+    def _talvez_proximo_lote(self):
+        self._job_lotes = None
+        try:
+            na_aba = self.abas.get() == "Tarefas"
+        except Exception:
+            na_aba = True
+        if na_aba and self._precisa_de_mais_linhas():
+            self._proximo_lote_de_linhas()
+        else:
+            self._job_lotes = self.after(self.ESPERA_ROLAGEM_MS, self._talvez_proximo_lote)
+
     def _proximo_lote_de_linhas(self):
         self._job_lotes = None
         self._render_tarefas(self.lista_tarefas, self._filtro_tipo_tarefas)
@@ -1153,6 +1178,8 @@ class TarefasMixin:
                 return
             feitas = 0
             for t in self.dados.d["tarefas"]:
+                if len(self._linhas_guardadas) >= self.MAX_AQUECER:
+                    return  # lista grande: as outras só quando aparecerem (lista virtual)
                 if t.get("arquivada") or t["id"] in self._linhas_guardadas:
                     continue
                 futura = ((t["tipo"] == "diaria" or pausada_em(t)) and not t["concluida"]
