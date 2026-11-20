@@ -20,8 +20,15 @@ class NucleoMixin:
         return self.d["config"]["taxa_ponto"]
 
     def _evento(self, tipo, descricao, pontos, **extra):
+        ts = agora()
+        anterior = getattr(self, "_ts_ultimo_evento", None)
+        if anterior is not None and ts <= anterior[0]:
+            # no mesmo milissegundo do anterior (ex.: a conclusão e o bônus): 1 ms depois, para a ordem dos eventos
+            # deste aparelho ser a ordem em que foram feitos ("o último registro" é mesmo o último)
+            ts = (anterior[1] + timedelta(milliseconds=1)).isoformat(timespec="milliseconds")
+        self._ts_ultimo_evento = (ts, datetime.fromisoformat(ts))
         e = {
-            "id": uuid.uuid4().hex, "ts": agora(), "dispositivo": self.d["dispositivo_id"],
+            "id": uuid.uuid4().hex, "ts": ts, "dispositivo": self.d["dispositivo_id"],
             "tipo": tipo, "descricao": descricao, "pontos": pontos,
         }
         e.update(extra)
