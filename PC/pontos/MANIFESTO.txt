@@ -57,6 +57,7 @@ testes/test_fundos.py
 testes/test_higiene.py
 testes/test_higiene_ui.py
 testes/test_imagens_diferidas.py
+testes/test_imagens_prontas.py
 testes/test_lembrete_bandeja.py
 testes/test_levar_nucleo.py
 testes/test_manutencao.py

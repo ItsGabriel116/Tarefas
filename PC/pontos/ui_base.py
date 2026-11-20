@@ -29,7 +29,7 @@ from PIL import Image, ImageDraw, ImageTk
 
 
 
-from icone import desenhar_moeda, salvar_ico
+from icone import desenhar_moeda, imagem_em_cache, salvar_ico
 
 
 
@@ -209,6 +209,10 @@ def cor_da_amostra(cinza, chave):
     fixa = "#%02x%02x%02x" % (r, g, b + 1 if b < 255 else b - 1)
     _FIXAS.add(fixa)
     return fixa
+
+
+def fundo_ativo():
+    return _fundo_ativo
 
 
 def definir_fundo(chave):
@@ -495,7 +499,16 @@ def desenhar_etiqueta(texto, tam_fonte, cor_texto, cor_borda, altura, moeda=Fals
                       raio=8, espaco=9, escala=3):
     """Etiqueta (borda fina, cantos arredondados, texto e, se pedido, a moeda) desenhada inteira como imagem, com
     bordas e letras suavizadas mesmo que o Windows esteja com a suavização de fontes desligada.
-    Devolve (imagem PIL em `escala` vezes o tamanho, largura, altura) com largura/altura em pixels lógicos."""
+    Devolve (imagem PIL em `escala` vezes o tamanho, largura, altura) com largura/altura em pixels lógicos.
+    A imagem pronta fica guardada no disco (icone.imagem_em_cache): nas próximas aberturas é só lida."""
+    chave = ("etiqueta", texto, tam_fonte, tuple(cor_texto), tuple(cor_borda), altura, moeda, negrito, largura, raio,
+             espaco, escala)
+    img = imagem_em_cache(chave, lambda: _desenhar_etiqueta(texto, tam_fonte, cor_texto, cor_borda, altura, moeda,
+                                                          negrito, largura, raio, espaco, escala)[0])
+    return img, img.width // escala, img.height // escala
+
+
+def _desenhar_etiqueta(texto, tam_fonte, cor_texto, cor_borda, altura, moeda, negrito, largura, raio, espaco, escala):
     from PIL import ImageFont
     sup = 4  # desenha em escala*sup e reduz: bordas bem suaves
     fonte = ImageFont.truetype(_caminho_fonte_roboto(negrito), round(tam_fonte * escala * sup))

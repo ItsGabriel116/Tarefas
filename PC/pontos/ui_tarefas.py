@@ -21,7 +21,7 @@ from dados import (
 from ui_base import (
     quadro_leve,
     CaixaMarcacao, CartaoSuave, chave_por_rotulo, desenhar_caixa, desenhar_etiqueta, desenhar_ponto, Dica,
-    medir_tempo_ui, misturar_cor, plural_dias, rgb_de, TEXTO, TITULO,
+    fundo_ativo, medir_tempo_ui, misturar_cor, plural_dias, rgb_de, TEXTO, TITULO,
 )
 from ui_dialogos import DialogoDias, DialogoTarefa, DialogoVezesSemana
 
@@ -1236,18 +1236,17 @@ class TarefasMixin:
 
     def _imagem_etiqueta(self, texto, tam, cor_texto, altura, moeda=False, negrito=False, largura=None):
         """CTkImage da etiqueta inteira (borda, texto e moeda desenhados com bordas suaves), com cache.
-        Devolve (imagem, largura, altura)."""
+        Devolve (imagem, largura, altura). Só o modo (claro/escuro) atual é desenhado: trocar o modo remonta a
+        janela, e a chave do cache leva o modo e o fundo escolhido (a borda muda com ele)."""
         cache = self.__dict__.setdefault("_cache_etiquetas", {})
-        chave = (texto, tam, str(cor_texto), altura, moeda, negrito, largura)
+        modo = 1 if ctk.get_appearance_mode() == "Dark" else 0
+        chave = (texto, tam, str(cor_texto), altura, moeda, negrito, largura, modo, fundo_ativo())
         if chave not in cache:
-            partes = []
-            for modo in (0, 1):
-                partes.append(desenhar_etiqueta(
-                    texto, tam, rgb_de(self, cor_texto, modo), rgb_de(self, BORDA_ETIQUETA, modo), altura,
-                    moeda=moeda, negrito=negrito, largura=largura,
-                ))
-            (img_claro, larg, alt), (img_escuro, _, _) = partes
-            cache[chave] = (ctk.CTkImage(light_image=img_claro, dark_image=img_escuro, size=(larg, alt)), larg, alt)
+            img, larg, alt = desenhar_etiqueta(
+                texto, tam, rgb_de(self, cor_texto, modo), rgb_de(self, BORDA_ETIQUETA, modo), altura,
+                moeda=moeda, negrito=negrito, largura=largura,
+            )
+            cache[chave] = (ctk.CTkImage(light_image=img, dark_image=img, size=(larg, alt)), larg, alt)
         return cache[chave]
 
     def _etiqueta(self, parent, texto, imagem=None, tamanho=None, cor_texto=TEXTO_SUAVE):

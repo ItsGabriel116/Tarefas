@@ -42,6 +42,9 @@ ATRASO_REVELAR_MS = 20       # espera antes de começar a revelar a janela
 INTERVALO_REVELAR_MS = 25    # de quanto em quanto tempo confere se a janela já assentou
 TENTATIVAS_REVELAR = 60      # limite (~1,5 s) para não deixar a janela invisível se algo travar
 PINTURA_FINAL_MS = 40        # segunda pintura antes de tirar a transparência
+AQUECER_ABAS_MS = 3000       # depois de montar a janela, espera isso para montar as outras abas em segundo plano
+AQUECER_INTERVALO_MS = 400   # entre uma aba e outra (a janela responde no meio)
+AQUECER_OCIOSO_S = 1.5       # só monta se o mouse/teclado ficou parado esse tempo (não atrapalha quem está usando)
 SILENCIO_JANELA_S = 0.1      # tempo sem a janela ser exibida/escondida para considerá-la assentada
 # Enquanto a janela é montada, repintada ou reaberta da bandeja ela fica FORA DA TELA (não transparente). A
 # transparência (-alpha) não serve: no Windows ela liga o estilo WS_EX_LAYERED, cuja superfície nasce preta e é repintada
@@ -135,6 +138,10 @@ class AppCoreMixin:
         self._cache_poster = {}
         self._rec_widgets = {}
         self._rec_gerador = None  # montagem em lotes da aba Recompensas (ver ui_recompensas)
+        self._aquecer_job = None
+        self._ultima_interacao = time.perf_counter()
+        for evento in ("<Motion>", "<ButtonPress>", "<KeyPress>", "<MouseWheel>"):
+            self.bind_all(evento, self._marcar_interacao, add="+")
         self._rec_job_lote = None
         self._rec_build_assinatura = None
         self._rec_inicio_build = 0.0
@@ -840,6 +847,9 @@ class AppCoreMixin:
     @medir_tempo_ui
     def _construir(self, aba_atual=None):
         """(Re)cria a interface inteira com o tema e a ordem de abas atuais."""
+        if self._aquecer_job:
+            self.after_cancel(self._aquecer_job)
+            self._aquecer_job = None
         if self._banner_job:
             self.after_cancel(self._banner_job)
             self._banner_job = None
@@ -868,6 +878,38 @@ class AppCoreMixin:
         self._montar_abas(aba_atual)
         self._ui_construida = True
         self.atualizar()
+        self._aquecer_job = self.after(AQUECER_ABAS_MS, self._aquecer_proxima_aba)
+
+    def _marcar_interacao(self, _evento=None):
+        self._ultima_interacao = time.perf_counter()
+
+    def _aquecer_proxima_aba(self):
+        """Monta (e desenha) em segundo plano uma aba que ainda não foi aberta, para o primeiro clique nela ser
+        imediato. Uma por vez, com pausa entre elas, e só com o mouse e o teclado parados."""
+        self._aquecer_job = None
+        if self._encerrando or not self._ui_construida:
+            return
+        try:
+            atual = self.abas.get()
+        except Exception:
+            return
+        pendentes = [n for n in self.dados.d["config"]["ordem_abas"]
+                     if n in self._abas_visiveis and n != atual
+                     and (n not in self._abas_montadas or n in self._abas_sujas)]
+        if not pendentes:
+            return
+        if (time.perf_counter() - self._ultima_interacao < AQUECER_OCIOSO_S
+                or self._rec_gerador is not None):  # alguém usando, ou recompensas ainda em lotes: depois
+            self._aquecer_job = self.after(AQUECER_INTERVALO_MS, self._aquecer_proxima_aba)
+            return
+        nome = pendentes[0]
+        try:
+            self._garantir_aba(nome)
+            self._renderizar_aba(nome)
+        except Exception:
+            logging.exception("Falha ao preparar a aba %s em segundo plano", nome)
+            return
+        self._aquecer_job = self.after(AQUECER_INTERVALO_MS, self._aquecer_proxima_aba)
 
     def _reconstruir(self, aba_atual=None):
         # adiado para não destruir o widget que acabou de disparar o comando
