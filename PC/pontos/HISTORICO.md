@@ -2,6 +2,11 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.6.1 — "Buscar atualização" funcionando em todo Windows
+
+- **Corrigido:** "Buscar atualização" falhava com "CERTIFICATE_VERIFY_FAILED ... unable to get issuer certificate" em alguns computadores. O Windows só baixa certos certificados raiz quando um navegador precisa deles, e o programa não disparava esse download. Agora o .exe leva a lista de certificados do pacote certifi e usa as duas (a do Windows continua valendo, para antivírus que inspecionam HTTPS).
+- Se ainda assim o certificado não for aceito, a mensagem explica a causa provável em vez do erro técnico.
+
 ## PC 1.6.0 — hábitos a evitar, lembrete por tarefa, limite nas recompensas, constância, planilha e arrastar
 
 - **Hábitos a evitar:** no menu de tipo da criação rápida, "A evitar" (ou "Hábito a evitar" no Editar tarefa). A linha mostra "Aconteceu": cada clique tira os pontos da dificuldade na hora (o saldo pode ficar negativo); o ↶ desfaz a última vez de hoje. Não entra na sequência.

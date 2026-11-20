@@ -120,6 +120,38 @@ class DownloadTests(unittest.TestCase):
             a.buscar_ultima("d/r", "tok", api="http://127.0.0.1:9", tempo=2)
 
 
+class CertificadosTests(unittest.TestCase):
+    def test_contexto_usa_os_certificados_do_certifi(self):
+        import ssl
+        from unittest import mock
+        a._CONTEXTO = None
+        falso = mock.MagicMock(where=mock.MagicMock(return_value="/caminho/cacert.pem"))
+        with mock.patch.dict(sys.modules, {"certifi": falso}), \
+                mock.patch.object(ssl.SSLContext, "load_verify_locations") as carregar:
+            ctx = a.contexto_ssl()
+        carregar.assert_called_once_with(cafile="/caminho/cacert.pem")
+        self.assertIsInstance(ctx, ssl.SSLContext)
+        a._CONTEXTO = None
+
+    def test_erro_de_certificado_vira_mensagem_clara(self):
+        import ssl
+        import urllib.error
+        erro = urllib.error.URLError(ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"))
+        self.assertIn("certificado do GitHub", str(a._sem_conexao(erro)))
+        self.assertIn("sem conexão", str(a._sem_conexao(urllib.error.URLError("timed out"))))
+
+    def test_certifi_vai_para_o_exe(self):
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(raiz, "requirements.txt"), encoding="utf-8") as f:
+            self.assertIn("certifi==", f.read())
+        with open(os.path.join(raiz, "atualizacao.bat"), encoding="utf-8") as f:
+            self.assertIn("--collect-data certifi", f.read())
+        workflow = os.path.join(raiz, "..", "..", ".github", "workflows", "testes-pc.yml")
+        if os.path.exists(workflow):
+            with open(workflow, encoding="utf-8") as f:
+                self.assertIn("--collect-data certifi", f.read())
+
+
 class ScriptTests(unittest.TestCase):
     def test_script_espera_extrai_e_reabre(self):
         texto = a.script_instalacao(r"C:\Temp\nova.zip", r"C:\Programas\Lista d'tarefas", 4242)

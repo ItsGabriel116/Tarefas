@@ -82,7 +82,7 @@ REM publica em dist\ sem tocar em dados.json, imagens, logs: o executavel contin
 REM agora acompanhado da pasta dist\_internal (as duas precisam ficar juntas).
 set "SAIDA=%CD%\build-saida"
 if exist "%SAIDA%" rd /s /q "%SAIDA%"
-"%VENV_PY%" -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico --collect-all customtkinter --hidden-import pystray._win32 --add-data "fontes\;fontes" --distpath "%SAIDA%" main.py
+"%VENV_PY%" -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico --collect-all customtkinter --collect-data certifi --hidden-import pystray._win32 --add-data "fontes\;fontes" --distpath "%SAIDA%" main.py
 if errorlevel 1 goto erro
 if not exist "dist" mkdir "dist"
 if exist "dist\_internal" rd /s /q "dist\_internal"
