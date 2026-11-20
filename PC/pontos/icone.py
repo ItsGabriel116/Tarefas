@@ -2,14 +2,70 @@
 
 Rodar `python icone.py` gera o arquivo icone.ico (o atualização.bat já faz isso).
 """
+import hashlib
 import math
 import os
+import tempfile
 
 from PIL import Image, ImageDraw
 
 
+# --- Imagens já desenhadas guardadas no disco (pasta temporária) ------------------------------------------------
+# Moeda e etiquetas de preço são desenhadas em alta resolução e reduzidas (bordas suaves): ~20-30 ms cada. Prontas,
+# viram PNGs pequenos que a próxima abertura só lê (<1 ms). A chave leva a versão do programa: atualizou, redesenha.
+_PASTA_CACHE = os.path.join(tempfile.gettempdir(), "lista-de-tarefas-imagens")
+_LIMITE_ARQUIVOS_CACHE = 2000
+
+
+def imagem_em_cache(chave, gerar):
+    """A imagem PIL de `gerar()`, lida do disco se já foi desenhada antes com a mesma `chave` (tupla)."""
+    try:
+        from versao import VERSAO_PC
+    except ImportError:
+        VERSAO_PC = ""
+    nome = hashlib.sha1(repr((VERSAO_PC,) + tuple(chave)).encode("utf-8")).hexdigest() + ".png"
+    caminho = os.path.join(_PASTA_CACHE, nome)
+    try:
+        with Image.open(caminho) as im:
+            im.load()
+            return im.copy()
+    except Exception:  # não existe (ou ficou pela metade): desenha de novo
+        pass
+    img = gerar()
+    try:
+        os.makedirs(_PASTA_CACHE, exist_ok=True)
+        if len(os.listdir(_PASTA_CACHE)) > _LIMITE_ARQUIVOS_CACHE:  # nunca cresce sem fim
+            for velho in os.listdir(_PASTA_CACHE):
+                os.remove(os.path.join(_PASTA_CACHE, velho))
+        temporario = f"{caminho}.{os.getpid()}.tmp"
+        img.save(temporario, format="PNG", compress_level=1)
+        os.replace(temporario, caminho)
+    except Exception:  # pasta temporária sem escrita: só não guarda
+        pass
+    return img
+
+
+_MOEDA_GRANDE = None  # a moeda em 1024 px: desenhada uma vez por abertura, e só se alguma não estiver no disco
+_MOEDAS = {}  # tamanho -> imagem pronta
+
+
 def desenhar_moeda(tamanho=256):
-    """Moeda dourada com estrela, desenhada em alta resolução e reduzida (bordas suaves)."""
+    """Moeda dourada com estrela, desenhada em alta resolução e reduzida (bordas suaves). Devolve uma cópia nova."""
+    pronta = _MOEDAS.get(tamanho)
+    if pronta is None:
+        pronta = _MOEDAS[tamanho] = imagem_em_cache(("moeda", tamanho), lambda: _reduzir_moeda(tamanho))
+    return pronta.copy()
+
+
+def _reduzir_moeda(tamanho):
+    global _MOEDA_GRANDE
+    if _MOEDA_GRANDE is None:
+        _MOEDA_GRANDE = _desenhar_moeda_grande()
+    # reducing_gap: reduz em blocos antes do LANCZOS (3x mais rápido; diferença invisível, só nas bordas)
+    return _MOEDA_GRANDE.resize((tamanho, tamanho), Image.LANCZOS, reducing_gap=3.0)
+
+
+def _desenhar_moeda_grande():
     S = 1024
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -28,7 +84,7 @@ def desenhar_moeda(tamanho=256):
     d.line(pontos + [pontos[0]], fill=(214, 152, 24, 255), width=14, joint="curve")
 
     d.arc((92, 92, S - 92, S - 92), start=200, end=262, fill=(255, 250, 225, 255), width=26)  # brilho
-    return img.resize((tamanho, tamanho), Image.LANCZOS)
+    return img
 
 
 def desenhar_chama(tamanho=64):

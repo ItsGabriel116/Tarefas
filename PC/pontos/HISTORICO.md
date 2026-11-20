@@ -2,6 +2,11 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.5.0 — abre mais rápido e as abas abrem na hora
+
+- **Moeda e etiquetas de preço prontas no disco:** a moeda (no cabeçalho e em cada "+5", "100"…) era redesenhada em alta resolução a cada uso. Agora é desenhada uma vez e guardada junto com as etiquetas na pasta temporária, e as próximas aberturas só leem os arquivos. Ao abrir: ~230 → ~10 ms. As etiquetas também são desenhadas só para o modo (claro/escuro) em uso.
+- **Abas prontas antes do clique:** alguns segundos depois de a janela aparecer, com o mouse e o teclado parados, as outras abas são montadas em segundo plano, uma por vez. O primeiro clique em Recompensas caiu de ~1,1 s para ~80 ms, e em Configurações de ~390 para ~30 ms. A aparência é a mesma, conferida por print.
+
 ## PC 2.4.0 — janela aparece mais rápido
 
 - **Cada parte da tela é desenhada uma vez só:** os botões, textos e barras eram redesenhados a cada ajuste de tamanho enquanto a janela se montava (614 desenhos para 145 peças). Agora os pedidos se juntam e cada peça é desenhada uma vez quando a janela está pronta para pintar: a montagem passa de ~400 para ~285 ms e a janela aparece ~80 ms antes. Vale também ao trocar de aba e redesenhar listas.

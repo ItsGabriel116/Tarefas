@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 2.4.0
+# Lista de tarefas — PC 2.5.0
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
