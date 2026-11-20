@@ -1,12 +1,14 @@
 """Parte da camada de dados: persistencia."""
 
+import contextlib
 import logging
 import time
 
 import backups
 
 from regras import (
-    PADRAO, VERSAO_DADOS, _mesclar, copy, datetime, json, os, pasta_app, reconstruir, instante, shutil, uuid,
+    PADRAO, VERSAO_DADOS, _mesclar, copy, datetime, derivados_em_dia, json, os, pasta_app, reconstruir, instante,
+    shutil, uuid,
 )
 
 
@@ -26,6 +28,8 @@ class PersistenciaMixin:
         self._ids_gravados = set()  # ids de eventos que já estão no arquivo de eventos
         self._reescrever_eventos = False  # True: o próximo salvamento reescreve o arquivo de eventos por inteiro
         self.aviso_recuperacao = None
+        self._lote = 0  # > 0: dentro de "with dados.lote()": as gravações esperam o fim do bloco
+        self._lote_pendente = False
         self.d, migrou = self._carregar()
         if migrou:
             self.salvar()
@@ -240,7 +244,13 @@ class PersistenciaMixin:
             self._migrar_v2(d)
             migrou = True
         d["versao_dados"] = VERSAO_DADOS
-        reconstruir(d)
+        # Abertura rápida: se o que foi salvo junto (saldo, tarefas concluídas, estatísticas) já foi calculado com
+        # estes mesmos eventos, hoje e com estas regras, não precisa recalcular tudo de novo.
+        if (migrou or self._reescrever_eventos or self.aviso_recuperacao or ruins
+                or not derivados_em_dia(d)):
+            reconstruir(d)
+        else:
+            d["eventos"].sort(key=lambda e: (instante(e["ts"]), e["id"]))
         return d, migrou
 
     def _backup_antes_de_migrar(self):
@@ -309,7 +319,25 @@ class PersistenciaMixin:
             return "criado"
         return None
 
+    @contextlib.contextmanager
+    def lote(self):
+        """Várias alterações seguidas com uma gravação só, no fim (ex.: marcar e já resgatar). Pode aninhar."""
+        self._lote += 1
+        try:
+            yield self
+        finally:
+            self._lote -= 1
+            if not self._lote and self._lote_pendente:
+                self._lote_pendente = False
+                self.salvar()
+
     def salvar(self):
+        if self._lote:
+            self._lote_pendente = True
+            return
+        self._salvar_agora()
+
+    def _salvar_agora(self):
         """Salva de forma atômica (flush/fsync, tolerando bloqueios breves do Windows). Os eventos vão primeiro
         para o arquivo de eventos; depois o estado (tarefas, recompensas, configurações) para o dados.json.
         Se o programa parar entre os dois, nada se perde: o saldo é recalculado dos eventos ao abrir."""

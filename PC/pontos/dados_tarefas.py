@@ -5,7 +5,7 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 import copy
 
 from regras import (
-    ORDENS_TAREFAS, _NO_PERIODO, _POR, _analisar, agora, bonus_da_sequencia_da_tarefa, chave_nome,
+    ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, bonus_da_sequencia_da_tarefa, chave_nome, conclusoes_por_tarefa,
     conta_na_sequencia, data_proxima, fim_do_dia, pausada_em,
     date, hora_valida, instante, intervalo_valido, limite_da_tarefa, limite_semanal, limite_valido, ordenar_tarefas, periodo_da_tarefa, subtarefas_feitas, reconstruir,
     timedelta, uuid,
@@ -320,8 +320,7 @@ class TarefasMixin:
         estava agendada (dias da semana, pausa) não contam nem quebram. Só para as que entram na sequência."""
         ate = ate or date.today()
         if dias_feitos is None:
-            dias_feitos = {e["ts"][:10] for e in _analisar(self.d)[0]
-                           if e["tipo"] == "concluir" and e.get("tarefa") == t["id"]}
+            dias_feitos = {e["ts"][:10] for e in conclusoes_por_tarefa(self.d).get(t["id"], ())}
         dia = ate if ate.isoformat() in dias_feitos else ate - timedelta(days=1)
         seq = neutros = 0
         while neutros <= 14 and seq < 1000:
@@ -394,9 +393,13 @@ class TarefasMixin:
                 continue
             self.adicionar_tarefa(x["nome"], x.get("tipo") or "outra", x.get("dificuldade") or "facil", x.get("dias"),
                                   x.get("intervalo"), x.get("limite"), subtarefas=x.get("subtarefas"),
-                                  lembrete=x.get("lembrete"), evitar=bool(x.get("evitar")), notas=x.get("notas") or "")
+                                  lembrete=x.get("lembrete"), evitar=bool(x.get("evitar")), notas=x.get("notas") or "",
+                                  salvar=False)
             existentes.add(mesmo(x["nome"]))
             criadas += 1
+        if criadas:  # grava uma vez só, no fim
+            reconstruir(self.d)
+            self.salvar()
         msg = f"{criadas} tarefa{'s' if criadas != 1 else ''} criada{'s' if criadas != 1 else ''}"
         if puladas:
             msg += f"; {puladas} já existia{'m' if puladas != 1 else ''}"

@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 1.8.0
+# Lista de tarefas — PC 1.9.0
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -134,6 +134,7 @@ Os dados ficam no formato de eventos: cada conclusão, resgate, desfazer e bônu
 - `regras.py`, `dados.py` e `dados_*.py` — regras, resets automáticos, tarefas, recompensas, imagens, estatísticas e salvamento (sem interface)
 - `sync.py`, `sync_incremental.py`, `sync_assinatura.py` — juntar os dados de dois aparelhos, enviar só o que mudou, e pareamento/assinatura/cifra
 - `wifi_sync.py` — servidor de sincronização do PC (dados, fotos, resposta à busca do celular)
+- `partes_pc.py` — divide o executável em partes no Release, para a atualização baixar só o que mudou
 - `som.py` e `atalho_global.py` — sons ao marcar/resgatar e o atalho Ctrl+Alt+T do Windows
 - `pacote.py` e `backups.py` — cópia dos dados em .zip (dados + fotos) e cópias de segurança
 - `bandeja.py` — ícone na bandeja e início com o Windows

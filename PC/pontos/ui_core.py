@@ -477,7 +477,7 @@ class AppCoreMixin:
         repo, token = campos
         self._atualizando = True
         self.btn_instalar_atualizacao.configure(state="disabled")
-        destino = os.path.join(tempfile.gettempdir(), info["nome"])
+        destino = tempfile.gettempdir()
 
         def progresso(feito, total):
             if total:
@@ -486,8 +486,9 @@ class AppCoreMixin:
 
         def trabalho():
             try:
-                atualizador_pc.baixar(repo, token, info, destino, progresso)
-                atualizador_pc.iniciar_instalacao(destino)
+                zips = atualizador_pc.baixar_atualizacao(repo, token, info, destino,
+                                                         atualizador_pc.pasta_instalada(), progresso)
+                atualizador_pc.iniciar_instalacao(zips)
             except Exception as erro:
                 logging.exception("Falha ao baixar/instalar a atualização")
                 texto = str(erro) if isinstance(erro, atualizador_pc.ErroAtualizacao) else repr(erro)

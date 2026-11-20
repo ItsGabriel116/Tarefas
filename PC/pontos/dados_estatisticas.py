@@ -6,7 +6,7 @@ import csv
 import io
 
 from regras import (
-    _analisar, chave_nome, conta_na_sequencia, date, datetime, instante, timedelta,
+    chave_nome, conclusoes_por_tarefa, conta_na_sequencia, efetivos_atuais, date, datetime, instante, timedelta,
 )
 
 NIVEIS_CONSTANCIA = 5  # 0 = nada feito ... 4 = todas as recorrentes do dia (fechou a sequência)
@@ -59,7 +59,7 @@ class EstatisticasMixin:
         semanas = [(atual - timedelta(days=7 * k)).isoformat() for k in range(anteriores + 1)]
         ids = {t["id"] for t in semanais}
         cont = {}
-        for e in _analisar(self.d)[0]:
+        for e in efetivos_atuais(self.d):
             if e["tipo"] != "concluir" or e.get("tarefa") not in ids:
                 continue
             per = e.get("periodo", "")
@@ -86,7 +86,7 @@ class EstatisticasMixin:
         dias_bonus = set()
         criadas = [t.get("criada_em", "")[:10] for t in self.d["tarefas"] if t.get("criada_em")]
         primeiro = min([c for c in criadas if c and c[:4].isdigit() and c[:4] > "2000"] or [hoje.isoformat()])
-        for e in _analisar(self.d)[0]:
+        for e in efetivos_atuais(self.d):
             if e["tipo"] == "bonus":
                 dias_bonus.add(e["dia"])
                 primeiro = min(primeiro, e["dia"])
@@ -145,8 +145,7 @@ class EstatisticasMixin:
         "total", "no_mes", "nos_30_dias", "sequencia"} (sequência: dias seguidos, até hoje ou ontem, em que ela foi
         feita; para as recorrentes)."""
         hoje = hoje or date.today()
-        feitas = [e for e in _analisar(self.d)[0] if e["tipo"] == "concluir" and e.get("tarefa") == id_]
-        feitas.sort(key=lambda e: instante(e["ts"]))
+        feitas = conclusoes_por_tarefa(self.d).get(id_, [])  # já em ordem de data
         mes = hoje.strftime("%Y-%m")
         desde = (hoje - timedelta(days=29)).isoformat()
         dias = {e["ts"][:10] for e in feitas}
@@ -196,7 +195,7 @@ class EstatisticasMixin:
                 melhor = (dia, g)
         feitas = {}
         de, ate = inicio.isoformat(), fim.isoformat()
-        for e in _analisar(self.d)[0]:
+        for e in efetivos_atuais(self.d):
             if e["tipo"] == "concluir" and de <= e["ts"][:10] <= ate:
                 feitas.setdefault(e.get("tarefa"), set()).add(e["ts"][:10])
         esquecida = None
@@ -248,7 +247,7 @@ class EstatisticasMixin:
         hoje = hoje or date.today()
         desde = (hoje - timedelta(days=dias - 1)).isoformat()
         por_hora = [0] * 24
-        for e in _analisar(self.d)[0]:
+        for e in efetivos_atuais(self.d):
             if e["tipo"] == "concluir" and e["ts"][:10] >= desde:
                 try:
                     por_hora[int(e["ts"][11:13])] += 1

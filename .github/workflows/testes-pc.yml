@@ -93,7 +93,10 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --onedir --windowed --name "Lista de tarefas" --icon icone.ico \
             --collect-all customtkinter --collect-data certifi --collect-submodules qrcode --hidden-import pystray._win32 --add-data "fontes;fontes" \
+            --exclude-module PIL._avif --exclude-module PIL.AvifImagePlugin \
             --distpath saida main.py
+          # fuso horário do Tcl (o programa não usa o "clock" do Tcl): 1 MB a menos
+          rm -rf "saida/Lista de tarefas/_internal/_tcl_data/tzdata"
 
       # Abre uma CÓPIA do programa gerado (o .exe guarda os dados ao lado dele: a cópia evita que dados de teste
       # entrem no zip) e confere que ele montou a janela e não fechou com erro.
@@ -119,17 +122,21 @@ jobs:
         env:
           VERSAO: ${{ steps.versao.outputs.versao }}
         run: |
+          # as partes (para a atualização baixar só o que mudou) e o manifesto; grava também o arquivos.json na pasta
+          python partes_pc.py "saida/Lista de tarefas" . "$VERSAO"
           cd "saida/Lista de tarefas"
           7z a -tzip "../../lista-de-tarefas-pc-v$VERSAO-windows.zip" . > /dev/null
           cd ../..
-          ls -lh lista-de-tarefas-pc-v*.zip
+          ls -lh lista-de-tarefas-pc-v*
           echo "Executável do PC v$VERSAO: $(du -h lista-de-tarefas-pc-v$VERSAO-windows.zip | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Guardar o executável como artefato
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lista-de-tarefas-pc-v${{ steps.versao.outputs.versao }}-windows
-          path: PC/pontos/lista-de-tarefas-pc-v*.zip
+          path: |
+            PC/pontos/lista-de-tarefas-pc-v*.zip
+            PC/pontos/lista-de-tarefas-pc-v*-arquivos.json
           if-no-files-found: error
           retention-days: 30
 
@@ -160,7 +167,7 @@ jobs:
             echo "O Release $TAG já existe; nada a publicar (o executável ficou como artefato)." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             # --latest=false: o Release "mais recente" continua sendo o do APK (é nele que o celular procura).
-            gh release create "$TAG" release/*.zip --target "$GITHUB_SHA" --latest=false \
+            gh release create "$TAG" release/*.zip release/*-arquivos.json --target "$GITHUB_SHA" --latest=false \
               --title "Lista de Tarefas para PC v$VERSAO" \
               --notes "Programa do PC (Windows). Extraia o zip por cima da pasta onde está o \"Lista de tarefas.exe\": seus dados (dados.json, imagens) não estão no zip e não são alterados. As novidades estão em PC/pontos/HISTORICO.md."
             echo "Release publicado: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"

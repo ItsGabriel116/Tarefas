@@ -36,6 +36,7 @@ LEIA-ME.md
 lembrete_pc.py
 main.py
 pacote.py
+partes_pc.py
 regras.py
 requirements.txt
 som.py
@@ -61,6 +62,7 @@ testes/test_levar_nucleo.py
 testes/test_manutencao.py
 testes/test_novidades_pc.py
 testes/test_nucleo.py
+testes/test_partes_pc.py
 testes/test_pendencia.py
 testes/test_regras_tarefas.py
 testes/test_resgatar_todas.py
