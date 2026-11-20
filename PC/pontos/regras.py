@@ -55,6 +55,7 @@ ORDENACOES = {
 }
 
 ORDENS_TAREFAS = {
+    "manual": "Minha ordem",
     "nome": "Nome",
     "pontos": "Pontos (maior primeiro)",
     "dificuldade": "Dificuldade (fácil primeiro)",
@@ -195,6 +196,8 @@ def ordenar_tarefas(tarefas, ordem, pontos_de):
         chave = lambda t: (_PESO_DIFICULDADE.get(t.get("dificuldade"), 1), nome(t))
     elif ordem == "recentes":
         return sorted(sorted(tarefas, key=nome), key=lambda t: t.get("criada_em") or "", reverse=True)
+    elif ordem == "manual":  # a ordem arrastada no celular (posição); tarefas sem posição vão para o fim
+        chave = lambda t: (t.get("posicao") if isinstance(t.get("posicao"), (int, float)) else float("inf"), nome(t))
     else:
         chave = nome
     return sorted(tarefas, key=chave)

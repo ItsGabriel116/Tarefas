@@ -91,6 +91,9 @@ class DadosTela:
             txt(f"Fundo (modo escuro): {fundos.FUNDOS[escolhido][0]}", 12, cor=cinza), amostras,
             ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
                       key="resgate_automatico", on_change=self.trocar_resgate_automatico),
+            ft.Switch(label="Deslizar o cartão da tarefa: para a direita marca, para a esquerda remove",
+                      value=bool(self.prefs.get("deslizar_cartoes", True)), key="deslizar_cartoes",
+                      on_change=self.trocar_deslizar),
             ft.Switch(label="Buscar tarefas enquanto digito (desligado: só ao confirmar no teclado)",
                       value=self.prefs.get("busca_ao_digitar") is not False, key="busca_ao_digitar",
                       on_change=self.trocar_busca_ao_digitar),
@@ -106,6 +109,10 @@ class DadosTela:
     def trocar_modo(self, e):
         self.dados.definir_tema(modo=e.control.value)
         self.render()
+
+    def trocar_deslizar(self, e):
+        self._guardar_pref(deslizar_cartoes=bool(e.control.value))
+        self._esquecer_linha()
 
     def trocar_resgate_automatico(self, e):
         self._guardar_pref(resgate_automatico=bool(e.control.value))
