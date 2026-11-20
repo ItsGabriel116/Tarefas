@@ -586,34 +586,41 @@ def rodada_da_semana(d, t, hoje=None):
 
 
 # ---------- cálculo do estado a partir dos eventos ----------
-def _analisar(d, ordenados=False):
-    """Separa os eventos em: efetivos (valem), cancelados (desfeitos) e duplicados (mesma coisa feita em dois
-    aparelhos: só o primeiro vale). Resultado depende só do conjunto de eventos, nunca da ordem de chegada."""
-    # ordenados=True: quem chama já deixou d["eventos"] em ordem (ts, id); evita ordenar de novo.
-    eventos = d["eventos"] if ordenados else sorted(d["eventos"], key=lambda e: (instante(e["ts"]), e["id"]))
-    cancelados = {e["ref"] for e in eventos if e["tipo"] == "desfazer"}
-    vistos, efetivos, duplicados = set(), [], set()
-    limites = {}
+def _limites(d):
+    """{tarefa: N} das tarefas com limite de vezes (a análise dos eventos depende disso)."""
+    saida = {}
     for t in d["tarefas"]:
         lim = limite_da_tarefa(t)
         if lim:
-            limites[t["id"]] = lim["vezes"]
-    feitas = {}  # (tarefa, período) -> quantas conclusões com limite já valeram
-    adicionar = efetivos.append
-    for e in eventos:
+            saida[t["id"]] = lim["vezes"]
+    return saida
+
+
+class _Analise:
+    """Separa os eventos (em ordem) em efetivos e duplicados, um a um. Guarda o estado para continuar depois com
+    eventos novos (reconstrução incremental)."""
+    __slots__ = ("cancelados", "vistos", "efetivos", "duplicados", "limites", "feitas")
+
+    def __init__(self, limites, cancelados):
+        self.limites, self.cancelados = limites, cancelados
+        self.vistos, self.efetivos, self.duplicados = set(), [], set()
+        self.feitas = {}  # (tarefa, período) -> quantas conclusões com limite já valeram
+
+    def adicionar(self, e):
+        """Processa o próximo evento; True se ele vale (e entrou em efetivos)."""
         tipo = e["tipo"]
-        if tipo == "desfazer" or e["id"] in cancelados:
-            continue
+        if tipo == "desfazer" or e["id"] in self.cancelados:
+            return False
         chave = None
         if tipo == "concluir":
             if e.get("multi"):
                 # tarefa com limite: cada conclusão vale, até o limite do período (as que passarem não contam)
-                limite = limites.get(e["tarefa"], e.get("limite"))
+                limite = self.limites.get(e["tarefa"], e.get("limite"))
                 k = (e["tarefa"], e["periodo"])
-                if limite and feitas.get(k, 0) >= limite:
-                    duplicados.add(e["id"])
-                    continue
-                feitas[k] = feitas.get(k, 0) + 1
+                if limite and self.feitas.get(k, 0) >= limite:
+                    self.duplicados.add(e["id"])
+                    return False
+                self.feitas[k] = self.feitas.get(k, 0) + 1
             else:
                 chave = ("c", e["tarefa"], e["periodo"])
         elif tipo == "bonus":
@@ -626,12 +633,32 @@ def _analisar(d, ordenados=False):
         elif tipo == "reativar":  # a mesma reativação feita nos dois aparelhos vale uma vez
             chave = ("a", e["tarefa"], e["periodo"], e["rodada"])
         if chave is not None:
-            if chave in vistos:
-                duplicados.add(e["id"])
-                continue
-            vistos.add(chave)
-        adicionar(e)
-    return efetivos, duplicados, cancelados
+            if chave in self.vistos:
+                self.duplicados.add(e["id"])
+                return False
+            self.vistos.add(chave)
+        self.efetivos.append(e)
+        return True
+
+
+def _chave_evento(e):
+    return (instante(e["ts"]), e["id"])
+
+
+def _analise_completa(d, ordenados=False):
+    eventos = d["eventos"] if ordenados else sorted(d["eventos"], key=_chave_evento)
+    analise = _Analise(_limites(d), {e["ref"] for e in eventos if e["tipo"] == "desfazer"})
+    for e in eventos:
+        analise.adicionar(e)
+    return analise
+
+
+def _analisar(d, ordenados=False):
+    """Separa os eventos em: efetivos (valem), cancelados (desfeitos) e duplicados (mesma coisa feita em dois
+    aparelhos: só o primeiro vale). Resultado depende só do conjunto de eventos, nunca da ordem de chegada."""
+    # ordenados=True: quem chama já deixou d["eventos"] em ordem (ts, id); evita ordenar de novo.
+    a = _analise_completa(d, ordenados)
+    return a.efetivos, a.duplicados, a.cancelados
 
 
 # Análise da última reconstrução, para o histórico não repetir o mesmo cálculo: id(d) -> (selo, duplicados).
@@ -679,6 +706,8 @@ def conclusoes_por_tarefa(d):
             if e["tipo"] == "concluir":
                 indice.setdefault(e.get("tarefa"), []).append(e)
         registro["por_tarefa"] = indice
+        if registro.get("estado") is not None:  # a reconstrução incremental mantém o índice em dia
+            registro["estado"]["indice"] = indice
     return registro["por_tarefa"]
 
 
@@ -694,15 +723,20 @@ def _assinatura_das_regras():
 _REGRAS = _assinatura_das_regras()
 
 
-def _selo_derivados(d, hoje=None):
-    """O que os valores calculados dependem: os eventos (quantos e quais, sem depender da ordem), o dia, a
-    configuração das tarefas e as regras."""
-    soma = 0
-    for e in d["eventos"]:
+def _soma_ids(eventos, soma=0):
+    """Soma dos ids (sem depender da ordem): muda se algum evento entrar ou sair."""
+    for e in eventos:
         try:
             soma = (soma + int(e["id"][-12:], 16)) & 0xFFFFFFFFFFFF
         except (ValueError, TypeError):
-            soma = (soma + hash(e["id"])) & 0xFFFFFFFFFFFF
+            soma = (soma + sum(map(ord, str(e["id"])))) & 0xFFFFFFFFFFFF
+    return soma
+
+
+def _selo_derivados(d, hoje=None, soma=None):
+    """O que os valores calculados dependem: os eventos (quantos e quais, sem depender da ordem), o dia, a
+    configuração das tarefas e as regras."""
+    soma = _soma_ids(d["eventos"]) if soma is None else soma
     # o que das tarefas, recompensas e configurações entra nos cálculos (os campos calculados ficam de fora)
     base = json.dumps([
         [[t.get(k) for k in _CAMPOS_TAREFA_CALCULO] for t in d["tarefas"]],
@@ -725,79 +759,173 @@ def derivados_em_dia(d):
     return bool(_REGRAS and isinstance(selo, dict) and selo == _selo_derivados(d))
 
 
-def reconstruir(d):
-    """Recalcula tudo o que é derivado dos eventos e registra execuções lentas.
-    Uma única passada pelos eventos efetivos (a lista já é ordenada uma só vez aqui)."""
+# Estado da última reconstrução, para continuar só com os eventos novos: id(d) -> estado (ver _estado_novo).
+_INCREMENTAL = {}
+
+
+def _acumulador(d):
+    base = d["estatisticas_base"]
+    return {"pontos": 0, "total_ganho": base["total_ganho"], "total_gasto": base["total_gasto"],
+            "n_tarefas": base["tarefas"], "n_resgates": base["resgates"],
+            "dias": {k: dict(v) for k, v in base["dias"].items()},
+            "por_tarefa": {}, "multi": {}, "ultima_conclusao": {}, "resgates": {}, "bonus": [], "ultima_quebra": "",
+            "rodadas": {}, "deslizes": {}, "progressos": {}}
+
+
+def _acumular(acc, e, hoje_iso):
+    """Soma um evento efetivo nos totais (a mesma conta, na ordem de data, para todos os eventos)."""
+    tipo = e["tipo"]
+    acc["pontos"] += e["pontos"]
+    if tipo == "progresso":
+        acc["progressos"].setdefault((e.get("tarefa"), e.get("periodo")), []).append(e)
+    elif tipo == "deslize":
+        if e["ts"][:10] == hoje_iso:
+            acc["deslizes"].setdefault(e.get("tarefa"), []).append(e)
+    elif tipo == "concluir":
+        chave = (e["tarefa"], e["periodo"])
+        dia = e["ts"][:10]
+        if e.get("multi"):
+            acc["multi"].setdefault(chave, []).append(e)
+        else:
+            acc["por_tarefa"][chave] = e
+        acc["ultima_conclusao"][e["tarefa"]] = dia  # eventos em ordem de data: o último é o mais recente
+        acc["total_ganho"] += e["pontos"]
+        acc["n_tarefas"] += 1
+        b = acc["dias"].get(dia)
+        if b is None:
+            b = acc["dias"][dia] = {"ganhos": 0, "tarefas": 0}
+        b["ganhos"] += e["pontos"]
+        b["tarefas"] += 1
+    elif tipo == "bonus":
+        acc["bonus"].append(e)
+        acc["total_ganho"] += e["pontos"]
+        b = acc["dias"].get(e["dia"])
+        if b is None:
+            b = acc["dias"][e["dia"]] = {"ganhos": 0, "tarefas": 0}
+        b["ganhos"] += e["pontos"]
+    elif tipo == "resgate":
+        acc["resgates"].setdefault(e["recompensa"], []).append(e)
+        acc["total_gasto"] += e["custo_pago"]
+        acc["n_resgates"] += 1
+    elif tipo == "quebra":
+        if e["dia"] > acc["ultima_quebra"]:
+            acc["ultima_quebra"] = e["dia"]
+    elif tipo == "reativar":
+        r_t = acc["rodadas"].setdefault(e["tarefa"], {})
+        if e["rodada"] > r_t.get(e["periodo"], 1):
+            r_t[e["periodo"]] = e["rodada"]
+
+
+def _selo_base(d):
+    b = d["estatisticas_base"]
+    return (b["total_ganho"], b["total_gasto"], b["tarefas"], b["resgates"], len(b["dias"]))
+
+
+def _reconstrucao_completa(d, hoje_iso):
+    d["eventos"].sort(key=_chave_evento)
+    analise = _analise_completa(d, ordenados=True)
+    acc = _acumulador(d)
+    for e in analise.efetivos:
+        _acumular(acc, e, hoje_iso)
+    ev = d["eventos"]
+    return {"dados": d, "lista": ev, "hoje": hoje_iso, "n": len(ev), "ultimo": _chave_evento(ev[-1]) if ev else None,
+            "limites": dict(analise.limites), "base": _selo_base(d), "analise": analise, "acc": acc, "indice": None,
+            "soma": _soma_ids(ev)}
+
+
+def _continuar_incremental(d, hoje_iso):
+    """Se desde a última reconstrução só entraram eventos novos no fim (o caso de marcar, resgatar, registrar),
+    soma só eles e devolve o estado; senão (desfazer, sincronização, outro dia, eventos fora de ordem) None."""
+    est = _INCREMENTAL.get(id(d))
+    ev = d["eventos"]
+    if (est is None or est["dados"] is not d or est["lista"] is not ev or est["hoje"] != hoje_iso
+            or len(ev) < est["n"] or est["base"] != _selo_base(d) or est["limites"] != _limites(d)):
+        return None
+    n = est["n"]
+    if n and _chave_evento(ev[n - 1]) != est["ultimo"]:
+        return None
+    novos = ev[n:]
+    anterior = est["ultimo"]
+    for e in novos:
+        chave = _chave_evento(e)
+        if e["tipo"] == "desfazer" or e["id"] in est["analise"].cancelados or (anterior and chave <= anterior):
+            return None
+        anterior = chave
+    analise, acc, indice = est["analise"], est["acc"], est["indice"]
+    est["mexendo"] = est.get("mexendo", 0) + 1  # ímpar: no meio da conta (herdar_incremental não copia agora)
+    for e in novos:
+        if analise.adicionar(e):
+            _acumular(acc, e, hoje_iso)
+            if indice is not None and e["tipo"] == "concluir":
+                indice.setdefault(e.get("tarefa"), []).append(e)
+    est["n"], est["ultimo"] = len(ev), anterior
+    est["soma"] = _soma_ids(novos, est["soma"])
+    est["mexendo"] += 1
+    return est
+
+
+def herdar_incremental(novo, origem):
+    """A sincronização monta `novo` como cópia de `origem` com os eventos do outro aparelho no fim: a conta de
+    `origem` pode continuar em `novo` (só os eventos que chegaram), em vez de começar do zero. Não faz nada se
+    a conta de `origem` não estiver em dia."""
+    est = _INCREMENTAL.get(id(origem))
+    ev = origem["eventos"]
+    if (est is None or est["dados"] is not origem or est["lista"] is not ev or est["n"] != len(ev)
+            or len(novo["eventos"]) < len(ev) or novo["eventos"][:len(ev)] != ev):
+        return False
+    versao = est.get("mexendo", 0)
+    if versao % 2:  # outra thread está no meio da conta: não copia pela metade
+        return False
+    a = est["analise"]
+    analise = _Analise(dict(a.limites), set(a.cancelados))
+    analise.vistos, analise.efetivos = set(a.vistos), list(a.efetivos)
+    analise.duplicados, analise.feitas = set(a.duplicados), dict(a.feitas)
+    acc = est["acc"]
+    copia = {k: acc[k] for k in ("pontos", "total_ganho", "total_gasto", "n_tarefas", "n_resgates", "ultima_quebra")}
+    copia.update({
+        "dias": {k: dict(v) for k, v in acc["dias"].items()}, "por_tarefa": dict(acc["por_tarefa"]),
+        "multi": {k: list(v) for k, v in acc["multi"].items()}, "ultima_conclusao": dict(acc["ultima_conclusao"]),
+        "resgates": {k: list(v) for k, v in acc["resgates"].items()}, "bonus": list(acc["bonus"]),
+        "rodadas": {k: dict(v) for k, v in acc["rodadas"].items()},
+        "deslizes": {k: list(v) for k, v in acc["deslizes"].items()},
+        "progressos": {k: list(v) for k, v in acc["progressos"].items()},
+    })
+    indice = est["indice"]
+    indice = None if indice is None else {k: list(v) for k, v in indice.items()}
+    if est.get("mexendo", 0) != versao or est["n"] != len(ev):  # mudou enquanto copiava: deixa a conta do zero
+        return False
+    _INCREMENTAL[id(novo)] = dict(est, dados=novo, lista=novo["eventos"], analise=analise, acc=copia,
+                                  indice=indice, mexendo=0)
+    return True
+
+
+def reconstruir(d, completa=False):
+    """Recalcula tudo o que é derivado dos eventos e registra execuções lentas. Quando desde a última vez só
+    entraram eventos novos no fim (marcar, resgatar…), continua a conta de onde parou em vez de reler o histórico
+    inteiro; `completa=True` força a conta do zero (o resultado é o mesmo)."""
     inicio = time.perf_counter()
     hoje = date.today()
     hoje_iso = hoje.isoformat()
     cfg = d["config"]
-    d["eventos"].sort(key=lambda e: (instante(e["ts"]), e["id"]))
-    efetivos, duplicados, _ = _analisar(d, ordenados=True)
+    estado = None if completa else _continuar_incremental(d, hoje_iso)
+    if estado is None:
+        estado = _reconstrucao_completa(d, hoje_iso)
+    _INCREMENTAL.clear()  # guarda só o do conjunto de dados atual
+    _INCREMENTAL[id(d)] = estado
+    analise, acc = estado["analise"], estado["acc"]
     _ULTIMA_ANALISE.clear()  # guarda só a análise do conjunto de dados atual
-    _ULTIMA_ANALISE[id(d)] = {"selo": _selo_eventos(d), "duplicados": duplicados, "dados": d, "efetivos": efetivos,
-                              "por_tarefa": None}
+    _ULTIMA_ANALISE[id(d)] = {"selo": _selo_eventos(d), "duplicados": analise.duplicados, "dados": d,
+                              "efetivos": analise.efetivos, "por_tarefa": estado["indice"], "estado": estado}
 
-    base = d["estatisticas_base"]
     est = d["estatisticas"]
     est["iniciada"] = True
-    total_ganho, total_gasto = base["total_ganho"], base["total_gasto"]
-    n_tarefas, n_resgates = base["tarefas"], base["resgates"]
-    dias = {k: dict(v) for k, v in base["dias"].items()}
-
-    pontos = 0
-    por_tarefa = {}
-    multi = {}
-    ultima_conclusao = {}  # dia da última conclusão de cada tarefa (base das tarefas por intervalo)
-    resgates = {}
-    bonus = []
-    ultima_quebra = ""
-    rodadas = {}  # tarefa -> {semana: rodada}, das reativações que valem
-    deslizes = {}  # hábito a evitar -> eventos "deslize" de hoje (tiram pontos)
-    progressos = {}  # (tarefa, período) -> eventos "progresso" (tarefas com quantidade)
-    for e in efetivos:
-        tipo = e["tipo"]
-        pontos += e["pontos"]
-        if tipo == "progresso":
-            progressos.setdefault((e.get("tarefa"), e.get("periodo")), []).append(e)
-            continue
-        if tipo == "deslize":
-            if e["ts"][:10] == hoje_iso:
-                deslizes.setdefault(e.get("tarefa"), []).append(e)
-            continue
-        if tipo == "concluir":
-            chave = (e["tarefa"], e["periodo"])
-            dia = e["ts"][:10]
-            if e.get("multi"):
-                multi.setdefault(chave, []).append(e)
-            else:
-                por_tarefa[chave] = e
-            ultima_conclusao[e["tarefa"]] = dia  # eventos em ordem de data: o último é o mais recente
-            total_ganho += e["pontos"]
-            n_tarefas += 1
-            b = dias.get(dia)
-            if b is None:
-                b = dias[dia] = {"ganhos": 0, "tarefas": 0}
-            b["ganhos"] += e["pontos"]
-            b["tarefas"] += 1
-        elif tipo == "bonus":
-            bonus.append(e)
-            total_ganho += e["pontos"]
-            b = dias.get(e["dia"])
-            if b is None:
-                b = dias[e["dia"]] = {"ganhos": 0, "tarefas": 0}
-            b["ganhos"] += e["pontos"]
-        elif tipo == "resgate":
-            resgates.setdefault(e["recompensa"], []).append(e)
-            total_gasto += e["custo_pago"]
-            n_resgates += 1
-        elif tipo == "quebra":
-            if e["dia"] > ultima_quebra:
-                ultima_quebra = e["dia"]
-        elif tipo == "reativar":
-            r_t = rodadas.setdefault(e["tarefa"], {})
-            if e["rodada"] > r_t.get(e["periodo"], 1):
-                r_t[e["periodo"]] = e["rodada"]
+    total_ganho, total_gasto = acc["total_ganho"], acc["total_gasto"]
+    n_tarefas, n_resgates = acc["n_tarefas"], acc["n_resgates"]
+    dias = acc["dias"]
+    pontos = acc["pontos"]
+    por_tarefa, multi, ultima_conclusao = acc["por_tarefa"], acc["multi"], acc["ultima_conclusao"]
+    resgates, bonus, ultima_quebra = acc["resgates"], acc["bonus"], acc["ultima_quebra"]
+    rodadas, deslizes, progressos = acc["rodadas"], acc["deslizes"], acc["progressos"]
     d["pontos"] = pontos
 
     for t in d["tarefas"]:
@@ -881,7 +1009,7 @@ def reconstruir(d):
         if b["tarefas"] < 0:
             b["tarefas"] = 0
     est["dias"] = dias
-    d["derivados"] = _selo_derivados(d, hoje)
+    d["derivados"] = _selo_derivados(d, hoje, estado["soma"])
     duracao = time.perf_counter() - inicio
     if duracao >= 0.15:
         logging.info(

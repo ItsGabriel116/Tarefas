@@ -19,6 +19,7 @@ from dados import (
     resumo_recorrencia, rodada_da_semana, subtarefa_feita, subtarefas_feitas, texto_progresso, texto_proxima, TIPOS,
 )
 from ui_base import (
+    quadro_leve,
     CaixaMarcacao, CartaoSuave, chave_por_rotulo, desenhar_caixa, desenhar_etiqueta, desenhar_ponto, Dica,
     medir_tempo_ui, misturar_cor, plural_dias, rgb_de, TEXTO, TITULO,
 )
@@ -1325,7 +1326,8 @@ class TarefasMixin:
     def _montar_acoes(self, linha, especificacao):
         """Reserva, com largura fixa (a linha não "pula"), o espaço dos botões de editar/remover. Devolve
         (mostrar, ocultar). `especificacao`: lista de (texto, comando, hover), da direita para a esquerda."""
-        quadro = ctk.CTkFrame(linha, width=LARGURA_ACOES, height=28, fg_color="transparent")
+        escala = ctk.ScalingTracker.get_widget_scaling(self)  # o tk.Frame não acompanha a escala da tela sozinho
+        quadro = quadro_leve(linha, width=round(LARGURA_ACOES * escala), height=round(28 * escala))
         quadro.pack_propagate(False)
         quadro.pack(side="right")
         botoes = []  # criados só na primeira vez que o mouse chega à linha (cada botão custa ~3 ms)
@@ -1348,8 +1350,14 @@ class TarefasMixin:
         primeiro nível é atualizado pelo CustomTkinter, então a nova cor é repassada a todos os níveis."""
         bloco.configure(fg_color=cor)
 
+        cor_tk = bloco._apply_appearance_mode(cor)
+
         def repassar(widget):
             for filho in widget.winfo_children():
+                if getattr(filho, "_quadro_leve", False):  # tk.Frame comum (quadro_leve): a cor é "bg"
+                    filho.configure(bg=cor_tk)
+                    repassar(filho)
+                    continue
                 try:
                     filho.configure(bg_color=cor)
                 except Exception:
@@ -1426,7 +1434,7 @@ class TarefasMixin:
         """Linha de uma tarefa (a do filtro Em aberto/Concluídas), como um cartão. O empacotamento é feito por quem chama."""
         atrasada = self._esta_atrasada(t)
         bloco = self._cartao(frame, COR_ATRASO if atrasada else None)
-        linha = ctk.CTkFrame(bloco, fg_color="transparent")
+        linha = quadro_leve(bloco)
         dens = self._dens()
         linha.pack(fill="x", padx=(RECUO_LINHA, 6), pady=(dens["topo"], dens["base_com_etiqueta"]))
         pts = self.dados.pontos_da_tarefa(t)
@@ -1535,7 +1543,7 @@ class TarefasMixin:
             self._etiquetas_repeticao(bloco, t, (RECUO_ETIQUETAS, 0))
         hora_feita = t.get("feita_as") or (t.get("marcada_as") if aguardando else None)
         if (rodada > 1 and not repete) or total_subs or t.get("lembrete") or t.get("notas") or hora_feita:
-            sub = ctk.CTkFrame(bloco, fg_color="transparent")
+            sub = quadro_leve(bloco)
             sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
             if hora_feita:
                 self._etiqueta(sub, f"feita às {hora_feita}", cor_texto=TEXTO_SUAVE).pack(side="left", padx=(0, 6))
@@ -1557,7 +1565,8 @@ class TarefasMixin:
         elif not repete:
             linha.pack_configure(pady=(dens["topo"], dens["base"]))
         if qtd:  # barra fina com o quanto já foi feito
-            barra = ctk.CTkProgressBar(bloco, height=4, progress_color=cor_destaque(self.dados.d["config"]["tema"]))
+            barra = ctk.CTkProgressBar(bloco, height=4, progress_color=cor_destaque(self.dados.d["config"]["tema"]),
+                                       fg_color=("gray75", "gray35"))  # trilho visível também no modo escuro
             barra.set(1.0 if (t["concluida"] or aguardando) else min(1.0, (t.get("progresso") or 0) / qtd["meta"]))
             barra.pack(fill="x", padx=(RECUO_ETIQUETAS, 14), pady=(0, dens["etiqueta_base"] + 2))
         bloco.elevar_cantos()
@@ -1654,7 +1663,7 @@ class TarefasMixin:
             linha, text=("★ " if t.get("fixada") else "") + t["nome"], anchor="w",
             font=ctk.CTkFont(family="Roboto", size=dens["fonte"]), text_color=TEXTO,
         ).pack(side="left", fill="x", expand=True, padx=(ESPACO_ITENS + LADO_BOLINHA + ESPACO_ITENS, 0))
-        sub = ctk.CTkFrame(bloco, fg_color="transparent")
+        sub = quadro_leve(bloco)
         sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
         if t.get("notas"):
             self._etiqueta_notas(sub, t)
@@ -1986,7 +1995,7 @@ class TarefasMixin:
     def _criar_linha_futura(self, frame, t):
         """Linha de uma tarefa do filtro Futuras ("em outros dias")."""
         bloco = self._cartao(frame)
-        linha = ctk.CTkFrame(bloco, fg_color="transparent")
+        linha = quadro_leve(bloco)
         dens = self._dens()
         linha.pack(fill="x", padx=(10, 6), pady=(dens["topo"], dens["base_com_etiqueta"]))
         mostrar, ocultar = self._montar_acoes(linha, [
@@ -2001,7 +2010,7 @@ class TarefasMixin:
                      font=ctk.CTkFont(family="Roboto", size=dens["fonte"])).pack(side="left", fill="x", expand=True,
                                                                                  padx=(4, 0))
         if pausada_em(t):
-            etq = ctk.CTkFrame(bloco, fg_color="transparent")
+            etq = quadro_leve(bloco)
             etq.pack(anchor="w", padx=(14, 0), pady=(0, dens["etiqueta_base"]))
             self._etiqueta(etq, f"pausada até {fmt_data_br(date.fromisoformat(t['pausada_ate']))[:5]}", cor_texto=COR_ATRASO).pack(side="left")
             if t["tipo"] == "diaria":
@@ -2112,7 +2121,7 @@ class TarefasMixin:
 
     def _etiquetas_repeticao(self, bloco, t, recuo):
         """Etiqueta com a repetição; nas tarefas por intervalo, outra com a situação (vence hoje, atrasada, próxima)."""
-        linha = ctk.CTkFrame(bloco, fg_color="transparent")
+        linha = quadro_leve(bloco)
         dens = self._dens()
         linha.pack(anchor="w", padx=recuo, pady=(0, dens["etiqueta_base"]))
         self._etiqueta(linha, resumo_recorrencia(t)).pack(side="left")

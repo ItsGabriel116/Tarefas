@@ -282,7 +282,7 @@ async def _mesclar_fora_da_tela(tela, remoto):
     import sync
     for _ in range(3):
         revisao = tela.dados.alteracoes
-        base = sync.copiar_dados(tela.dados.d)
+        base = sync.copiar_para_mesclar(tela.dados.d)  # a conta continua: a mesclagem só soma o que chegou
         mesclado, mudou = await asyncio.to_thread(sync.mesclar, base, remoto, True)
         if tela.dados.alteracoes == revisao:
             break

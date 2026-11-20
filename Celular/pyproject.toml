@@ -1,6 +1,6 @@
 [project]
 name = "lista-de-tarefas"
-version = "1.8.0"
+version = "1.9.0"
 description = "Lista de tarefas com pontos e recompensas"
 requires-python = ">=3.10"
 dependencies = [
@@ -28,6 +28,11 @@ path = "src"
 [tool.flet.compile]
 app = true
 packages = true
+
+# APK menor: partes de bibliotecas que o app nunca usa (o login OAuth do Flet, o backend "trio" do anyio, as
+# ferramentas de teste do Flet e o suporte a PDF do Pillow). O workflow confere, no APK pronto, que saíram.
+[tool.flet.cleanup]
+package_files = ["oauthlib/**", "anyio/_backends/_trio*", "flet/testing/**", "PIL/PdfParser*", "PIL/PdfImagePlugin*"]
 
 [tool.flet.android]
 # só a arquitetura dos celulares Samsung modernos (S24 Ultra): deixa o APK bem menor

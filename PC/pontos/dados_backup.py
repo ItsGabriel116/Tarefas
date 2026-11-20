@@ -14,10 +14,16 @@ class BackupMixin:
         """Grava os dados COMPLETOS (inclusive o histórico) de forma segura: arquivo temporário + troca."""
         tmp = destino + ".tmp"
         try:
-            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-                f.write(json.dumps(self.d, ensure_ascii=False, separators=(",", ":")))
-                f.flush()
-                os.fsync(f.fileno())
+            if destino.endswith(".gz"):  # compactada: ~10x menor (as cópias guardam o histórico inteiro)
+                with open(tmp, "wb") as f:
+                    backups.gravar_json_compactado(f, self.d)
+                    f.flush()
+                    os.fsync(f.fileno())
+            else:
+                with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(json.dumps(self.d, ensure_ascii=False, separators=(",", ":")))
+                    f.flush()
+                    os.fsync(f.fileno())
             os.replace(tmp, destino)
         finally:
             try:
@@ -32,12 +38,13 @@ class BackupMixin:
         manter = MANTER[prefixo]
         nomes = []
         for nome in os.listdir(self.pasta):
-            if not (nome.startswith(prefixo) and nome.endswith(".json") and backups.tipo_do_arquivo(nome)):
+            if not (nome.startswith(prefixo) and nome.endswith((".json", ".json.gz"))
+                    and backups.tipo_do_arquivo(nome)):
                 continue
             if prefixo == "dados.backup-" and nome.startswith("dados.backup-manual-"):
                 continue
             nomes.append(nome)
-        for nome in sorted(nomes)[:-manter]:
+        for nome in sorted(nomes, key=lambda n: n[:-3] if n.endswith(".gz") else n)[:-manter]:
             try:
                 os.remove(os.path.join(self.pasta, nome))
             except OSError:
@@ -45,9 +52,9 @@ class BackupMixin:
 
     def _copia_do_dia(self, prefixo):
         """Uma cópia por dia com este prefixo (a primeira do dia vale). Devolve o caminho ou None."""
-        destino = os.path.join(self.pasta, f"{prefixo}{date.today().isoformat()}.json")
+        destino = os.path.join(self.pasta, f"{prefixo}{date.today().isoformat()}{backups.EXTENSAO}")
         try:
-            if not os.path.exists(destino):
+            if not os.path.exists(destino) and not os.path.exists(destino[:-3]):  # .json: de uma versão anterior
                 self._gravar_copia_completa(destino)
             self._podar_copias(prefixo)
             return destino
@@ -71,7 +78,7 @@ class BackupMixin:
 
     def backup_manual(self):
         """Cópia pedida pelo usuário. Devolve o caminho; levanta OSError se não der para gravar."""
-        destino = os.path.join(self.pasta, f"dados.backup-manual-{datetime.now():%Y%m%d-%H%M%S}.json")
+        destino = os.path.join(self.pasta, f"dados.backup-manual-{datetime.now():%Y%m%d-%H%M%S}{backups.EXTENSAO}")
         self._gravar_copia_completa(destino)
         self._podar_copias("dados.backup-manual-")
         return destino
@@ -88,7 +95,8 @@ class BackupMixin:
         except ValueError as erro:
             return False, str(erro)
         try:
-            self._gravar_copia_completa(os.path.join(self.pasta, f"dados.antes-de-restaurar-{datetime.now():%Y%m%d-%H%M%S}.json"))
+            self._gravar_copia_completa(os.path.join(
+                self.pasta, f"dados.antes-de-restaurar-{datetime.now():%Y%m%d-%H%M%S}{backups.EXTENSAO}"))
             self._podar_copias("dados.antes-de-restaurar-")
         except OSError:
             return False, "Não consegui guardar uma cópia dos dados atuais antes de restaurar; nada foi alterado."

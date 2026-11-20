@@ -415,7 +415,7 @@ class ServidorSinc:
 
                         def capturar():
                             try:
-                                base["dados"] = sync.copiar_dados(app_ref.dados.d)
+                                base["dados"] = sync.copiar_para_mesclar(app_ref.dados.d)
                                 base["revisao"] = app_ref.dados.alteracoes
                             except Exception as exc:
                                 base["erro"] = str(exc)
