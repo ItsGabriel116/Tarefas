@@ -2,6 +2,7 @@
 
 import customtkinter as ctk
 from ui_base import cor_destaque
+import os
 import tkinter as tk
 from dados import fmt_reais
 from datetime import datetime
@@ -26,18 +27,28 @@ class EstatisticasMixin:
         topo.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 0))
         self.lbl_titulo_grafico = ctk.CTkLabel(topo, text="", font=ctk.CTkFont(family="Roboto", size=14, weight="bold"))
         self.lbl_titulo_grafico.pack(side="left")
-        seg = ctk.CTkSegmentedButton(topo, values=["Semanas", "Dias", "Semanais"], command=self._mudar_grafico)
+        seg = ctk.CTkSegmentedButton(topo, values=["Semanas", "Dias", "Semanais", "Constância"],
+                                     command=self._mudar_grafico)
         seg.set(self._stats_modo)
         seg.pack(side="right")
         self.canvas = tk.Canvas(caixa, highlightthickness=0, bg=self._cor(FUNDO_GRAFICO))
         self.canvas.grid(row=1, column=0, sticky="nsew", padx=10, pady=10)
         self.canvas.bind("<Configure>", lambda e: self._desenhar_grafico())
+        self.canvas.bind("<Motion>", self._passou_no_calendario)
+        self._celulas_constancia = []  # (x0, y0, x1, y1, texto) do quadro de constância desenhado
 
         # "Semanais": no lugar do gráfico, quantas vezes cada tarefa semanal foi feita nesta semana
         self.frm_semanais = ctk.CTkScrollableFrame(caixa, fg_color="transparent")
         self.frm_semanais.grid_columnconfigure(0, weight=1)
 
     def _montar_aba_historico(self, aba):
+        topo = ctk.CTkFrame(aba, fg_color="transparent")
+        topo.pack(fill="x", pady=(0, 6))
+        self.btn_exportar_csv = ctk.CTkButton(topo, text="Exportar planilha (CSV)", width=180,
+                                              command=self._exportar_csv)
+        self.btn_exportar_csv.pack(side="right")
+        ctk.CTkLabel(topo, text="Todo o histórico de pontos, para abrir no Excel ou no Google Planilhas.",
+                     text_color="gray", anchor="w").pack(side="left")
         self.lista_hist = ctk.CTkScrollableFrame(aba)
         self.lista_hist.pack(fill="both", expand=True)
         self.lista_hist.grid_columnconfigure(0, weight=1)
@@ -120,6 +131,10 @@ class EstatisticasMixin:
         c.configure(bg=self._cor(FUNDO_GRAFICO))
         largura, altura = c.winfo_width(), c.winfo_height()
         if largura < 80 or altura < 80:
+            return
+        self._celulas_constancia = []
+        if self._stats_modo == "Constância":
+            self._desenhar_constancia(c, largura, altura)
             return
         if self._stats_modo == "Semanas":
             serie = self.dados.serie_semanas(8)
@@ -225,3 +240,92 @@ class EstatisticasMixin:
         else:
             self._historico_rodape.grid_remove()
 
+    TITULO_CONSTANCIA = "Constância: recorrentes feitas por dia (passe o mouse num dia)"
+
+    def _desenhar_constancia(self, c, largura, altura):
+        """Quadro de quadradinhos (um por dia, colunas = semanas): mais forte nos dias em que fez mais recorrentes."""
+        self.lbl_titulo_grafico.configure(text=self.TITULO_CONSTANCIA)
+        m_esq, m_cima, m_baixo = 34, 8, 30
+        lado_max = 22
+        semanas = max(6, min(30, int((largura - m_esq - 10) // (lado_max + 4))))
+        colunas = self.dados.calendario_constancia(semanas)
+        passo = min((largura - m_esq - 10) / semanas, (altura - m_cima - m_baixo) / 7)
+        lado = max(6, passo - 4)
+        fundo = self._cor(FUNDO_GRAFICO)
+        cor = cor_destaque(self.dados.d["config"]["tema"])
+        vazio = self._cor(("gray80", "gray28"))
+        neutro = self._cor(("gray88", "gray21"))
+        hexa = lambda nome: "#%02x%02x%02x" % tuple(v // 257 for v in c.winfo_rgb(nome))  # "gray17" -> "#2b2b2b"
+        tons = [vazio] + [_misturar(hexa(cor), hexa(fundo), f) for f in (0.35, 0.6, 0.82)] + [cor]
+        texto = self._cor(("gray30", "gray70"))
+        fonte = ("TkDefaultFont", 9)
+        from datetime import date as _date
+        inicio_semana = self.dados._inicio_semana_de(_date.today())
+        letras = "STQQSSD"
+        for i in range(7):
+            dia_semana = (inicio_semana.weekday() + i) % 7
+            if i % 2 == 0:
+                c.create_text(m_esq - 8, m_cima + i * passo + lado / 2, text=letras[dia_semana], fill=texto,
+                              font=fonte, anchor="e")
+        mes_anterior = None
+        for k, coluna in enumerate(colunas):
+            x0 = m_esq + k * passo
+            for i, dia in enumerate(coluna):
+                if dia is None:
+                    continue
+                y0 = m_cima + i * passo
+                preenchimento = neutro if dia["nivel"] is None else tons[dia["nivel"]]
+                c.create_rectangle(x0, y0, x0 + lado, y0 + lado, fill=preenchimento, outline="")
+                self._celulas_constancia.append((x0, y0, x0 + lado, y0 + lado, dia["texto"]))
+            primeiro = next((d for d in coluna if d), None)
+            if primeiro and primeiro["dia"][5:7] != mes_anterior:
+                mes_anterior = primeiro["dia"][5:7]
+                nome = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")[int(mes_anterior) - 1]
+                c.create_text(x0, m_cima + 7 * passo + 4, text=nome, fill=texto, font=fonte, anchor="nw")
+        # legenda
+        x = largura - 10 - 5 * 14 - 70
+        y = altura - 14
+        c.create_text(x - 4, y, text="menos", fill=texto, font=fonte, anchor="e")
+        for i, tom in enumerate(tons):
+            c.create_rectangle(x + i * 14, y - 5, x + i * 14 + 10, y + 5, fill=tom, outline="")
+        c.create_text(x + 5 * 14 + 2, y, text="mais", fill=texto, font=fonte, anchor="w")
+
+    def _passou_no_calendario(self, evento):
+        if self._stats_modo != "Constância":
+            return
+        for x0, y0, x1, y1, texto in self._celulas_constancia:
+            if x0 <= evento.x <= x1 and y0 <= evento.y <= y1:
+                self.lbl_titulo_grafico.configure(text=texto)
+                return
+        self.lbl_titulo_grafico.configure(text=self.TITULO_CONSTANCIA)
+
+
+    def _exportar_csv(self, caminho=None):
+        """Salva o histórico num .csv (separador ';' e vírgula decimal: o Excel em português abre direto)."""
+        if caminho is None:
+            from tkinter import filedialog
+            caminho = filedialog.asksaveasfilename(
+                title="Exportar histórico", defaultextension=".csv", filetypes=[("Planilha CSV", "*.csv")],
+                initialfile=f"historico-tarefas-{datetime.now():%Y-%m-%d}.csv",
+            )
+            if not caminho:
+                return None
+        try:
+            with open(caminho, "w", encoding="utf-8", newline="") as f:
+                f.write(self.dados.exportar_csv())
+        except OSError as erro:
+            import ui_avisos as avisos
+            avisos.aviso("Lista de tarefas", f"Não consegui salvar o arquivo: {erro}")
+            return None
+        if hasattr(self, "lbl_aviso"):
+            self._avisar(f"Histórico exportado: {os.path.basename(caminho)}")
+        return caminho
+
+def _misturar(cor, fundo, fracao):
+    """Mistura duas cores #rrggbb (fracao = quanto de `cor`)."""
+    try:
+        a = [int(cor.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+        b = [int(fundo.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    except (ValueError, AttributeError):
+        return cor
+    return "#%02x%02x%02x" % tuple(round(x * fracao + y * (1 - fracao)) for x, y in zip(a, b))

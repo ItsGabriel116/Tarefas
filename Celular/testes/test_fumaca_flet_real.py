@@ -348,6 +348,70 @@ class FumacaFletRealTests(unittest.TestCase):
         t._ao_mudar_rota(mock.MagicMock(route="/sincronizar"))  # sem PC configurado: só avisa
         t._ao_mudar_rota(mock.MagicMock(route="/qualquer"))
 
+    def test_novidades_6_a_11_no_celular(self):
+        import asyncio
+        from datetime import datetime, timedelta
+        t = self.tela
+        d = t.dados
+        salvos = []
+
+        def guardar(titulo, conteudo, ao_salvar, texto_ok="Salvar"):
+            salvos.append(ao_salvar)
+
+        t.dialogo = guardar
+        # hábito a evitar: o formulário cria; marcar tira pontos; desfazer devolve
+        t.aba, t.sub, t.tipo = 0, None, "outra"
+        t.render()
+        t.dialogo_tarefa()
+        t.campos["nome"].value = "Comer besteira"
+        t.campos["evitar"].value = True
+        t.campos["lembrete"].value = "25:00"
+        self.assertIs(salvos[-1](), False)  # hora inválida
+        t.campos["lembrete"].value = "21h"
+        salvos[-1]()
+        habito = next(x for x in d.d["tarefas"] if x["nome"] == "Comer besteira")
+        self.assertTrue(habito["evitar"])
+        self.assertEqual(habito["lembrete"], "21:00")
+        t.render()
+        t.alternar(habito["id"])
+        self.assertLess(d.pontos, 0)
+        t.desfazer_deslize(habito["id"])
+        self.assertEqual(d.pontos, 0)
+        t.render()
+        # foco: começa, aparece a faixa e, quando o tempo acaba, marca a tarefa
+        d.adicionar_tarefa("Estudar", "outra", "facil")
+        estudar = next(x for x in d.d["tarefas"] if x["nome"] == "Estudar")
+        t.dialogo_foco(estudar["id"])
+        salvos[-1]()  # "Começar" com 25 min
+        self.assertEqual(t.prefs["foco"]["id"], estudar["id"])
+        self.assertIsNotNone(t._faixa_foco())
+        t.parar_foco()
+        self.assertIsNone(t.prefs.get("foco"))
+        t._guardar_pref(foco={"id": estudar["id"], "nome": "Estudar", "minutos": 1,
+                              "fim": (datetime.now() - timedelta(seconds=1)).isoformat()})
+        asyncio.run(t._laco_foco(getattr(t, "_foco_geracao", 0)))
+        self.assertIsNone(t.prefs.get("foco"))
+        estudar = d._achar("tarefas", estudar["id"])
+        self.assertTrue(estudar["concluida"] or estudar.get("resgate_pendente"))
+        # recompensa com limite (formulário)
+        t.aba, t.sub = 1, None
+        t.render()
+        t.dialogo_recompensa()
+        t.campos["nome"].value = "Cinema"
+        t.campos["pontos"].value = "10"
+        t.campos["tipo"].value = "repetivel"
+        t.campos["limite_vezes"].value = "1"
+        t.campos["limite_por"].value = "semana"
+        salvos[-1]()
+        cinema = next(r for r in d.d["recompensas"] if r["nome"] == "Cinema")
+        self.assertEqual(cinema["limite"], {"vezes": 1, "por": "semana"})
+        t.render()
+        # constância e histórico (com o botão de exportar)
+        t.aba, t.sub, t.modo_grafico = 2, None, "Constância"
+        t.render()
+        t.aba, t.sub = 3, "historico"
+        t.render()
+
     def test_temas_e_fundos(self):
         t = self.tela
         for chave in ("onix", "ameixa", "padrao"):

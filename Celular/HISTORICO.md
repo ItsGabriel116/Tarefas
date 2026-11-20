@@ -2,6 +2,16 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 1.4.0 — hábitos a evitar, lembrete por tarefa, limite nas recompensas, constância, planilha e foco
+
+- **Hábitos a evitar:** no formulário da tarefa, "Hábito a evitar". Cada vez que acontecer, toque no ⊖ (ou deslize para a direita): tira os pontos da dificuldade na hora (o saldo pode ficar negativo). O cartão mostra quantas vezes foi hoje, e dá para desfazer pelo aviso ou pelo menu ⋮. Não entra na sequência nem no "faltam N".
+- **Lembrete de uma tarefa:** campo "Lembrete às" no formulário (ex.: 08:00). Chega uma notificação nesse horário nos dias da tarefa, só se ela ainda não foi feita (recorrentes nos dias delas; semanais até serem feitas na semana; outras até serem feitas). Usa as notificações ligadas em Configurações.
+- **Limite nas recompensas:** nas repetíveis, "Limite: até N vezes por dia/semana/mês". Passou do limite, o resgate avisa quando libera. O cartão mostra "limite 0/1 na semana".
+- **Constância** (Estatísticas): um quadradinho por dia das últimas 15 semanas, mais forte nos dias em que você fez mais recorrentes; o mais forte é o dia que contou na sequência. Segure num dia para ver quantas foram.
+- **Exportar planilha:** no Histórico, "Exportar CSV" salva todo o histórico de pontos (data, hora, tipo, descrição, pontos e saldo), pronto para o Excel ou o Google Planilhas.
+- **Foco (temporizador):** no menu ⋮ de uma tarefa, "Foco". Escolha 5 a 60 minutos; uma faixa mostra o tempo restante, e no fim a tarefa é marcada sozinha (com "Desfazer") e o celular vibra. Com as notificações ligadas, avisa mesmo com o app fechado.
+- As notificações agora só cancelam o que saiu da agenda: um lembrete que acabou de chegar não some mais quando a agenda é refeita.
+
 ## 1.3.0 — atalhos no ícone, widget, deslizar, desfazer, minha ordem e botão na notificação
 
 - **O app agora se chama "Tarefas" de verdade.** A troca anunciada na 1.2.1 ficou de fora daquela versão por engano; entra nesta.

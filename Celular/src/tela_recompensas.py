@@ -4,7 +4,7 @@ from datetime import datetime
 
 import flet as ft
 
-from dados import ORDENACOES, custo_por_preco, fmt_num, fmt_reais, parse_reais
+from dados import ORDENACOES, custo_por_preco, fmt_num, fmt_reais, limite_valido, parse_reais
 from tela_base import bloco, etiqueta, halloween_ativo, moeda, txt
 
 
@@ -69,6 +69,9 @@ class RecompensasTela:
             partes.append(fmt_reais(r["preco_reais"]))
         if r.get("repetivel"):
             partes.append("repetível" + (f" · {r['resgates']}×" if r.get("resgates") else ""))
+        limite = self.dados.texto_limite_recompensa(r)
+        if limite:
+            partes.append("limite " + limite)
         return " · ".join(partes)
 
     def menu_rec(self, r, meta_id, personalizada, i, total):
@@ -206,6 +209,19 @@ class RecompensasTela:
         pontos.on_change, reais.on_change = pontos_digitou, reais_digitou
         tipo = ft.Dropdown(label="Resgate", value="repetivel" if (r and r.get("repetivel")) else "unica", key="campo_resgate",
                            options=[ft.DropdownOption(key="unica", text="Única"), ft.DropdownOption(key="repetivel", text="Repetível")])
+        lim0 = limite_valido((r or {}).get("limite")) or {}
+        limite_vezes = ft.TextField(label="Limite (vezes)", value=str(lim0["vezes"]) if lim0 else "", hint_text="sem limite",
+                                    keyboard_type=ft.KeyboardType.NUMBER, dense=True, width=130, key="campo_limite_rec")
+        limite_por = ft.Dropdown(label="por", value=lim0.get("por", "semana"), dense=True, expand=True, key="campo_limite_por",
+                                 options=[ft.DropdownOption(key="dia", text="dia"), ft.DropdownOption(key="semana", text="semana"),
+                                          ft.DropdownOption(key="mes", text="mês")])
+        linha_limite = ft.Row([limite_vezes, limite_por], spacing=8, visible=tipo.value == "repetivel")
+
+        def tipo_mudou(e):
+            linha_limite.visible = tipo.value == "repetivel"
+            self.page.update()
+
+        tipo.on_select = tipo_mudou
         arquivo = ft.Text("Sem imagem nova" if r else "Sem imagem", size=12, color=ft.Colors.ON_SURFACE_VARIANT, expand=True)
 
         async def escolher(e):
@@ -216,7 +232,8 @@ class RecompensasTela:
                 self.page.update()
 
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
-        self.campos = {"nome": nome, "pontos": pontos, "reais": reais, "tipo": tipo, "estado": estado, "arquivo": arquivo}
+        self.campos = {"nome": nome, "pontos": pontos, "reais": reais, "tipo": tipo, "estado": estado, "arquivo": arquivo,
+                       "limite_vezes": limite_vezes, "limite_por": limite_por}
 
         def salvar():
             texto = (nome.value or "").strip()
@@ -233,6 +250,13 @@ class RecompensasTela:
                 erro.value = "Informe o nome e o custo (em pontos ou em R$)."
                 self.page.update()
                 return False
+            limite = None
+            if tipo.value == "repetivel" and (limite_vezes.value or "").strip():
+                limite = limite_valido({"vezes": limite_vezes.value.strip(), "por": limite_por.value or "semana"})
+                if not limite:
+                    erro.value = "O limite precisa ser um número de 1 a 99 (ou vazio, para não ter limite)."
+                    self.page.update()
+                    return False
             rel = None
             if estado["imagem"]:
                 try:
@@ -242,14 +266,15 @@ class RecompensasTela:
                     self.page.update()
                     return False
             if r:
-                d.editar_recompensa(id_, texto, custo, preco, tipo.value == "repetivel")
+                d.editar_recompensa(id_, texto, custo, preco, tipo.value == "repetivel", limite=limite)
                 if rel:
                     d.definir_imagem_recompensa(id_, rel)
             else:
-                d.adicionar_recompensa(texto, custo, rel, preco, tipo.value == "repetivel")
+                d.adicionar_recompensa(texto, custo, rel, preco, tipo.value == "repetivel", limite=limite)
 
-        conteudo = ft.Column([nome, ft.Row([pontos, ft.Text("="), reais], spacing=8), tipo,
-                              txt("Única: vai para “Resgatadas” depois de resgatar. Repetível: continua na lista.", 11, cor=ft.Colors.ON_SURFACE_VARIANT),
+        conteudo = ft.Column([nome, ft.Row([pontos, ft.Text("="), reais], spacing=8), tipo, linha_limite,
+                              txt("Única: vai para “Resgatadas” depois de resgatar. Repetível: continua na lista "
+                                  "(com limite, por exemplo, só 1 vez por semana).", 11, cor=ft.Colors.ON_SURFACE_VARIANT),
                               ft.Row([ft.OutlinedButton("Imagem…", icon=ft.Icons.IMAGE, on_click=escolher, key="escolher_imagem"), arquivo], spacing=8), erro],
                              tight=True, spacing=12, width=340)
         self.dialogo("Editar recompensa" if r else "Nova recompensa", conteudo, salvar)

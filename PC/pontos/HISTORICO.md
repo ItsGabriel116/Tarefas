@@ -2,6 +2,16 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 1.6.0 — hábitos a evitar, lembrete por tarefa, limite nas recompensas, constância, planilha e arrastar
+
+- **Hábitos a evitar:** no menu de tipo da criação rápida, "A evitar" (ou "Hábito a evitar" no Editar tarefa). A linha mostra "Aconteceu": cada clique tira os pontos da dificuldade na hora (o saldo pode ficar negativo); o ↶ desfaz a última vez de hoje. Não entra na sequência.
+- **Lembrete de uma tarefa:** "Lembrete às" no Editar tarefa. Na hora, uma notificação do Windows (pelo ícone da bandeja) ou um aviso na janela, uma vez por dia, só se a tarefa ainda não foi feita. Dá para desligar em Configurações ("Lembretes das tarefas").
+- **Limite nas recompensas:** no Editar recompensa (repetíveis), "Limite: até N vez(es) por dia/semana/mês". A linha mostra "limite 0/1 na semana" e o resgate avisa quando libera.
+- **Constância** (Estatísticas): nova opção no gráfico, com um quadradinho por dia (colunas = semanas), mais forte nos dias em que você fez mais recorrentes. Passe o mouse num dia para ver quantas foram.
+- **Exportar planilha:** no Histórico, "Exportar planilha (CSV)" salva todo o histórico (separador ";" e vírgula decimal: o Excel em português abre direto).
+- **Minha ordem com arrastar:** com "Minha ordem" escolhida no menu de ordem, cada tarefa ganha a alça ≡; arraste para mudar a posição (uma faixa mostra onde ela vai cair). A ordem sincroniza com o celular.
+- **Núcleo compartilhado:** tarefas ganham "evitar" e "lembrete", recompensas ganham "limite" (todos sincronizam); o calendário de constância e a planilha também vêm do núcleo.
+
 ## PC 1.5.1 — "Minha ordem" das tarefas
 
 - **Minha ordem:** novo item no menu de ordem das tarefas. Mostra as tarefas na ordem arrastada no celular (app 1.3.0); a ordem sincroniza entre os dois. No PC ainda não dá para arrastar.

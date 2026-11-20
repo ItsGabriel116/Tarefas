@@ -49,3 +49,29 @@ def esta_na_hora(cfg, agora=None):
     """Ligado, já passou da hora e ainda não avisou hoje."""
     agora = agora or datetime.now()
     return bool(cfg.get("lembrete")) and agora.hour >= hora(cfg) and cfg.get("lembrete_dia") != agora.date().isoformat()
+
+
+def tarefas_na_hora(dados, cfg, agora=None):
+    """Tarefas com lembrete próprio cuja hora já chegou hoje e que ainda não foram avisadas hoje ("lembretes
+    das tarefas", ligado de início; desliga em Configurações). Anotadas em cfg["lembretes_avisados"]."""
+    if not cfg.get("lembretes_tarefas", True):
+        return []
+    agora = agora or datetime.now()
+    hoje = agora.date()
+    avisados = cfg.get("lembretes_avisados") or {}
+    ja = set(avisados.get("ids") or []) if avisados.get("dia") == hoje.isoformat() else set()
+    hora = agora.strftime("%H:%M")
+    return [t for t in dados.lembretes_do_dia(hoje, hoje) if t["lembrete"] <= hora and t["id"] not in ja]
+
+
+def anotar_avisados(cfg, tarefas, hoje):
+    avisados = cfg.get("lembretes_avisados") or {}
+    ids = set(avisados.get("ids") or []) if avisados.get("dia") == hoje.isoformat() else set()
+    cfg["lembretes_avisados"] = {"dia": hoje.isoformat(), "ids": sorted(ids | {t["id"] for t in tarefas})}
+
+
+def texto_tarefas(tarefas):
+    nomes = [t["nome"] for t in tarefas]
+    if len(nomes) == 1:
+        return f"Lembrete: {nomes[0]}"
+    return "Lembretes: " + ", ".join(nomes[:-1]) + " e " + nomes[-1]
