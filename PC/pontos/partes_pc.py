@@ -3,7 +3,8 @@
 Na publicação (CI), a pasta do executável é dividida em poucas partes (o programa, o Python, as imagens, o Tk...).
 Cada parte vira um zip próprio no Release, e um manifesto (lista-de-tarefas-pc-vX.Y.Z-arquivos.json) diz o SHA-256
 de cada arquivo e em que parte ele está. Na atualização, o programa confere os arquivos que já tem; normalmente só a
-parte "programa" (o .exe, ~2 MB) muda de uma versão para outra. Se algo der errado, baixa o zip inteiro, como antes.
+parte "programa" (o .exe e a biblioteca base do Python, ~6 MB, em vez de ~17 MB) muda de uma versão para outra.
+Se algo der errado, baixa o zip inteiro, como antes.
 
 Uso no CI:  python partes_pc.py "saida/Lista de tarefas" <pasta de saída> <versão>
 """
@@ -36,7 +37,9 @@ def parte_do_arquivo(rel):
         nome = partes[1].lower()
         if nome.startswith(("tcl", "tk")):
             return "tk"
-        if nome in ("base_library.zip",) or nome.endswith((".dll", ".pyd")):
+        if nome == "base_library.zip":  # o PyInstaller monta de novo a cada compilação (datas novas lá dentro)
+            return "programa"
+        if nome.endswith((".dll", ".pyd")):
             return "python"
         return "programa"
     pasta = partes[1].lower()
