@@ -239,6 +239,106 @@ def _aplicar_modo_com_fundo(self, cor):
 CTkAppearanceModeBaseClass._apply_appearance_mode = _aplicar_modo_com_fundo
 
 
+# --- Desenho adiado: cada widget do CustomTkinter é desenhado uma vez por ciclo, não a cada ajuste ---------------
+# O CustomTkinter redesenha o widget inteiro (todas as formas do canvas) ao ser criado, a cada configure() e a cada
+# mudança de tamanho durante o encaixe da janela: ao montar a interface, 145 widgets eram desenhados 614 vezes.
+# Aqui os pedidos ficam guardados e cada widget é desenhado uma só vez quando o Tk fica ocioso (antes de pintar a
+# tela, então não aparece nada pela metade). LISTA_TAREFAS_DESENHO_DIRETO=1 volta ao comportamento original.
+_DESENHOS_PENDENTES = {}  # widget -> [função _draw original, sem atualizar cores?]
+_desenho_agendado = None   # raiz do Tk em que a descarga está agendada
+_descarregando = False
+_desenhando = set()  # widgets no meio do próprio desenho (a classe pode chamar o _draw da classe-mãe)
+
+
+def _descarregar_desenhos():
+    global _desenho_agendado, _descarregando
+    _desenho_agendado = None
+    _descarregando = True
+    try:
+        while _DESENHOS_PENDENTES:
+            widget, (funcao, sem_cores) = next(iter(_DESENHOS_PENDENTES.items()))
+            del _DESENHOS_PENDENTES[widget]
+            try:
+                if widget.winfo_exists():
+                    _desenhando.add(widget)
+                    try:
+                        funcao(widget, sem_cores)
+                    finally:
+                        _desenhando.discard(widget)
+            except tk.TclError:  # destruído no meio do caminho
+                pass
+            except Exception:
+                logging.exception("Falha ao desenhar %s", type(widget).__name__)
+    finally:
+        _descarregando = False
+
+
+def descarregar_desenhos():
+    """Desenha agora o que estava pendente (para quem precisa do canvas pronto antes de o Tk ficar ocioso)."""
+    if _DESENHOS_PENDENTES and not _descarregando:
+        _descarregar_desenhos()
+
+
+def _adiar_desenho(original):
+    @functools.wraps(original)
+    def _draw(self, no_color_updates=False):
+        global _desenho_agendado
+        if self in _desenhando:  # super()._draw() de dentro do próprio desenho
+            return original(self, no_color_updates)
+        if _descarregando:  # outro widget pediu durante a descarga (ex.: update_idletasks do CTkScrollbar): entra na fila
+            pendente = _DESENHOS_PENDENTES.get(self)
+            if pendente is None:
+                _DESENHOS_PENDENTES[self] = [original, no_color_updates]
+            else:
+                pendente[1] = pendente[1] and no_color_updates
+            return None
+        try:
+            raiz = self._root()
+        except Exception:
+            return original(self, no_color_updates)
+        pendente = _DESENHOS_PENDENTES.get(self)
+        if pendente is None:
+            _DESENHOS_PENDENTES[self] = [original, no_color_updates]
+        else:
+            pendente[1] = pendente[1] and no_color_updates  # um pedido com cores vale para todos
+        if _desenho_agendado is not raiz:
+            try:
+                raiz.after_idle(_descarregar_desenhos)
+                _desenho_agendado = raiz
+            except tk.TclError:
+                _DESENHOS_PENDENTES.pop(self, None)
+                return original(self, no_color_updates)
+    _draw._desenho_adiado = True
+    return _draw
+
+
+def _instalar_desenho_adiado():
+    vistos, pilha = set(), [ctk.CTkBaseClass]
+    while pilha:
+        classe = pilha.pop()
+        if classe in vistos:
+            continue
+        vistos.add(classe)
+        pilha.extend(classe.__subclasses__())
+        funcao = classe.__dict__.get("_draw")
+        if funcao is not None and not getattr(funcao, "_desenho_adiado", False):
+            classe._draw = _adiar_desenho(funcao)
+
+
+_update_idletasks_original = tk.Misc.update_idletasks
+
+
+def _update_idletasks(self):
+    if _descarregando:  # o CTkScrollbar/CTkOptionMenu pedem isso dentro do _draw: aninhado na descarga, atrapalhava o encaixe
+        return None
+    return _update_idletasks_original(self)
+
+
+if os.environ.get("LISTA_TAREFAS_DESENHO_DIRETO") != "1":
+    _instalar_desenho_adiado()
+    tk.Misc.update_idletasks = _update_idletasks
+
+
 # --- Tema Cyberpunk (como o do celular): sempre escuro, preto azulado, amarelo, ciano e vermelho, cantos retos -------
 CYBER_AMARELO = "#D9C93B"
 CYBER_CIANO = "#3FC1D1"
