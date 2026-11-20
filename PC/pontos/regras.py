@@ -118,7 +118,9 @@ PADRAO = {
     "config_mod": {},
     "tarefas": [],
     "recompensas": [],
-    "removidos": {"tarefas": {}, "recompensas": {}},
+    "removidos": {"tarefas": {}, "recompensas": {}, "modelos": {}},
+    "modelos": [],  # modelos de rotina: conjuntos de tarefas para criar de uma vez (sincronizam)
+    "lixeira": [],  # tarefas e recompensas removidas, recuperáveis por DIAS_LIXEIRA dias (só deste aparelho)
     "eventos": [],
     "historico": [],  # histórico antigo (anterior ao modelo de eventos), só para exibição
     "dispositivo_id": None,
@@ -689,11 +691,13 @@ def reconstruir(d):
         t["ultima_conclusao"] = ultima_conclusao.get(t["id"])
         t["evento_conclusao"] = ev["id"] if ev else None
         t["concluida_em"] = ev["ts"][:10] if ev else None
+        t["feita_as"] = ev["ts"][11:16] if ev else None  # "07:40": a hora em que foi marcada (no aparelho que marcou)
         t["pontos_ganhos"] = ev["pontos"] if ev else 0
         if t["concluida"] and t.get("resgate_pendente"):
             # já foi resgatada (por outro aparelho, por exemplo): a pendência não vale mais
             t["resgate_pendente"] = False
             t.pop("resgate_pendente_em", None)
+            t.pop("marcada_as", None)
         if not t["concluida"]:
             t["arquivada"] = False
 

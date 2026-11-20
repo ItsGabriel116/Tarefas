@@ -13,7 +13,7 @@ import pacote
 import preferencias
 import wifi_cliente
 from dados import CORES, DIAS_SEMANA, DIFICULDADES, MODOS, TIPOS, fmt_num, parse_reais
-from tela_base import bloco, txt
+from tela_base import TAMANHOS_TEXTO, bloco, txt
 
 
 class DadosTela:
@@ -87,6 +87,9 @@ class DadosTela:
                       value=self.tema.get("estilo") == "cyberpunk", on_change=self.trocar_cyberpunk),
             *([txt("Com o tema Cyberpunk ligado, o modo, a cor e o fundo abaixo ficam guardados e voltam ao desligar.",
                    11, cor=cinza)] if self.tema.get("estilo") == "cyberpunk" else []),
+            ft.Dropdown(label="Tamanho do texto", value=self.prefs.get("tamanho_texto", "normal"), dense=True,
+                        key="tamanho_texto", on_select=self.trocar_tamanho_texto,
+                        options=[ft.DropdownOption(key=k, text=n) for k, (n, _) in TAMANHOS_TEXTO.items()]),
             modo, txt("Cor de destaque", 12, cor=cinza), cores,
             txt(f"Fundo (modo escuro): {fundos.FUNDOS[escolhido][0]}", 12, cor=cinza), amostras,
             ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
@@ -101,6 +104,9 @@ class DadosTela:
                       value=self.prefs.get("lembrete_resgate") is not False, key="lembrete_resgate",
                       on_change=self.trocar_lembrete_resgate),
             *self._opcoes_lembrete(cinza),
+            ft.Switch(label="Som ao marcar tarefas e ao resgatar", value=bool(self.prefs.get("som")), key="som",
+                      on_change=self.trocar_som, disabled=not self.som.disponivel),
+            *([] if self.som.disponivel else [txt("Só no app instalado no celular (APK).", 11, cor=cinza)]),
             ft.Switch(label="Tema de Halloween em outubro", value=bool(self.tema.get("halloween", True)), key="halloween",
                       on_change=self.trocar_halloween),
             *self._opcoes_icone(cinza),
@@ -109,6 +115,18 @@ class DadosTela:
     def trocar_modo(self, e):
         self.dados.definir_tema(modo=e.control.value)
         self.render()
+
+    def trocar_tamanho_texto(self, e):
+        chave = e.control.value if e.control.value in TAMANHOS_TEXTO else "normal"
+        self._guardar_pref(tamanho_texto=chave)
+        self._esquecer_linha()
+        self._campo_busca = None
+        self.render()
+
+    def trocar_som(self, e):
+        self.som.ligado = bool(e.control.value)
+        self._guardar_pref(som=self.som.ligado)
+        self.som.tocar("marcar")  # amostra
 
     def trocar_deslizar(self, e):
         self._guardar_pref(deslizar_cartoes=bool(e.control.value))

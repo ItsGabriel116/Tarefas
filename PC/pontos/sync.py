@@ -22,7 +22,9 @@ CAMPOS = {
                 "lembrete", "evitar", "notas"),
     "recompensas": ("nome", "custo", "imagem", "imagem_original", "recorte", "preco_reais", "repetivel", "posicao",
                     "criada_em", "limite"),
+    "modelos": ("nome", "tarefas", "criada_em"),
 }
+LISTAS = tuple(CAMPOS)  # listas sincronizadas; "modelos" pode faltar em dados de aparelhos com versão antiga
 
 
 def copiar_dados(d):
@@ -62,12 +64,14 @@ def mesclar(local, remoto, retornar_alteracao=False):
     ids = {e["id"] for e in r["eventos"]}
     r["eventos"] += [e for e in outro["eventos"] if e["id"] not in ids]
 
-    for lista in ("tarefas", "recompensas"):
-        for id_, ts in outro["removidos"][lista].items():
+    for lista in LISTAS:
+        r.setdefault(lista, [])
+        r.setdefault("removidos", {}).setdefault(lista, {})
+        for id_, ts in outro.get("removidos", {}).get(lista, {}).items():
             r["removidos"][lista][id_] = max(ts, r["removidos"][lista].get(id_, ""), key=instante)
 
         por_id = {x["id"]: x for x in r[lista]}
-        for x in outro[lista]:
+        for x in outro.get(lista, []):
             meu = por_id.get(x["id"])
             if meu is None:
                 x.setdefault("arquivada", False)
@@ -94,6 +98,9 @@ def mesclar(local, remoto, retornar_alteracao=False):
         for x in r[lista]:
             ts = tombas.get(x["id"])
             if ts is not None and instante(ts) >= instante(x["modificado_em"]):
+                if lista != "modelos" and any(y["id"] == x["id"] for y in local.get(lista, [])):
+                    # removido no outro aparelho: aqui também vai para a lixeira (dá para recuperar)
+                    r.setdefault("lixeira", []).append({"lista": lista, "item": x, "removida_em": ts})
                 continue  # removido depois da última alteração
             if ts is not None:
                 del tombas[x["id"]]  # alterado depois de removido: volta

@@ -13,7 +13,8 @@ import os
 from datetime import date
 
 ESQUEMA, HOST = "listatarefas", "atalho"  # iguais aos do pyproject.toml e de android/aplicar_extras.py
-ACOES = ("nova", "resgatar", "sincronizar")
+ACOES = ("nova", "resgatar", "sincronizar")  # os do ícone (android/aplicar_extras.py)
+CONECTAR = "conectar"  # o QR code do PC: listatarefas://atalho/conectar?codigo=...&ip=...
 PREFS_WIDGET = "widget_tarefas"
 CLASSE_WIDGET = "lista.widget.WidgetTarefas"
 
@@ -29,7 +30,24 @@ def acao_da_rota(rota):
     if "://" in texto:
         texto = texto.split("://", 1)[1]
     partes = [p for p in texto.split("/") if p]
-    return partes[-1] if partes and partes[-1] in ACOES else None
+    return partes[-1] if partes and (partes[-1] in ACOES or partes[-1] == CONECTAR) else None
+
+
+def conexao_da_rota(rota):
+    """O código de pareamento e o IP que vieram no QR code do PC: {'token', 'ip'} ou None (sem código válido)."""
+    from urllib.parse import parse_qs
+    texto = str(rota or "")
+    if acao_da_rota(texto) != CONECTAR or "?" not in texto:
+        return None
+    consulta = parse_qs(texto.split("?", 1)[1].split("#", 1)[0])
+    codigo = "".join((consulta.get("codigo") or [""])[0].split())
+    ip = (consulta.get("ip") or [""])[0].strip()
+    if not codigo.isalnum() or len(codigo) > 64:
+        return None
+    partes = ip.split(".")
+    if ip and not (len(partes) == 4 and all(p.isdigit() and int(p) < 256 for p in partes)):
+        ip = ""  # IP estranho: o app procura o PC sozinho
+    return {"token": codigo, "ip": ip}
 
 
 def _atividade():
@@ -40,8 +58,8 @@ def _atividade():
     return autoclass(classe).mActivity
 
 
-def acao_da_abertura():
-    """A ação do atalho que abriu o app, lida da Intent (ou None). Limpa o endereço para não repetir."""
+def endereco_da_abertura():
+    """O endereço listatarefas://... que abriu o app, lido da Intent (ou None). Limpa o endereço para não repetir."""
     try:
         atividade = _atividade()
         if atividade is None:
@@ -51,10 +69,15 @@ def acao_da_abertura():
         if not dados or not str(dados).startswith(f"{ESQUEMA}://"):
             return None
         intent.setData(None)
-        return acao_da_rota(dados)
+        return str(dados)
     except Exception:
         logging.debug("Não consegui ler a Intent de abertura", exc_info=True)
         return None
+
+
+def acao_da_abertura():
+    """A ação do atalho que abriu o app, lida da Intent (ou None)."""
+    return acao_da_rota(endereco_da_abertura())
 
 
 def textos_widget(dados, hoje=None):

@@ -5,7 +5,7 @@ from datetime import date
 
 import flet as ft
 
-VERSAO_APP = "1.4.1"
+VERSAO_APP = "1.5.0"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
@@ -47,7 +47,35 @@ def caminho_dados():
     return os.path.join(base, "dados.json")
 
 
+# Tamanho do texto deste aparelho (Configurações > Aparência), por cima do que o sistema já aplica
+TAMANHOS_TEXTO = {"pequeno": ("Pequeno", 0.9), "normal": ("Normal", 1.0), "grande": ("Grande", 1.15),
+                  "enorme": ("Enorme", 1.3)}
+_ESCALA_TEXTO = 1.0
+
+
+def definir_tamanho_texto(chave):
+    global _ESCALA_TEXTO
+    _ESCALA_TEXTO = TAMANHOS_TEXTO.get(chave, TAMANHOS_TEXTO["normal"])[1]
+    return _ESCALA_TEXTO
+
+
+def escala_texto():
+    return _ESCALA_TEXTO
+
+
+def tema_de_texto():
+    """Os estilos de texto do tema (o que não passa por txt: botões, listas, diálogos) na escala escolhida, ou None
+    no tamanho normal."""
+    if _ESCALA_TEXTO == 1.0:
+        return None
+    padrao = {"body_large": 16, "body_medium": 14, "body_small": 12, "title_large": 22, "title_medium": 16,
+              "title_small": 14, "label_large": 14, "label_medium": 12, "label_small": 11}
+    return ft.TextTheme(**{k: ft.TextStyle(size=round(v * _ESCALA_TEXTO, 1)) for k, v in padrao.items()})
+
+
 def txt(valor, tam=14, negrito=False, cor=None, **kw):
+    if _ESCALA_TEXTO != 1.0:
+        tam = round(tam * _ESCALA_TEXTO, 1)
     return ft.Text(str(valor), size=tam, weight=ft.FontWeight.BOLD if negrito else None, color=cor, **kw)
 
 

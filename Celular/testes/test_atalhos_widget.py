@@ -132,3 +132,18 @@ class ProjetoAndroidTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConectarPeloQrTests(unittest.TestCase):
+    def test_le_codigo_e_ip_do_endereco_do_qr(self):
+        self.assertEqual(atalhos_app.acao_da_rota("listatarefas://atalho/conectar?codigo=1&ip=2"), "conectar")
+        self.assertEqual(atalhos_app.conexao_da_rota("listatarefas://atalho/conectar?codigo=482913&ip=192.168.1.5&porta=8765"),
+                         {"token": "482913", "ip": "192.168.1.5"})
+        self.assertEqual(atalhos_app.conexao_da_rota("/conectar?codigo=482%20913"), {"token": "482913", "ip": ""})
+
+    def test_recusa_o_que_nao_e_um_qr_valido(self):
+        self.assertIsNone(atalhos_app.conexao_da_rota("/conectar"))
+        self.assertIsNone(atalhos_app.conexao_da_rota("/nova?codigo=1"))
+        self.assertIsNone(atalhos_app.conexao_da_rota("/conectar?codigo=<script>"))
+        self.assertEqual(atalhos_app.conexao_da_rota("/conectar?codigo=12&ip=evil.com")["ip"], "")
+        self.assertEqual(atalhos_app.conexao_da_rota("/conectar?codigo=12&ip=999.1.1.1")["ip"], "")
