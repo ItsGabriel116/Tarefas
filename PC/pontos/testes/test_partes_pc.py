@@ -47,7 +47,7 @@ class PartesTests(unittest.TestCase):
         self.assertEqual(partes_pc.parte_do_arquivo("Lista de tarefas.exe"), "programa")
         self.assertEqual(partes_pc.parte_do_arquivo("_internal/fontes/Roboto.ttf"), "programa")
         self.assertEqual(partes_pc.parte_do_arquivo("_internal/python312.dll"), "python")
-        self.assertEqual(partes_pc.parte_do_arquivo("_internal/base_library.zip"), "python")
+        self.assertEqual(partes_pc.parte_do_arquivo("_internal/base_library.zip"), "programa")
         self.assertEqual(partes_pc.parte_do_arquivo("_internal/PIL/_imaging.pyd"), "imagens")
         self.assertEqual(partes_pc.parte_do_arquivo("_internal/tcl86t.dll"), "tk")
         self.assertEqual(partes_pc.parte_do_arquivo("_internal/_tcl_data/init.tcl"), "tk")
@@ -62,7 +62,8 @@ class PartesTests(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(saida, partes_pc.nome_ativo_manifesto("1.9.0"))))
         self.assertEqual(sorted(m["partes"]), ["customtkinter", "imagens", "outros", "programa", "python", "tk"])
         with zipfile.ZipFile(os.path.join(saida, m["partes"]["programa"]["ativo"])) as z:
-            self.assertEqual(sorted(z.namelist()), ["Lista de tarefas.exe", "_internal/fontes/Roboto.ttf"])
+            self.assertEqual(sorted(z.namelist()),
+                             ["Lista de tarefas.exe", "_internal/base_library.zip", "_internal/fontes/Roboto.ttf"])
         self.assertEqual(partes_pc.partes_necessarias(self.pasta, m), [])
         _escrever(self.pasta, "Lista de tarefas.exe", b"exe velho")
         os.remove(os.path.join(self.pasta, "_internal", "certifi", "cacert.pem"))

@@ -7,7 +7,8 @@ por cima da pasta do "Lista de tarefas.exe" e abre o programa de novo. Os dados 
 não estão no zip e não são tocados.
 
 Desde o PC 1.9.0, o Release também traz o executável em partes (partes_pc.py): o programa confere os arquivos que
-já tem e baixa só as partes que mudaram (em geral só o .exe, ~2 MB, em vez do zip inteiro).
+já tem e baixa só as partes que mudaram (em geral só o .exe e a biblioteca base, ~6 MB, em vez do zip inteiro de
+~17 MB).
 
 Rodando pelo Python (sem .exe), só avisa e abre a página do Release.
 """
