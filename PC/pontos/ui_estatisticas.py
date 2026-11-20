@@ -31,6 +31,8 @@ class EstatisticasMixin:
                                      command=self._mudar_grafico)
         seg.set(self._stats_modo)
         seg.pack(side="right")
+        ctk.CTkButton(topo, text="Resumo da semana", width=140, fg_color="transparent", border_width=1,
+                      text_color=("gray10", "gray90"), command=self._janela_resumo_semana).pack(side="right", padx=(0, 8))
         self.canvas = tk.Canvas(caixa, highlightthickness=0, bg=self._cor(FUNDO_GRAFICO))
         self.canvas.grid(row=1, column=0, sticky="nsew", padx=10, pady=10)
         self.canvas.bind("<Configure>", lambda e: self._desenhar_grafico())
@@ -64,6 +66,58 @@ class EstatisticasMixin:
             self._historico_rodape, text="Ver mais", command=self._mostrar_mais_historico, width=120,
         )
         self._historico_btn_mais.pack(pady=(0, 12))
+
+    def _janela_resumo_semana(self, inicio=None):
+        """Resumo da semana: pontos e tarefas (comparados com a semana anterior), o melhor dia, a recorrente mais
+        esquecida e a sequência. Sem `inicio`: a última semana fechada (ou a atual, a partir das 18h do último dia)."""
+        r = self.dados.resumo_da_semana(inicio)
+        linhas = self.dados.texto_resumo_da_semana(r)
+        janela = ctk.CTkToplevel(self)
+        janela.title("Resumo da semana")
+        janela.transient(self)
+        corpo = ctk.CTkFrame(janela, fg_color="transparent")
+        corpo.pack(padx=18, pady=14, fill="both")
+        ctk.CTkLabel(corpo, text=linhas[0], anchor="w",
+                     font=ctk.CTkFont(family="Roboto", size=15, weight="bold")).pack(fill="x")
+        ctk.CTkLabel(corpo, text=linhas[1], anchor="w", image=self.moeda(18), compound="right",
+                     font=ctk.CTkFont(family="Roboto", size=20, weight="bold")).pack(anchor="w", pady=(4, 6))
+        for linha in linhas[2:]:
+            ctk.CTkLabel(corpo, text=linha, anchor="w", justify="left", wraplength=380).pack(fill="x", pady=1)
+        navegar = ctk.CTkFrame(janela, fg_color="transparent")
+        navegar.pack(pady=(4, 12))
+        from datetime import timedelta
+
+        def ir(dias):
+            janela.destroy()
+            self._janela_resumo_semana(r["inicio"] + timedelta(days=dias))
+        ctk.CTkButton(navegar, text="‹ Semana anterior", width=130, fg_color="transparent", border_width=1,
+                      text_color=("gray10", "gray90"), command=lambda: ir(-7)).pack(side="left", padx=4)
+        ctk.CTkButton(navegar, text="Fechar", width=90, command=janela.destroy).pack(side="left", padx=4)
+        if r["inicio"] < self.dados.semana_do_resumo():
+            ctk.CTkButton(navegar, text="Próxima ›", width=100, fg_color="transparent", border_width=1,
+                          text_color=("gray10", "gray90"), command=lambda: ir(7)).pack(side="left", padx=4)
+        janela.bind("<Escape>", lambda e: janela.destroy())
+        janela._linhas = linhas
+        return janela
+
+    def _conferir_resumo_semana(self):
+        """Uma vez por semana (a partir das 18h do último dia dela): abre o resumo, ou avisa pela bandeja se a
+        janela estiver escondida. Só se houve alguma atividade."""
+        from wifi_sync import salvar_configuracao
+        inicio = self.dados.semana_do_resumo()
+        if self._wifi_cfg.get("resumo_semana_visto") == inicio.isoformat():
+            return None
+        r = self.dados.resumo_da_semana(inicio)
+        if not (r["pontos"] or r["tarefas"] or r["pontos_anterior"]):
+            return None
+        self._wifi_cfg["resumo_semana_visto"] = inicio.isoformat()
+        salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
+        if self._ui_construida and self.winfo_viewable():
+            return self._janela_resumo_semana(inicio)
+        if self._bandeja is not None:
+            linhas = self.dados.texto_resumo_da_semana(r)
+            self._bandeja.notificar("Resumo da semana", " · ".join(linhas[1:3]))
+        return None
 
     def _mudar_grafico(self, modo):
         self._stats_modo = modo

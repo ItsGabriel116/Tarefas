@@ -94,6 +94,9 @@ class ConfiguracoesMixin:
                 "Dias em que nenhuma recorrente está agendada não contam nem quebram a sequência."
             ),
         ).pack(fill="x", pady=(6, 0))
+        self.var_seq_tarefa = ctk.BooleanVar(value=bool(seq.get("bonus_tarefa", True)))
+        ctk.CTkSwitch(rolagem, text="Bônus pela sequência de cada recorrente (+10% com 7 dias seguidos, +20% com 30, "
+                                    "+30% com 100)", variable=self.var_seq_tarefa).pack(anchor="w", pady=(6, 6))
 
         ctk.CTkButton(rolagem, text="Salvar pontos, valor do ponto e bônus", command=self._salvar_config).pack(
             anchor="w", pady=(14, 4)
@@ -517,7 +520,8 @@ class ConfiguracoesMixin:
         inicio = DIAS_SEMANA.index(self.menu_inicio.get())
         self.dados.salvar_config(
             novos, inicio,
-            {"ativa": bool(self.var_seq_ativa.get()), "bonus_por_dia": bonus, "teto_dias": teto},
+            {"ativa": bool(self.var_seq_ativa.get()), "bonus_por_dia": bonus, "teto_dias": teto,
+             "bonus_tarefa": bool(self.var_seq_tarefa.get())},
             taxa,
         )
         self.dados.verificar_resets()

@@ -37,9 +37,11 @@ class DadosTela:
         seq = cfg["sequencia"]
         seq_ativa = ft.Switch(label="Bônus por sequência de dias", value=seq["ativa"], key="seq_ativa")
         seq_bonus = ft.TextField(label="Bônus por dia (pontos)", value=str(seq["bonus_por_dia"]), keyboard_type=ft.KeyboardType.NUMBER, dense=True, expand=True, key="seq_bonus")
+        seq_tarefa = ft.Switch(label="Bônus pela sequência de cada recorrente (+10% com 7 dias seguidos, +20% com 30, "
+                                     "+30% com 100)", value=bool(seq.get("bonus_tarefa", True)), key="seq_tarefa")
         seq_teto = ft.TextField(label="Teto de dias", value=str(seq["teto_dias"]), keyboard_type=ft.KeyboardType.NUMBER, dense=True, expand=True, key="seq_teto")
         msg = ft.Text("", size=12)
-        self.campos = {"pts": campos_pts, "inicio": inicio, "taxa": taxa, "seq_ativa": seq_ativa, "seq_bonus": seq_bonus, "seq_teto": seq_teto, "msg": msg}
+        self.campos = {"pts": campos_pts, "inicio": inicio, "taxa": taxa, "seq_ativa": seq_ativa, "seq_bonus": seq_bonus, "seq_teto": seq_teto, "seq_tarefa": seq_tarefa, "msg": msg}
 
         def salvar(e):
             try:
@@ -61,7 +63,7 @@ class DadosTela:
                 msg.value, msg.color = "Informe o valor do ponto em reais (por exemplo, 0,10).", ft.Colors.ERROR
                 self.page.update()
                 return
-            self.dados.salvar_config(novos, int(inicio.value), {"ativa": bool(seq_ativa.value), "bonus_por_dia": bonus, "teto_dias": teto}, valor_taxa)
+            self.dados.salvar_config(novos, int(inicio.value), {"ativa": bool(seq_ativa.value), "bonus_por_dia": bonus, "teto_dias": teto, "bonus_tarefa": bool(seq_tarefa.value)}, valor_taxa)
             self.render()
             self.aviso("Configurações salvas.")
 
@@ -79,7 +81,7 @@ class DadosTela:
             txt("Pontos por dificuldade", 15, True), *grade, inicio,
             txt("Valor do ponto em reais", 15, True), taxa,
             txt("Recompensas com preço em R$ acompanham este valor.", 11, cor=cinza),
-            txt("Bônus por sequência de dias", 15, True), seq_ativa, ft.Row([seq_bonus, seq_teto], spacing=8),
+            txt("Bônus por sequência de dias", 15, True), seq_ativa, ft.Row([seq_bonus, seq_teto], spacing=8), seq_tarefa,
             txt("A sequência sobe 1 dia quando você conclui todas as recorrentes do dia.", 11, cor=cinza),
             ft.FilledButton("Salvar", icon=ft.Icons.SAVE, on_click=salvar, key="salvar_config"), msg,
             ft.Divider(), txt("Aparência (só neste aparelho)", 15, True),
