@@ -40,7 +40,13 @@ def ms_desde_o_processo():
         import ctypes
         from ctypes import wintypes
         criado, saida, nucleo, usuario, agora = (wintypes.FILETIME() for _ in range(5))
-        k32 = ctypes.windll.kernel32
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # própria: não mexe nos tipos do ctypes.windll global
+        # sem os tipos, o handle do processo (-1) era cortado para 32 bits e GetProcessTimes falhava
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        ponteiro = ctypes.POINTER(wintypes.FILETIME)
+        k32.GetProcessTimes.argtypes = (wintypes.HANDLE, ponteiro, ponteiro, ponteiro, ponteiro)
+        k32.GetProcessTimes.restype = wintypes.BOOL
+        k32.GetSystemTimeAsFileTime.argtypes = (ponteiro,)
         if not k32.GetProcessTimes(k32.GetCurrentProcess(), ctypes.byref(criado), ctypes.byref(saida),
                                    ctypes.byref(nucleo), ctypes.byref(usuario)):
             return None
