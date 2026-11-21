@@ -139,3 +139,19 @@ class DesenhoAdiadoTests(unittest.TestCase):
             raiz.destroy()
             import gc
             gc.collect()  # lixo do Tk coletado na linha principal (ver test_ui_fumaca.tearDown)
+
+
+class DesenhoPendenteDeJanelaFechadaTests(unittest.TestCase):
+    def test_fechar_a_janela_tira_os_desenhos_pendentes_dela(self):
+        import customtkinter as ctk
+        try:
+            raiz = ctk.CTk()
+        except Exception as erro:  # sem tela
+            self.skipTest(str(erro))
+        for _ in range(3):
+            ctk.CTkLabel(raiz, text="x").pack()
+        self.assertGreater(ui_base.desenhos_pendentes(), 0)
+        raiz.destroy()  # antes de o Tk ficar ocioso: os desenhos ainda estavam na fila
+        self.assertEqual(ui_base.desenhos_pendentes(), 0)  # no Windows, sobrar aqui derrubava o processo depois
+        import gc
+        gc.collect()
