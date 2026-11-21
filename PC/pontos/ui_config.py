@@ -116,7 +116,7 @@ class ConfiguracoesMixin:
         menu_modo.pack(side="left")
         self.var_cyberpunk = ctk.BooleanVar(value=cyberpunk(tema))
         ctk.CTkCheckBox(
-            rolagem, text="Tema Cyberpunk (preto, amarelo, ciano e vermelho; cantos retos)",
+            rolagem, text="Tema Cyberpunk (preto, amarelo, ciano e vermelho; cantos cortados, pontos em €$)",
             variable=self.var_cyberpunk, command=self._alternar_cyberpunk,
         ).pack(anchor="w", pady=(6, 0))
         if cyberpunk(tema):

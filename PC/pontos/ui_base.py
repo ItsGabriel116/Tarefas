@@ -370,6 +370,39 @@ CYBER_CIANO = "#3FC1D1"
 CYBER_VERMELHO = "#E0304F"
 CYBER_PRETO = "#0A0A0D"
 CYBERPUNK = "cyberpunk"  # tema["estilo"]; também é o "fundo" interno usado por ele (fora da paleta de fundos)
+CYBER_CANTO = 10           # tamanho do corte nos cantos dos cartões (o mesmo do celular)
+CYBER_CONTORNO = "#7A2536"  # contorno fino dos cartões (o mesmo do celular)
+_CANTOS_CORTADOS = False    # tema Cyberpunk ligado: os cartões (CartaoSuave) saem com os cantos cortados
+
+
+def cyberpunk_ativo():
+    """Tema Cyberpunk em uso (definido em aplicar_tema)."""
+    return _CANTOS_CORTADOS
+
+
+def raio_ui(raio):
+    """Raio dos cantos de um quadro/botão com raio fixo no código: no Cyberpunk, quase reto (o CustomTkinter não
+    sabe cortar em diagonal; o tema de fábrica dele já fica com 2-3 px nesse estilo)."""
+    return 2 if _CANTOS_CORTADOS else raio
+
+
+def desenhar_eurodolar(altura, escala=3, cor=None):
+    """"€$" em amarelo neon, os pontos do tema Cyberpunk (no lugar da moeda, como no celular). Devolve a imagem
+    PIL em `escala` vezes o tamanho e a largura lógica; a altura lógica é `altura`."""
+    from PIL import ImageFont
+
+    def gerar():
+        sup = 4
+        esc = escala * sup
+        fonte = ImageFont.truetype(_caminho_fonte_roboto(True), round(altura * 0.92 * esc))
+        larg = math.ceil(fonte.getlength("€$") / esc) + 1
+        img = Image.new("RGBA", (larg * esc, altura * esc), (0, 0, 0, 0))
+        ImageDraw.Draw(img).text((larg * esc / 2, altura * esc / 2), "€$", font=fonte,
+                                 fill=cor or CYBER_AMARELO, anchor="mm", stroke_width=round(esc * 0.35),
+                                 stroke_fill=cor or CYBER_AMARELO)  # traço = letra mais grossa (o W900 do celular)
+        return img.resize((larg * escala, altura * escala), Image.Resampling.LANCZOS)
+    img = imagem_em_cache(("eurodolar", altura, escala, cor), gerar)
+    return img, img.width // escala
 _TEMA_ORIGINAL = None  # cópia do tema do CustomTkinter antes de qualquer mudança (para voltar do Cyberpunk)
 
 
@@ -400,7 +433,9 @@ def aplicar_tema(tema):
     else:  # volta ao tema de fábrica antes de aplicar (senão os cantos retos do Cyberpunk ficariam para sempre)
         base.clear()
         base.update(copy.deepcopy(_TEMA_ORIGINAL))
+    global _CANTOS_CORTADOS
     cyber = cyberpunk(tema)
+    _CANTOS_CORTADOS = cyber
     definir_fundo(CYBERPUNK if cyber else tema.get("fundo"))
     ctk.set_appearance_mode("dark" if cyber else tema["modo"])
     cor = cor_destaque(tema)
@@ -522,30 +557,42 @@ def desenhar_etiqueta(texto, tam_fonte, cor_texto, cor_borda, altura, moeda=Fals
     bordas e letras suavizadas mesmo que o Windows esteja com a suavização de fontes desligada.
     Devolve (imagem PIL em `escala` vezes o tamanho, largura, altura) com largura/altura em pixels lógicos.
     A imagem pronta fica guardada no disco (icone.imagem_em_cache): nas próximas aberturas é só lida."""
+    cyber = _CANTOS_CORTADOS  # Cyberpunk: cantos cortados e "€$" no lugar da moeda
     chave = ("etiqueta", texto, tam_fonte, tuple(cor_texto), tuple(cor_borda), altura, moeda, negrito, largura, raio,
-             espaco, escala)
+             espaco, escala, cyber)
     img = imagem_em_cache(chave, lambda: _desenhar_etiqueta(texto, tam_fonte, cor_texto, cor_borda, altura, moeda,
-                                                          negrito, largura, raio, espaco, escala)[0])
+                                                          negrito, largura, raio, espaco, escala, cyber)[0])
     return img, img.width // escala, img.height // escala
 
 
-def _desenhar_etiqueta(texto, tam_fonte, cor_texto, cor_borda, altura, moeda, negrito, largura, raio, espaco, escala):
+def _desenhar_etiqueta(texto, tam_fonte, cor_texto, cor_borda, altura, moeda, negrito, largura, raio, espaco, escala,
+                       cyber=False):
     from PIL import ImageFont
     sup = 4  # desenha em escala*sup e reduz: bordas bem suaves
     fonte = ImageFont.truetype(_caminho_fonte_roboto(negrito), round(tam_fonte * escala * sup))
     texto_larg = fonte.getlength(texto) / (escala * sup)
     lado_moeda = max(10, altura - 10) if moeda else 0
-    conteudo = texto_larg + (lado_moeda + 4 if moeda else 0)
-    larg = largura or math.ceil(conteudo + 2 * espaco + 2)
     esc = escala * sup
+    icone = None
+    larg_moeda = lado_moeda
+    if moeda and cyber:
+        icone, larg_moeda = desenhar_eurodolar(lado_moeda, escala=esc)
+    conteudo = texto_larg + (larg_moeda + 4 if moeda else 0)
+    larg = largura or math.ceil(conteudo + 2 * espaco + 2)
     img = Image.new("RGBA", (larg * esc, altura * esc), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, larg * esc - 1, altura * esc - 1), radius=min(raio, altura / 2) * esc,
-                        outline=tuple(cor_borda) + (255,), width=esc)
+    contorno = dict(outline=tuple(cor_borda) + (255,), width=esc)
+    if cyber:  # cantos cortados em diagonal, como os chips do celular
+        c = min(6, altura / 3) * esc
+        W, H = larg * esc - 1, altura * esc - 1
+        d.polygon([(c, 0), (W - c, 0), (W, c), (W, H - c), (W - c, H), (c, H), (0, H - c), (0, c)], **contorno)
+    else:
+        d.rounded_rectangle((0, 0, larg * esc - 1, altura * esc - 1), radius=min(raio, altura / 2) * esc, **contorno)
     x = (larg - conteudo) / 2 * esc
     d.text((x, altura * esc / 2), texto, font=fonte, fill=tuple(cor_texto) + (255,), anchor="lm")
     if moeda:
-        icone = desenhar_moeda(round(lado_moeda * esc))
+        if icone is None:
+            icone = desenhar_moeda(round(lado_moeda * esc))
         img.alpha_composite(icone, (round(x + (texto_larg + 4) * esc), round((altura - lado_moeda) / 2 * esc)))
     return img.resize((larg * escala, altura * escala), Image.Resampling.LANCZOS), larg, altura
 
@@ -579,12 +626,32 @@ def desenhar_caixa(marcada, cor_borda, cor_destaque, tamanho=24, escala=3):
     return img.resize((tamanho * escala, tamanho * escala), Image.Resampling.LANCZOS)
 
 
-def desenhar_canto(canto, raio, fundo, borda=None, largura_borda=1, escala=3):
+def desenhar_canto(canto, raio, fundo, borda=None, largura_borda=1, escala=3, cortado=False):
     """Cantos de um cartão arredondado: pinta só a parte de FORA do arco na cor do fundo (e, se houver, o arco
     da borda), deixando o resto transparente. Quatro destes sobre um retângulo reto dão cantos suaves.
-    `canto`: "se", "sd", "ie" ou "id" (superior/inferior, esquerdo/direito)."""
+    `canto`: "se", "sd", "ie" ou "id" (superior/inferior, esquerdo/direito).
+    `cortado`: em vez do arco, um corte reto em diagonal (o canto do tema Cyberpunk, igual ao do celular)."""
     sup = 4
     R = raio * escala * sup
+    if cortado:
+        dentro = Image.new("L", (R, R), 0)  # 255 = dentro do cartão: o triângulo abaixo da diagonal
+        ImageDraw.Draw(dentro).polygon([(R, 0), (R, R), (0, R)], fill=255)
+        fora = Image.new("RGBA", (R, R), tuple(fundo) + (255,))
+        fora.putalpha(dentro.point(lambda v: 255 - v))
+        if borda is not None:
+            # faixa de `largura_borda` px (medida na perpendicular) logo para dentro da diagonal
+            s = round(largura_borda * escala * sup * math.sqrt(2))
+            miolo = Image.new("L", (R, R), 0)
+            ImageDraw.Draw(miolo).polygon([(R, s), (R, R), (s, R)], fill=255)
+            faixa = Image.composite(Image.new("L", (R, R), 0), dentro, miolo)
+            cor_faixa = Image.new("RGBA", (R, R), tuple(borda) + (255,))
+            cor_faixa.putalpha(faixa)
+            fora = Image.alpha_composite(cor_faixa, fora)
+        if canto in ("sd", "id"):
+            fora = fora.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        if canto in ("ie", "id"):
+            fora = fora.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        return fora.resize((raio * escala, raio * escala), Image.Resampling.LANCZOS)
     grande = Image.new("L", (2 * R, 2 * R), 0)
     ImageDraw.Draw(grande).ellipse((0, 0, 2 * R - 1, 2 * R - 1), fill=255)
     dentro = grande.crop((0, 0, R, R))  # quarto superior esquerdo do círculo: 255 = dentro do cartão
@@ -670,6 +737,12 @@ class CartaoSuave(ctk.CTkFrame):
         super().__init__(master, corner_radius=0, border_width=0, **kwargs)
         self._cantos = []
         self._retas = []
+        cortado = _CANTOS_CORTADOS
+        if cortado:  # tema Cyberpunk: cantos cortados em diagonal e contorno vermelho fino, como no celular
+            raio = CYBER_CANTO
+            if not cor_borda:
+                rgb = tuple(int(CYBER_CONTORNO[i:i + 2], 16) for i in (1, 3, 5))
+                cor_borda, cor_borda_tk = (rgb, rgb), CYBER_CONTORNO
         if cor_borda:
             cor = cor_borda_tk or "#%02x%02x%02x" % tuple(cor_borda[1])
             # o tk.Frame comum não é redimensionado pelo CustomTkinter: as medidas entram já na escala da tela
@@ -697,11 +770,11 @@ class CartaoSuave(ctk.CTkFrame):
             # os quatro cantos são iguais em todos os cartões da mesma cor: desenhados uma vez e compartilhados
             chave = (canto, raio, tuple(fundos[0]), tuple(fundos[1]),
                      tuple(cor_borda[0]) if cor_borda else None, tuple(cor_borda[1]) if cor_borda else None,
-                     escuro, lado)
+                     escuro, lado, cortado)
             imagem = prontos.get(chave)
             if imagem is None:
                 i = 1 if escuro else 0
-                pil = desenhar_canto(canto, raio, fundos[i], cor_borda[i] if cor_borda else None)
+                pil = desenhar_canto(canto, raio, fundos[i], cor_borda[i] if cor_borda else None, cortado=cortado)
                 imagem = prontos[chave] = ImageTk.PhotoImage(pil.resize((lado, lado), Image.Resampling.LANCZOS),
                                                              master=self.winfo_toplevel())
             rotulo = tk.Label(self, image=imagem, bd=0, highlightthickness=0, padx=0, pady=0, bg=fundo_cartao)
@@ -744,7 +817,7 @@ class BarraLateral(ctk.CTkFrame):
         self._cor = cor_destaque
         for nome in valores:
             botao = ctk.CTkButton(
-                self, text=nome, anchor="w", width=self.LARGURA, height=42, corner_radius=10, border_spacing=10,
+                self, text=nome, anchor="w", width=self.LARGURA, height=42, corner_radius=raio_ui(10), border_spacing=10,
                 font=ctk.CTkFont(family="Roboto", size=14), fg_color="transparent",
                 hover_color=("gray82", "gray22"), text_color=TEXTO, command=lambda n=nome: self._clicou(n),
             )
