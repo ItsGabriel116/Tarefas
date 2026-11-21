@@ -343,7 +343,7 @@ class RecompensasMixin:
                 widgets["botao"].configure(
                     text="Resgatar" if pode else f"Faltam {r['custo'] - pontos}",
                     state="normal" if pode else "disabled",
-                    image=None if pode else self.moeda(14), compound="right",
+                    image=None if pode else self.moeda(14, sobre_destaque=True), compound="right",
                 )
                 widgets["barra"].set(pct / 100)
                 if widgets.get("pct") is not None:
@@ -485,7 +485,7 @@ class RecompensasMixin:
             btn_resgatar = ctk.CTkButton(
                 cartao, text="Resgatar" if pode else f"Faltam {r['custo'] - pontos}",
                 width=CARTAO_IMG[0], state="normal" if pode else "disabled",
-                image=None if pode else self.moeda(14), compound="right",
+                image=None if pode else self.moeda(14, sobre_destaque=True), compound="right",
                 command=lambda x=id_: self._resgatar(x),
             )
             btn_resgatar.pack(side="bottom", padx=8, pady=(8, 2))
@@ -625,7 +625,7 @@ class RecompensasMixin:
             btn_resgatar = ctk.CTkButton(
                 linha, text="Resgatar" if pode else f"Faltam {r['custo'] - self.dados.pontos}",
                 width=120, state="normal" if pode else "disabled",
-                image=None if pode else self.moeda(14), compound="right",
+                image=None if pode else self.moeda(14, sobre_destaque=True), compound="right",
                 command=lambda i=id_: self._resgatar(i),
             )
             btn_resgatar.grid(row=0, column=4, rowspan=3, padx=6)

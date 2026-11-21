@@ -2,6 +2,13 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.0 — tema Cyberpunk igual ao do celular
+
+- **Cartões com os cantos cortados:** no tema Cyberpunk, os cartões das tarefas e recompensas têm os cantos cortados em diagonal e um contorno vermelho fino, como no celular (antes eram arredondados como nos outros temas).
+- **Pontos em €$:** no lugar da moeda, os pontos aparecem como "€$" em amarelo neon (preto nos botões amarelos, para não sumir), também como no celular.
+- **Etiquetas e quadros:** as etiquetas de pontos e de dias ("+5", "Todos os dias") também têm os cantos cortados; o quadro da meta, o aviso do cabeçalho, a faixa de resgate e o item escolhido no menu ficam com os cantos retos.
+- Os outros temas não mudam (conferido por print, pixel a pixel).
+
 ## PC 2.6.1 — correção do diagnóstico da abertura
 
 - O tempo desde o clique (novo na 2.6.0) não aparecia no log no Windows: a função do Windows recebia o processo com o tipo errado. Agora aparece "Programa começando N ms depois do clique" e "Janela visível … (N ms desde o clique)".

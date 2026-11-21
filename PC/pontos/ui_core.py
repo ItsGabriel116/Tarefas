@@ -21,8 +21,8 @@ from dados import Dados
 from icone import desenhar_chama, desenhar_icone_aba, desenhar_moeda
 from ui_base import (
     ALTURA_BANNER, aplicar_tema, BarraLateral, caminho_icone, configurar_log, cor_do_modo,
-    desenhar_icone_desfazer, desenhar_icone_edicao, desenhar_icone_simples,
-    medir_tempo_ui, PainelAbas, quadro_leve,
+    CYBER_PRETO, cyberpunk_ativo, desenhar_eurodolar, desenhar_icone_desfazer, desenhar_icone_edicao, desenhar_icone_simples,
+    medir_tempo_ui, PainelAbas, quadro_leve, raio_ui,
     TITULO,
 )
 from ui_base import _escurecer
@@ -764,12 +764,19 @@ class AppCoreMixin:
             self.var_autostart.set(not ligado)
             avisos.aviso(TITULO, "Não foi possível alterar o início com o Windows.")
 
-    def moeda(self, tam=16):
-        """Imagem da moeda de pontos no tamanho pedido (com cache)."""
-        if tam not in self._cache_moeda:
-            img = desenhar_moeda(tam * 3)
-            self._cache_moeda[tam] = ctk.CTkImage(light_image=img, dark_image=img, size=(tam, tam))
-        return self._cache_moeda[tam]
+    def moeda(self, tam=16, sobre_destaque=False):
+        """Imagem da moeda de pontos no tamanho pedido (com cache). No tema Cyberpunk, "€$" em amarelo, como no
+        celular (trocar o tema remonta a janela e esvazia o cache). `sobre_destaque`: vai num botão pintado com a
+        cor de destaque; no Cyberpunk (botões amarelos) o "€$" sai preto para não sumir."""
+        chave = (tam, sobre_destaque)
+        if chave not in self._cache_moeda:
+            if cyberpunk_ativo():
+                img, larg = desenhar_eurodolar(tam, cor=CYBER_PRETO if sobre_destaque else None)
+                self._cache_moeda[chave] = ctk.CTkImage(light_image=img, dark_image=img, size=(larg, tam))
+            else:
+                img = desenhar_moeda(tam * 3)
+                self._cache_moeda[chave] = ctk.CTkImage(light_image=img, dark_image=img, size=(tam, tam))
+        return self._cache_moeda[chave]
 
     def icone_glifo(self, glifo, apagado=False, destaque=False, tam=16):
         """Imagem suave para os símbolos de texto dos botões (★ ☆ ✕ ✎ ◀ ▶ ↶), ou None se `glifo` não for um deles.
@@ -907,6 +914,7 @@ class AppCoreMixin:
     @medir_tempo_ui
     def _construir(self, aba_atual=None):
         """(Re)cria a interface inteira com o tema e a ordem de abas atuais."""
+        self._cache_moeda = {}  # moeda ou "€$" (Cyberpunk): segue o tema que está sendo aplicado
         if self._aquecer_job:
             self.after_cancel(self._aquecer_job)
             self._aquecer_job = None
@@ -997,7 +1005,7 @@ class AppCoreMixin:
             self._lbl_banner.place(x=0, y=0, relwidth=1, relheight=1)
             self.topo.bind("<Configure>", self._ao_redimensionar_topo)
 
-        chip = ctk.CTkFrame(self.topo, corner_radius=12, fg_color=("gray85", "gray17") if com_banner else "transparent")
+        chip = ctk.CTkFrame(self.topo, corner_radius=raio_ui(12), fg_color=("gray85", "gray17") if com_banner else "transparent")
         chip.place(x=10, rely=0.5, anchor="w")
         ctk.CTkLabel(chip, text="Seus pontos", font=ctk.CTkFont(family="Roboto", size=14)).pack(side="left", padx=(14, 6), pady=8)
         ctk.CTkLabel(chip, text="", image=self.moeda(32)).pack(side="left", padx=(0, 6))
@@ -1031,7 +1039,7 @@ class AppCoreMixin:
         if self.meta_box is not None:
             return
         self.meta_box = ctk.CTkFrame(
-            self.topo, corner_radius=12, fg_color=("gray85", "gray17") if self._com_banner else ("gray88", "gray22"),
+            self.topo, corner_radius=raio_ui(12), fg_color=("gray85", "gray17") if self._com_banner else ("gray88", "gray22"),
         )
         # Miniatura da recompensa-meta à esquerda; nome e progresso ficam à direita.
         self.meta_conteudo = quadro_leve(self.meta_box)
@@ -1065,7 +1073,7 @@ class AppCoreMixin:
         """Aviso temporário (bônus ganho etc.), no lado direito do cabeçalho."""
         if self.aviso is not None:
             return
-        self.aviso = ctk.CTkFrame(self.topo, corner_radius=12, fg_color=("gray85", "gray17"))
+        self.aviso = ctk.CTkFrame(self.topo, corner_radius=raio_ui(12), fg_color=("gray85", "gray17"))
         self.lbl_aviso = ctk.CTkLabel(self.aviso, text="", font=ctk.CTkFont(family="Roboto", size=13, weight="bold"))
         self.lbl_aviso.pack(side="left", padx=14, pady=8)
         self.lbl_aviso_moeda = ctk.CTkLabel(self.aviso, text="", image=self.moeda(18))
