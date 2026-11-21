@@ -107,7 +107,7 @@ class AppCoreMixin:
         self._definir_icone_janela()
 
         self.dados = Dados()
-        self.dados.gravar_em_segundo_plano()  # o clique não espera o disco (dados_persistencia.GravadorDisco)
+        pass  # o clique não espera o disco (dados_persistencia.GravadorDisco)
         configurar_log(self.dados.pasta)
         if self._ms_antes_do_programa is not None:  # carregador do .exe, antivírus, Python e importações
             logging.info("Programa começando %.0f ms depois do clique", self._ms_antes_do_programa)
