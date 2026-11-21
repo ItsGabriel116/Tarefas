@@ -2,6 +2,12 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.6.0 — clique sem esperar o disco e janela aparece antes
+
+- **Gravação em segundo plano:** cada ação gravava no disco duas vezes e esperava o Windows confirmar (fsync), o que já passou de 150 ms (uma vez 3 s) em disco lento ou com antivírus. Agora a tela não espera: os dados prontos vão para uma fila que grava na ordem, com o mesmo cuidado de antes (arquivo temporário e troca atômica). Fechar o programa espera tudo chegar ao disco. Se uma gravação falhar, a próxima reescreve tudo a partir da memória.
+- **Janela aparece antes:** as esperas antes de mostrar a janela foram encurtadas (agora ela aparece assim que não há mais nada para desenhar): ~535 → ~470 ms. Conferido quadro a quadro: a janela já aparece completa.
+- **Diagnóstico:** o log passa a registrar quanto tempo passou desde o clique no .exe até o programa começar e até a janela aparecer (inclui o carregador do .exe e o antivírus, que antes ninguém via).
+
 ## PC 2.5.0 — abre mais rápido e as abas abrem na hora
 
 - **Moeda e etiquetas de preço prontas no disco:** a moeda (no cabeçalho e em cada "+5", "100"…) era redesenhada em alta resolução a cada uso. Agora é desenhada uma vez e guardada junto com as etiquetas na pasta temporária, e as próximas aberturas só leem os arquivos. Ao abrir: ~230 → ~10 ms. As etiquetas também são desenhadas só para o modo (claro/escuro) em uso.

@@ -63,6 +63,9 @@ class AbasEmSegundoPlanoTests(unittest.TestCase):
             self.app.destroy()
         except Exception:
             pass
+        self.app = None
+        import gc
+        gc.collect()  # o lixo do Tk morre aqui, na linha principal (ver setUpModule dos testes de rede)
         self._amb.stop()
 
     def test_monta_as_outras_abas_so_com_o_usuario_parado(self):

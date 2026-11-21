@@ -1,6 +1,6 @@
 [project]
 name = "lista-de-tarefas"
-version = "2.2.0"
+version = "2.3.0"
 description = "Lista de tarefas com pontos e recompensas"
 requires-python = ">=3.10"
 dependencies = [

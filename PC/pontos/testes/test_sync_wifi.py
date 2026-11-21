@@ -574,3 +574,11 @@ class ConfiguracaoDoCodigoTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def setUpModule():
+    # Coleta agora, na linha principal, o lixo dos testes de interface anteriores (fontes e imagens do Tk). Se a
+    # coleta acontecesse dentro da linha do servidor HTTP, o Tk pediria a linha principal, que está esperando a
+    # resposta desse mesmo servidor: os dois ficavam parados até estourar o tempo (falha intermitente).
+    import gc
+    gc.collect()

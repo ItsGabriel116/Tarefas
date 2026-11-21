@@ -56,6 +56,9 @@ def juntar_em(dados, conteudo):
     remoto, imagens = ler_pacote(conteudo)
     if remoto.get("versao_dados") != 2:
         raise ValueError("esse arquivo é de uma versão antiga (abra o programa do PC novo uma vez e exporte de novo)")
+    esperar = getattr(dados, "esperar_disco", None)  # PC: gravação em segundo plano; a cópia é do arquivo completo
+    if esperar is not None:
+        esperar()
     if dados.caminho and os.path.exists(dados.caminho):
         try:
             shutil.copyfile(dados.caminho, os.path.join(dados.pasta, "dados.antes-de-juntar.json"))

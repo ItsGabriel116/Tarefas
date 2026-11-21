@@ -21,7 +21,8 @@ from dados import Dados
 from icone import desenhar_chama, desenhar_icone_aba, desenhar_moeda
 from ui_base import (
     ALTURA_BANNER, aplicar_tema, BarraLateral, caminho_icone, configurar_log, cor_do_modo,
-    desenhar_icone_desfazer, desenhar_icone_edicao, desenhar_icone_simples, medir_tempo_ui, PainelAbas, quadro_leve,
+    desenhar_icone_desfazer, desenhar_icone_edicao, desenhar_icone_simples, descarregar_desenhos, desenhos_pendentes,
+    medir_tempo_ui, PainelAbas, quadro_leve,
     TITULO,
 )
 from ui_base import _escurecer
@@ -29,6 +30,32 @@ from fontes_app import aplicar_fontes_tk, STATUS_FONTES
 from versao import VERSAO_PC as VERSAO
 
 # Tempos da abertura (ms, exceto SILENCIO_JANELA_S). Eram 350 / 50 x 30 / 80 / 0,25 s antes da 1.3.0.
+def ms_desde_o_processo():
+    """Milissegundos desde que o Windows criou o processo (o clique, para quem abriu o .exe): inclui o carregador
+    do PyInstaller, o antivírus conferindo os arquivos e o Python começando, que o resto do log não vê. None fora
+    do Windows ou se não der para ler."""
+    if not sys.platform.startswith("win"):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        criado, saida, nucleo, usuario, agora = (wintypes.FILETIME() for _ in range(5))
+        k32 = ctypes.windll.kernel32
+        if not k32.GetProcessTimes(k32.GetCurrentProcess(), ctypes.byref(criado), ctypes.byref(saida),
+                                   ctypes.byref(nucleo), ctypes.byref(usuario)):
+            return None
+        k32.GetSystemTimeAsFileTime(ctypes.byref(agora))
+        valor = lambda ft: (ft.dwHighDateTime << 32) | ft.dwLowDateTime  # noqa: E731 (unidades de 100 ns)
+        return (valor(agora) - valor(criado)) / 10_000
+    except Exception:
+        return None
+
+
+def _texto_desde_o_processo():
+    ms = ms_desde_o_processo()
+    return "" if ms is None else f" ({ms:.0f} ms desde o clique)"
+
+
 def fechar_tela_de_abertura():
     """Fecha a imagem de abertura que o .exe mostra ao clicar (PyInstaller --splash). Fora do .exe não há nada."""
     try:
@@ -38,14 +65,16 @@ def fechar_tela_de_abertura():
         pass
 
 
-ATRASO_REVELAR_MS = 20       # espera antes de começar a revelar a janela
-INTERVALO_REVELAR_MS = 25    # de quanto em quanto tempo confere se a janela já assentou
-TENTATIVAS_REVELAR = 60      # limite (~1,5 s) para não deixar a janela invisível se algo travar
-PINTURA_FINAL_MS = 40        # segunda pintura antes de tirar a transparência
+ATRASO_REVELAR_MS = 5        # espera antes de começar a revelar a janela
+INTERVALO_REVELAR_MS = 10    # de quanto em quanto tempo confere se a janela já assentou
+TENTATIVAS_REVELAR = 150     # limite (~1,5 s) para não deixar a janela invisível se algo travar
+PINTURA_FINAL_MS = 15        # segunda pintura antes de pôr a janela na tela
 AQUECER_ABAS_MS = 3000       # depois de montar a janela, espera isso para montar as outras abas em segundo plano
 AQUECER_INTERVALO_MS = 400   # entre uma aba e outra (a janela responde no meio)
 AQUECER_OCIOSO_S = 1.5       # só monta se o mouse/teclado ficou parado esse tempo (não atrapalha quem está usando)
-SILENCIO_JANELA_S = 0.1      # tempo sem a janela ser exibida/escondida para considerá-la assentada
+SILENCIO_JANELA_S = 0.03     # tempo sem a janela ser exibida/escondida para considerá-la assentada
+# (2.6.0: esperas encurtadas — 20 / 25 / 40 ms / 0,1 s antes. Com o desenho adiado do ui_base, "pronta" agora é
+# também "nenhum desenho pendente", o que antes só um tempo de folga garantia.)
 # Enquanto a janela é montada, repintada ou reaberta da bandeja ela fica FORA DA TELA (não transparente). A
 # transparência (-alpha) não serve: no Windows ela liga o estilo WS_EX_LAYERED, cuja superfície nasce preta e é repintada
 # aos poucos (o quadro preto de ~0,25 s visto nas gravações da 1.3.2, mesmo com 0,99). Fora da tela a janela é uma janela
@@ -65,6 +94,7 @@ class AppCoreMixin:
         # Aplicar as fontes Tk antes de criar qualquer widget da interface.
         aplicar_fontes_tk(self)
         self._inicio_abertura = time.perf_counter()
+        self._ms_antes_do_programa = ms_desde_o_processo()  # vai para o log assim que ele estiver aberto
         self._ultimo_mapa = self._inicio_abertura
         self._mapas = 0
         self.bind("<Map>", self._anotar_mapa, add="+")  # cada vez que a janela é (re)exibida
@@ -77,7 +107,10 @@ class AppCoreMixin:
         self._definir_icone_janela()
 
         self.dados = Dados()
+        self.dados.gravar_em_segundo_plano()  # o clique não espera o disco (dados_persistencia.GravadorDisco)
         configurar_log(self.dados.pasta)
+        if self._ms_antes_do_programa is not None:  # carregador do .exe, antivírus, Python e importações
+            logging.info("Programa começando %.0f ms depois do clique", self._ms_antes_do_programa)
         logging.info("Roboto: %s", STATUS_FONTES)
         self._aviso_recuperacao_dados = self.dados.aviso_recuperacao
         if self._aviso_recuperacao_dados:
@@ -278,7 +311,8 @@ class AppCoreMixin:
             if not pintar:  # início na bandeja: a janela fica escondida, só a transparência é desfeita
                 self.update_idletasks()  # escondida e fora da tela; _exibir_pintada a pinta e a coloca na tela ao abrir
             else:
-                if tentativas < TENTATIVAS_REVELAR and not (self._barra_de_titulo_pronta() and self._janela_calma()):
+                pronta = self._barra_de_titulo_pronta() and self._janela_calma() and not desenhos_pendentes()
+                if tentativas < TENTATIVAS_REVELAR and not pronta:
                     self.after(INTERVALO_REVELAR_MS, lambda: self._revelar_janela(True, tentativas + 1))
                     return
                 self._registrar_estado_da_abertura()
@@ -291,16 +325,19 @@ class AppCoreMixin:
         except tk.TclError:
             logging.debug("Não foi possível preparar a janela", exc_info=True)
         fechar_tela_de_abertura()
-        logging.info("Janela visível %.0f ms depois de iniciar", (time.perf_counter() - self._inicio_abertura) * 1000)
+        logging.info("Janela visível %.0f ms depois de iniciar%s", (time.perf_counter() - self._inicio_abertura) * 1000,
+                     _texto_desde_o_processo())
 
     def _terminar_revelacao(self):
         try:
+            descarregar_desenhos()  # o que algum widget pediu nos últimos ms entra antes de a janela ir para a tela
             self.update()
         except tk.TclError:
             logging.debug("Não foi possível terminar de pintar a janela", exc_info=True)
         self._na_tela()
         fechar_tela_de_abertura()
-        logging.info("Janela visível %.0f ms depois de iniciar", (time.perf_counter() - self._inicio_abertura) * 1000)
+        logging.info("Janela visível %.0f ms depois de iniciar%s", (time.perf_counter() - self._inicio_abertura) * 1000,
+                     _texto_desde_o_processo())
 
     def _registrar_estado_da_abertura(self):
         """Linha de diagnóstico no log: se a transparência ainda estava ligada e quantas tarefas do Tk estavam à espera."""
@@ -668,6 +705,8 @@ class AppCoreMixin:
             self._controle.fechar()
             self._parar_bandeja()
         finally:
+            if not self.dados.esperar_disco():  # o que ainda está a caminho do disco termina antes de fechar
+                logging.warning("Gravação dos dados ainda não tinha terminado ao fechar")
             self.destroy()
 
     def _alternar_bandeja(self):
