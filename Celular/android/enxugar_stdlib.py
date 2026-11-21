@@ -1,4 +1,4 @@
-"""Tira do APK partes da biblioteca padrão do Python que o app nunca usa (~1,7 MB a menos no APK).
+"""Tira do APK partes da biblioteca padrão do Python e do Pillow que o app nunca usa (~2,6 MB a menos no APK).
 
 O stdlib.zip e as bibliotecas nativas do Python no APK são montados pelo Gradle do plugin serious_python_android
 (tarefa splitStdlib), a partir do Python para Android que ele baixa. Este script acrescenta nessa tarefa um filtro
@@ -25,10 +25,15 @@ FORA = (  # módulos em Python (dentro do stdlib.zip)
     "timeit", "profile", "cProfile", "pstats", "_pydecimal", "dbm", "sqlite3", "zipapp", "tabnanny",
     "_osx_support", "idlelib", "tkinter", "turtle", "turtledemo",
 )
-FORA_NATIVOS = (  # módulos em C (bibliotecas .so): codecs chinês/japonês/coreano e o compressor zstd
+FORA_NATIVOS = (  # módulos em C (bibliotecas .so): codecs chinês/japonês/coreano, compressor zstd e SQLite
     "_codecs_jp", "_codecs_hk", "_codecs_cn", "_codecs_kr", "_codecs_tw", "_codecs_iso2022", "_multibytecodec",
-    "_zstd",
+    "_zstd", "_sqlite3",
 )
+BIBLIOTECAS_FORA = ("libsqlite3_python.so",)  # bibliotecas do Python para Android que só o _sqlite3 usa
+# Das bibliotecas instaladas (site-packages): o desenho de texto do Pillow (ImageFont) e a biblioteca de fontes dele.
+# O app só abre e reduz fotos; sem o _imagingft o ImageFont do Pillow apenas acusa erro se alguém o usar.
+PACOTES_NATIVOS_FORA = ("PIL/_imagingft",)
+DEPENDENCIAS_FORA = ("libfreetype*.so",)
 
 MARCA = "// lista-de-tarefas: stdlib enxuta"
 ORIGINAL = 'name.startsWith("stdlib/") -> zip?.add(name.removePrefix("stdlib/"), data)'
@@ -37,6 +42,13 @@ NOVO = ('name.startsWith("stdlib/") -> { val rel = name.removePrefix("stdlib/");
 # primeiro ramo do "when" dos módulos nativos: os da lista não vão nem para o jniLibs nem para o stdlib.zip
 NATIVO = re.compile(r"(val rel = name\.removePrefix\(\"modules/\"\)[^\n]*\n\s*when \{\s*\n)([ \t]*)(isExtModule\(rel\) -> \{)")
 NATIVO_NOVO = r'\1\2rel.substringBefore(".") in stdlibForaNativos -> {}\n\2\3'
+# o mesmo nas bibliotecas instaladas (tarefa splitSitePackages)
+SITE = re.compile(r"(val zip = if \(isAllowlisted\(rel\)\) extractZip else siteZip\s*\n\s*when \{\s*\n)([ \t]*)(isExtModule\(rel\) -> \{)")
+SITE_NOVO = r'\1\2rel.substringBefore(".cpython") in pacotesForaNativos -> {}\n\2\3'
+FIM_STDLIB = "bundleFile.delete()                                     // fake-zip must not ship"
+FIM_STDLIB_NOVO = "bibliotecasFora.forEach { File(jniDir, it).delete() }\n            " + FIM_STDLIB
+OPT = 'from(fileTree("$siteSrcDir/$abi/opt") { include("**/*.so") })'
+OPT_NOVO = 'from(fileTree("$siteSrcDir/$abi/opt") { include("**/*.so"); dependenciasFora.forEach { exclude("**/$it") } })'
 
 
 def _desfazer_versao_antiga(texto):
@@ -48,12 +60,17 @@ def _desfazer_versao_antiga(texto):
 
 def enxugar(texto):
     """O texto do build.gradle.kts original com os filtros; None se o arquivo não tem a forma esperada."""
-    if texto.count(ORIGINAL) != 1 or len(NATIVO.findall(texto)) != 1:
+    if (texto.count(ORIGINAL) != 1 or len(NATIVO.findall(texto)) != 1 or len(SITE.findall(texto)) != 1
+            or texto.count(FIM_STDLIB) != 1 or texto.count(OPT) != 1):
         return None
     lista = ", ".join(f'"{m}"' for m in FORA)
     nativos = ", ".join(f'"{m}"' for m in FORA_NATIVOS)
+    conjunto = lambda itens: ", ".join(f'"{m}"' for m in itens)  # noqa: E731
     declaracao = (f"{MARCA}\nval stdlibFora: Set<String> = setOf({lista})\n"
-                  f"val stdlibForaNativos: Set<String> = setOf({nativos})\n\n")
+                  f"val stdlibForaNativos: Set<String> = setOf({nativos})\n"
+                  f"val bibliotecasFora: Set<String> = setOf({conjunto(BIBLIOTECAS_FORA)})\n"
+                  f"val pacotesForaNativos: Set<String> = setOf({conjunto(PACOTES_NATIVOS_FORA)})\n"
+                  f"val dependenciasFora: Set<String> = setOf({conjunto(DEPENDENCIAS_FORA)})\n\n")
     linhas = texto.splitlines(keepends=True)
     # antes do primeiro "val" do script (já depois de buildscript/apply): fica definida antes de qualquer uso
     i = next((n for n, linha in enumerate(linhas) if linha.startswith("val ")), None)
@@ -61,7 +78,9 @@ def enxugar(texto):
         return None
     texto = "".join(linhas[:i]) + declaracao + "".join(linhas[i:])
     texto = texto.replace(ORIGINAL, NOVO)
-    return NATIVO.sub(NATIVO_NOVO, texto, count=1)
+    texto = NATIVO.sub(NATIVO_NOVO, texto, count=1)
+    texto = SITE.sub(SITE_NOVO, texto, count=1)
+    return texto.replace(FIM_STDLIB, FIM_STDLIB_NOVO).replace(OPT, OPT_NOVO)
 
 
 def aplicar(caminho):
@@ -97,7 +116,8 @@ def main(argv):
         if resultado is None:
             print(f"::warning::O Gradle do serious_python_android mudou ({caminho}); a stdlib vai inteira.")
         else:
-            print(f"Stdlib enxuta ({len(FORA)} módulos e {len(FORA_NATIVOS)} nativos fora): {resultado} em {caminho}")
+            print(f"Stdlib enxuta ({len(FORA)} módulos, {len(FORA_NATIVOS)} nativos e {len(PACOTES_NATIVOS_FORA)} do Pillow"
+                  f" fora): {resultado} em {caminho}")
     return 0
 
 

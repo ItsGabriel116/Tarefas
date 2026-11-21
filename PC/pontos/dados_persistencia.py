@@ -1,8 +1,11 @@
 """Parte da camada de dados: persistencia."""
 
+import atexit
 import contextlib
 import hashlib
 import logging
+import queue
+import threading
 import time
 
 import backups
@@ -11,6 +14,59 @@ from regras import (
     PADRAO, VERSAO_DADOS, _mesclar, copy, datetime, derivados_em_dia, json, os, pasta_app, reconstruir, instante,
     shutil, uuid,
 )
+
+
+class GravadorDisco:
+    """Grava no disco numa linha de execução própria, na ordem em que os pedidos chegam.
+
+    Cada clique grava duas vezes e espera o Windows confirmar que os dados chegaram ao disco (fsync): num SSD isso
+    leva alguns ms, mas com antivírus ou disco lento já passou de 150 ms (e uma vez de 3 s) nos testes do Windows.
+    Aqui a tela não espera: o que vai para o disco já foi montado na memória (os bytes prontos) e a gravação
+    segue em segundo plano, com o mesmo cuidado de antes (arquivo temporário, fsync e troca atômica). Fechar o
+    programa espera tudo ser gravado. Se uma gravação falhar, `ao_falhar` é chamada (o próximo salvamento
+    reescreve tudo a partir da memória, que continua certa)."""
+
+    def __init__(self):
+        self._fila = queue.Queue()
+        self._ocioso = threading.Event()
+        self._ocioso.set()
+        self._pendentes = 0
+        self._trava = threading.Lock()
+        self._linha = threading.Thread(target=self._rodar, name="gravador-disco", daemon=True)
+        self._linha.start()
+        atexit.register(self.esperar)
+
+    def enviar(self, tarefa, ao_falhar=None):
+        with self._trava:
+            self._pendentes += 1
+            self._ocioso.clear()
+        self._fila.put((tarefa, ao_falhar))
+
+    def _rodar(self):
+        while True:
+            tarefa, ao_falhar = self._fila.get()
+            try:
+                tarefa()
+            except Exception:
+                logging.exception("Falha ao gravar os dados no disco (será refeito no próximo salvamento)")
+                if ao_falhar is not None:
+                    try:
+                        ao_falhar()
+                    except Exception:
+                        logging.exception("Falha ao preparar a regravação dos dados")
+            finally:
+                with self._trava:
+                    self._pendentes -= 1
+                    if not self._pendentes:
+                        self._ocioso.set()
+
+    def esperar(self, limite=30.0):
+        """Bloqueia até tudo o que foi pedido estar no disco (ou `limite` segundos). True se terminou."""
+        return self._ocioso.wait(limite)
+
+    @property
+    def pendentes(self):
+        return self._pendentes
 
 
 class PersistenciaMixin:
@@ -31,6 +87,10 @@ class PersistenciaMixin:
         self.aviso_recuperacao = None
         self._lote = 0  # > 0: dentro de "with dados.lote()": as gravações esperam o fim do bloco
         self._lote_pendente = False
+        self._disco = None  # GravadorDisco quando a gravação é em segundo plano (o programa do PC liga)
+        # True depois que alguma gravação do arquivo de eventos foi pedida: com o gravador em segundo plano o
+        # arquivo pode ainda não existir no disco, e isso não pode zerar o selo como se não houvesse histórico.
+        self._eventos_a_caminho = False
         # Selo do arquivo de eventos (SHA-256 do conteúdo, tamanho e se está em ordem), guardado no dados.json.
         # Ao abrir, se o arquivo é exatamente o que este programa gravou, não precisa conferir evento por evento.
         self._selo_esperado = None
@@ -305,21 +365,10 @@ class PersistenciaMixin:
         novos = [e for e in atuais if e["id"] not in self._ids_gravados]
         sumiu_algum = len(atuais) - len(novos) != len(self._ids_gravados)
         if self._reescrever_eventos or sumiu_algum:
-            tmp = self.caminho_eventos + ".tmp"
             ordem = sorted(atuais, key=lambda x: (instante(x["ts"]), x["id"]))
             conteudo = "".join(self._linha_evento(e) for e in ordem).encode("utf-8")
-            try:
-                with open(tmp, "wb") as f:
-                    f.write(conteudo)
-                    f.flush()
-                    os.fsync(f.fileno())
-                self._substituir(tmp, self.caminho_eventos)
-            finally:
-                try:
-                    if os.path.exists(tmp):
-                        os.remove(tmp)
-                except OSError:
-                    pass
+            self._no_disco(lambda: self._gravar_arquivo_atomico(self.caminho_eventos, conteudo))
+            self._eventos_a_caminho = True
             self._ids_gravados = {e["id"] for e in atuais}
             self._reescrever_eventos = False
             self._hash_eventos, self._tamanho_eventos = hashlib.sha256(conteudo), len(conteudo)
@@ -328,10 +377,8 @@ class PersistenciaMixin:
             return "completo"
         if novos:
             conteudo = "".join(self._linha_evento(e) for e in novos).encode("utf-8")
-            with open(self.caminho_eventos, "ab") as f:
-                f.write(conteudo)
-                f.flush()
-                os.fsync(f.fileno())
+            self._no_disco(lambda: self._acrescentar_no_arquivo(self.caminho_eventos, conteudo))
+            self._eventos_a_caminho = True
             self._ids_gravados.update(e["id"] for e in novos)
             if self._hash_eventos is not None:
                 self._hash_eventos.update(conteudo)
@@ -344,11 +391,11 @@ class PersistenciaMixin:
             else:
                 self._eventos_ordenados = False
             return "acrescimo"
-        if not os.path.exists(self.caminho_eventos):
+        if not self._eventos_a_caminho and not os.path.exists(self.caminho_eventos):
             # Ainda sem nenhum evento: cria o arquivo vazio mesmo assim. Sem isso, ao reabrir o programa o
             # dados.json diria "meu histórico está em outro arquivo" e o arquivo não existiria (falso alarme).
-            with open(self.caminho_eventos, "a", encoding="utf-8", newline="\n"):
-                pass
+            self._no_disco(lambda: open(self.caminho_eventos, "a", encoding="utf-8", newline="\n").close())
+            self._eventos_a_caminho = True
             self._hash_eventos, self._tamanho_eventos = hashlib.sha256(b""), 0
             self._eventos_ordenados, self._ultima_chave_gravada = True, None
             return "criado"
@@ -372,54 +419,84 @@ class PersistenciaMixin:
             return
         self._salvar_agora()
 
+    def gravar_em_segundo_plano(self):
+        """Liga a gravação em segundo plano (ver GravadorDisco). Sem chamar isto, gravar é imediato (celular, testes)."""
+        if self._disco is None:
+            self._disco = GravadorDisco()
+
+    def esperar_disco(self, limite=30.0):
+        """Espera as gravações pendentes chegarem ao disco (antes de copiar os arquivos ou de fechar)."""
+        return True if self._disco is None else self._disco.esperar(limite)
+
+    def _no_disco(self, tarefa):
+        """Executa uma gravação agora ou, com o gravador ligado, na fila dele."""
+        if self._disco is None:
+            tarefa()
+        else:
+            self._disco.enviar(tarefa, self._regravar_tudo_depois)
+
+    def _regravar_tudo_depois(self):
+        self._reescrever_eventos = True
+
     def _salvar_agora(self):
         """Salva de forma atômica (flush/fsync, tolerando bloqueios breves do Windows). Os eventos vão primeiro
         para o arquivo de eventos; depois o estado (tarefas, recompensas, configurações) para o dados.json.
-        Se o programa parar entre os dois, nada se perde: o saldo é recalculado dos eventos ao abrir."""
+        Se o programa parar entre os dois, nada se perde: o saldo é recalculado dos eventos ao abrir.
+        Com o gravador em segundo plano ligado, aqui só se montam os bytes; a gravação segue na fila dele."""
         inicio = time.perf_counter()
-        tmp = self.caminho + ".tmp"
-        tempo_eventos = tempo_json = tempo_disco = tempo_replace = 0.0
-        modo_eventos = None
-        try:
-            t0 = time.perf_counter()
-            modo_eventos = self._gravar_eventos()
-            tempo_eventos = time.perf_counter() - t0
+        modo_eventos = self._gravar_eventos()
+        tempo_eventos = time.perf_counter() - inicio
 
-            estado = {k: v for k, v in self.d.items() if k != "eventos"}
-            estado["eventos"] = []
-            estado["eventos_arquivo"] = os.path.basename(self.caminho_eventos)
-            if self._hash_eventos is not None:
-                estado["eventos_selo"] = {"sha": self._hash_eventos.hexdigest(), "tamanho": self._tamanho_eventos,
-                                          "ordenado": self._eventos_ordenados}
-            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-                inicio_json = time.perf_counter()
-                # dumps (em C) + write: o json.dump com arquivo usa o codificador em Python puro, ~10x mais lento
-                f.write(json.dumps(estado, ensure_ascii=False, separators=(",", ":")))
-                tempo_json = time.perf_counter() - inicio_json
-                inicio_disco = time.perf_counter()
-                f.flush()
-                os.fsync(f.fileno())
-                tempo_disco = time.perf_counter() - inicio_disco
+        estado = {k: v for k, v in self.d.items() if k != "eventos"}
+        estado["eventos"] = []
+        estado["eventos_arquivo"] = os.path.basename(self.caminho_eventos)
+        if self._hash_eventos is not None:
+            estado["eventos_selo"] = {"sha": self._hash_eventos.hexdigest(), "tamanho": self._tamanho_eventos,
+                                      "ordenado": self._eventos_ordenados}
+        inicio_json = time.perf_counter()
+        # dumps (em C): o json.dump com arquivo usa o codificador em Python puro, ~10x mais lento
+        texto = json.dumps(estado, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        tempo_json = time.perf_counter() - inicio_json
 
-            inicio_replace = time.perf_counter()
-            self._substituir(tmp, self.caminho)
-            tempo_replace = time.perf_counter() - inicio_replace
-            self.alteracoes += 1
-            duracao = time.perf_counter() - inicio
+        def gravar():
+            inicio_disco = time.perf_counter()
+            tempo_disco, tempo_replace = self._gravar_arquivo_atomico(self.caminho, texto)
+            duracao = time.perf_counter() - inicio_disco + tempo_eventos + tempo_json
             if duracao >= 0.15:
-                try:
-                    tamanho = os.path.getsize(self.caminho)
-                except OSError:
-                    tamanho = -1
                 logging.info(
                     "Desempenho: salvar dados (%s bytes) levou %.0f ms [eventos %s %.0f ms; JSON %.0f ms; "
-                    "flush/fsync %.0f ms; replace %.0f ms]",
-                    tamanho, duracao * 1000, modo_eventos or "-", tempo_eventos * 1000, tempo_json * 1000,
-                    tempo_disco * 1000, tempo_replace * 1000,
+                    "flush/fsync %.0f ms; replace %.0f ms]%s",
+                    len(texto), duracao * 1000, modo_eventos or "-", tempo_eventos * 1000, tempo_json * 1000,
+                    tempo_disco * 1000, tempo_replace * 1000, " (em segundo plano)" if self._disco else "",
                 )
+        self._no_disco(gravar)
+        self.alteracoes += 1  # sem o gravador, só conta se gravou (uma falha sobe como exceção, como antes)
+
+    @classmethod
+    def _gravar_arquivo_atomico(cls, caminho, conteudo):
+        """Grava `conteudo` (bytes) num temporário, confirma no disco e troca pelo arquivo. Devolve os tempos
+        (fsync, troca) em segundos."""
+        tmp = caminho + ".tmp"
+        try:
+            with open(tmp, "wb") as f:
+                f.write(conteudo)
+                inicio = time.perf_counter()
+                f.flush()
+                os.fsync(f.fileno())
+                tempo_disco = time.perf_counter() - inicio
+            inicio = time.perf_counter()
+            cls._substituir(tmp, caminho)
+            return tempo_disco, time.perf_counter() - inicio
         finally:
             try:
                 if os.path.exists(tmp):
                     os.remove(tmp)
             except OSError:
                 pass
+
+    @staticmethod
+    def _acrescentar_no_arquivo(caminho, conteudo):
+        with open(caminho, "ab") as f:
+            f.write(conteudo)
+            f.flush()
+            os.fsync(f.fileno())

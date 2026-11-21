@@ -277,6 +277,11 @@ def _descarregar_desenhos():
         _descarregando = False
 
 
+def desenhos_pendentes():
+    """Quantos widgets ainda esperam o desenho adiado."""
+    return len(_DESENHOS_PENDENTES)
+
+
 def descarregar_desenhos():
     """Desenha agora o que estava pendente (para quem precisa do canvas pronto antes de o Tk ficar ocioso)."""
     if _DESENHOS_PENDENTES and not _descarregando:

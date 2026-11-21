@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.3.0 — APK menor
+
+- **APK ~0,9 MB menor:** saem o SQLite (o app não usa banco de dados) e a parte do Pillow que desenha texto com fontes (o app só abre e reduz fotos).
+
 ## 2.2.0 — APK menor
 
 - **APK ~0,7 MB menor:** os codecs de texto chinês, japonês e coreano e o compressor zstd do Python (bibliotecas nativas que o app nunca usa) ficam fora do APK.

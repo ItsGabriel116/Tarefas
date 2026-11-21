@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 try:
+    import ui_core
     from ui_core import AppCoreMixin, FORA_DA_TELA, INTERVALO_FILA_MS
 except ImportError as erro:  # sem tkinter/customtkinter/Pillow neste ambiente
     raise unittest.SkipTest(f"interface indisponível: {erro}")
@@ -96,7 +97,7 @@ class RevelarJanelaTests(unittest.TestCase):
         j._revelar_janela()
         # etapa 1: garante que está fora da tela e pinta; ainda NÃO entra na tela
         self.assertEqual(j.chamadas, ["diagnostico", FORA_POS, "update"])
-        self.assertEqual([ms for ms, _ in j.agendadas], [40])
+        self.assertEqual([ms for ms, _ in j.agendadas], [ui_core.PINTURA_FINAL_MS])
         j.agendadas.pop()[1]()  # etapa 2
         self.assertEqual(j.chamadas[3:], ["update", "update_idletasks", ("pos", "+420+180")])  # centralizada
 
@@ -104,7 +105,7 @@ class RevelarJanelaTests(unittest.TestCase):
         j = JanelaFalsa(titulo_pronto=(False, False, True))
         j._revelar_janela()
         self.assertEqual(j.chamadas, [])  # barra ainda sendo pintada: nada de pintar nem revelar
-        self.assertEqual(j.agendadas[0][0], 25)
+        self.assertEqual(j.agendadas[0][0], ui_core.INTERVALO_REVELAR_MS)
         j.agendadas.pop()[1]()  # segunda tentativa: ainda não
         j.agendadas.pop()[1]()  # terceira: pronta
         self.assertEqual(j.chamadas, ["diagnostico", FORA_POS, "update"])
@@ -120,7 +121,7 @@ class RevelarJanelaTests(unittest.TestCase):
 
     def test_desiste_de_esperar_depois_de_cerca_de_um_segundo_e_meio(self):
         j = JanelaFalsa(titulo_pronto=(False,), calma=(False,))
-        j._revelar_janela(tentativas=60)
+        j._revelar_janela(tentativas=ui_core.TENTATIVAS_REVELAR)
         self.assertEqual(j.chamadas, ["diagnostico", FORA_POS, "update"])
 
     def test_reexibe_se_o_ajuste_da_barra_a_deixou_escondida(self):
@@ -201,7 +202,7 @@ class JanelaCalmaTests(unittest.TestCase):
 
     def test_calma_so_depois_do_silencio(self):
         agora = time.perf_counter()
-        self.assertFalse(AppCoreMixin._janela_calma(self._janela(agora - 0.05)))
+        self.assertFalse(AppCoreMixin._janela_calma(self._janela(agora - ui_core.SILENCIO_JANELA_S / 3)))
         self.assertTrue(AppCoreMixin._janela_calma(self._janela(agora - 0.5)))
 
     def test_so_os_eventos_da_propria_janela_contam(self):
