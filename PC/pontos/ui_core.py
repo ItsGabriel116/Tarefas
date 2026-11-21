@@ -21,7 +21,7 @@ from dados import Dados
 from icone import desenhar_chama, desenhar_icone_aba, desenhar_moeda
 from ui_base import (
     ALTURA_BANNER, aplicar_tema, BarraLateral, caminho_icone, configurar_log, cor_do_modo,
-    desenhar_icone_desfazer, desenhar_icone_edicao, desenhar_icone_simples, descarregar_desenhos, desenhos_pendentes,
+    desenhar_icone_desfazer, desenhar_icone_edicao, desenhar_icone_simples,
     medir_tempo_ui, PainelAbas, quadro_leve,
     TITULO,
 )
@@ -65,16 +65,17 @@ def fechar_tela_de_abertura():
         pass
 
 
-ATRASO_REVELAR_MS = 5        # espera antes de começar a revelar a janela
-INTERVALO_REVELAR_MS = 10    # de quanto em quanto tempo confere se a janela já assentou
-TENTATIVAS_REVELAR = 150     # limite (~1,5 s) para não deixar a janela invisível se algo travar
-PINTURA_FINAL_MS = 15        # segunda pintura antes de pôr a janela na tela
+ATRASO_REVELAR_MS = 20       # espera antes de começar a revelar a janela
+INTERVALO_REVELAR_MS = 25    # de quanto em quanto tempo confere se a janela já assentou
+TENTATIVAS_REVELAR = 60      # limite (~1,5 s) para não deixar a janela invisível se algo travar
+PINTURA_FINAL_MS = 40        # segunda pintura antes de pôr a janela na tela
 AQUECER_ABAS_MS = 3000       # depois de montar a janela, espera isso para montar as outras abas em segundo plano
 AQUECER_INTERVALO_MS = 400   # entre uma aba e outra (a janela responde no meio)
 AQUECER_OCIOSO_S = 1.5       # só monta se o mouse/teclado ficou parado esse tempo (não atrapalha quem está usando)
-SILENCIO_JANELA_S = 0.03     # tempo sem a janela ser exibida/escondida para considerá-la assentada
-# (2.6.0: esperas encurtadas — 20 / 25 / 40 ms / 0,1 s antes. Com o desenho adiado do ui_base, "pronta" agora é
-# também "nenhum desenho pendente", o que antes só um tempo de folga garantia.)
+SILENCIO_JANELA_S = 0.1      # tempo sem a janela ser exibida/escondida para considerá-la assentada
+# (2.6.0 testou esperas mais curtas — 5 / 10 / 15 ms / 0,03 s, ~65 ms a menos na abertura —, mas com elas o Tk do
+# Windows passou a cair (access violation dentro do próprio Tk) nos testes de interface do CI, sempre no mesmo
+# ponto; com estes valores, não. Sem explicação segura, ficaram os valores antigos.)
 # Enquanto a janela é montada, repintada ou reaberta da bandeja ela fica FORA DA TELA (não transparente). A
 # transparência (-alpha) não serve: no Windows ela liga o estilo WS_EX_LAYERED, cuja superfície nasce preta e é repintada
 # aos poucos (o quadro preto de ~0,25 s visto nas gravações da 1.3.2, mesmo com 0,99). Fora da tela a janela é uma janela
@@ -311,8 +312,7 @@ class AppCoreMixin:
             if not pintar:  # início na bandeja: a janela fica escondida, só a transparência é desfeita
                 self.update_idletasks()  # escondida e fora da tela; _exibir_pintada a pinta e a coloca na tela ao abrir
             else:
-                pronta = self._barra_de_titulo_pronta() and self._janela_calma() and not desenhos_pendentes()
-                if tentativas < TENTATIVAS_REVELAR and not pronta:
+                if tentativas < TENTATIVAS_REVELAR and not (self._barra_de_titulo_pronta() and self._janela_calma()):
                     self.after(INTERVALO_REVELAR_MS, lambda: self._revelar_janela(True, tentativas + 1))
                     return
                 self._registrar_estado_da_abertura()
@@ -330,7 +330,6 @@ class AppCoreMixin:
 
     def _terminar_revelacao(self):
         try:
-            descarregar_desenhos()  # o que algum widget pediu nos últimos ms entra antes de a janela ir para a tela
             self.update()
         except tk.TclError:
             logging.debug("Não foi possível terminar de pintar a janela", exc_info=True)
