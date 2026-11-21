@@ -14,7 +14,10 @@ from dados import (
     fmt_quantidade, rodada_da_semana, subtarefa_feita,
     subtarefas_feitas, texto_proxima, texto_progresso,
 )
-from tela_base import CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, escala_texto, halloween_ativo, moeda, txt, vibrar
+from tela_base import (
+    CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, escala_texto, halloween_ativo, interruptor, moeda,
+    txt, vibrar,
+)
 
 
 LARGURA_SELO = 66  # selo de pontos dos cartões de tarefa: cabe "+100" sem sobrar espaço com "+5"
@@ -1277,5 +1280,5 @@ class TarefasTela:
                 self.tipo = tipo.value
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
-                     ft.Column([nome, evitar, tipo, dif, bloco_dias, bloco_semanal, bloco_qtd, lembrete, subtarefas, notas, erro],
+                     ft.Column([nome, interruptor(evitar), tipo, dif, bloco_dias, bloco_semanal, bloco_qtd, lembrete, subtarefas, notas, erro],
                                tight=True, spacing=12, width=340), salvar)

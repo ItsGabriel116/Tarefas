@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.3.1 — textos das Configurações dentro da tela
+
+- **Correção:** os interruptores com texto comprido (resgatar ao marcar, deslizar o cartão, buscar enquanto digita, lembretes, tema Cyberpunk, bônus da sequência e "hábito a evitar" na tarefa) passavam da borda da tela. Agora o texto quebra em várias linhas ao lado do interruptor, e tocar no texto continua ligando e desligando.
+
 ## 2.3.0 — APK menor
 
 - **APK ~0,9 MB menor:** saem o SQLite (o app não usa banco de dados) e a parte do Pillow que desenha texto com fontes (o app só abre e reduz fotos).
