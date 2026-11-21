@@ -21,7 +21,7 @@ from dados import (
 from ui_base import (
     quadro_leve,
     CaixaMarcacao, CartaoSuave, chave_por_rotulo, desenhar_caixa, desenhar_etiqueta, desenhar_ponto, Dica,
-    fundo_ativo, medir_tempo_ui, misturar_cor, plural_dias, rgb_de, TEXTO, TITULO,
+    fundo_ativo, medir_tempo_ui, raio_ui, misturar_cor, plural_dias, rgb_de, TEXTO, TITULO,
 )
 from ui_dialogos import DialogoDias, DialogoTarefa, DialogoVezesSemana
 
@@ -135,7 +135,7 @@ class TarefasMixin:
         self._atualizar_contadores_filtros()
 
         # Faixa fixa acima da lista: aparece só quando há tarefas marcadas aguardando resgate, com o ganho total.
-        self.faixa_resgate = ctk.CTkFrame(aba, corner_radius=10, fg_color=("gray88", "gray22"))
+        self.faixa_resgate = ctk.CTkFrame(aba, corner_radius=raio_ui(10), fg_color=("gray88", "gray22"))
         self.faixa_resgate.grid(row=2, column=0, sticky="ew", pady=(0, 6))
         self.lbl_resgate_info = ctk.CTkLabel(
             self.faixa_resgate, text="", anchor="w", font=ctk.CTkFont(family="Roboto", size=13, weight="bold"),
@@ -164,7 +164,7 @@ class TarefasMixin:
         ctk.CTkButton(rodape, text="Limpar concluídas", width=140, fg_color="transparent", border_width=1,
                       text_color=TEXTO, command=self._limpar_concluidas).pack(side="right")
         # Aviso de "tarefa removida" com o botão Desfazer (some sozinho depois de alguns segundos).
-        self.faixa_desfazer = ctk.CTkFrame(rodape, corner_radius=8, fg_color=("gray85", "gray25"))
+        self.faixa_desfazer = ctk.CTkFrame(rodape, corner_radius=raio_ui(8), fg_color=("gray85", "gray25"))
         self.lbl_desfazer = ctk.CTkLabel(self.faixa_desfazer, text="", anchor="w")
         self.lbl_desfazer.pack(side="left", padx=(10, 8), pady=3)
         ctk.CTkButton(self.faixa_desfazer, text="Desfazer", width=80, height=24,
@@ -1263,7 +1263,7 @@ class TarefasMixin:
         except Exception:
             logging.exception("Não consegui desenhar a etiqueta como imagem; usando o desenho padrão")
         caixa = ctk.CTkFrame(
-            parent, fg_color="transparent", border_width=1, border_color=BORDA_ETIQUETA, corner_radius=8
+            parent, fg_color="transparent", border_width=1, border_color=BORDA_ETIQUETA, corner_radius=raio_ui(8)
         )
         ctk.CTkLabel(
             caixa, text=texto, image=imagem, compound="right",
@@ -1288,7 +1288,7 @@ class TarefasMixin:
             logging.exception("Não consegui desenhar a etiqueta de pontos como imagem; usando o desenho padrão")
         caixa = ctk.CTkFrame(
             parent, width=LARGURA_PONTOS, height=dens["pontos_altura"], fg_color="transparent", border_width=1,
-            border_color=BORDA_ETIQUETA, corner_radius=8,
+            border_color=BORDA_ETIQUETA, corner_radius=raio_ui(8),
         )
         ctk.CTkLabel(
             caixa, text=texto, image=self.moeda(16), compound="right", height=dens["pontos_altura"] - 6,
