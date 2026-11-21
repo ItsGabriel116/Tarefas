@@ -2,6 +2,7 @@
 otimizações de abertura e de redesenho. Pula sozinho quando não há tela (ex.: servidor sem display)."""
 import json
 import logging
+import gc
 import os
 import time
 import sys
@@ -42,6 +43,11 @@ class InterfaceFumacaTests(unittest.TestCase):
                 self.app._sair()
             except Exception:
                 pass
+            self.app = None
+        # O lixo do Tk (fontes, imagens, widgets desta janela) é coletado aqui, na linha principal. Se a coleta
+        # automática caísse numa linha secundária (servidor, gravador do disco) com o Tk desta janela já destruído,
+        # o Windows derrubava o processo (segfault intermitente no CI).
+        gc.collect()
         # o log.txt do teste fica aberto pelo logging: solta antes de apagar a pasta (necessário no Windows)
         for h in list(logging.getLogger().handlers):
             if isinstance(h, logging.FileHandler) and os.path.abspath(h.baseFilename).startswith(os.path.abspath(self.tmp.name)):
