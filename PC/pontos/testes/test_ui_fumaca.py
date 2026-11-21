@@ -51,9 +51,13 @@ class InterfaceFumacaTests(unittest.TestCase):
         if sys.platform.startswith("win"):  # diagnóstico: objetos GDI/USER do processo (o Windows limita a ~10.000)
             try:
                 import ctypes
-                processo = ctypes.windll.kernel32.GetCurrentProcess()
-                gdi = ctypes.windll.user32.GetGuiResources(processo, 0)
-                user = ctypes.windll.user32.GetGuiResources(processo, 1)
+                from ctypes import wintypes
+                k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+                k32.GetCurrentProcess.restype = wintypes.HANDLE
+                u32.GetGuiResources.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+                processo = k32.GetCurrentProcess()
+                gdi = u32.GetGuiResources(processo, 0)
+                user = u32.GetGuiResources(processo, 1)
                 print(f"[recursos] GDI={gdi} USER={user} {self.id()}", file=sys.__stderr__, flush=True)
             except Exception:
                 pass
