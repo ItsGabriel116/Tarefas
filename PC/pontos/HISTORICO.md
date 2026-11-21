@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.6.1 — correção do diagnóstico da abertura
+
+- O tempo desde o clique (novo na 2.6.0) não aparecia no log no Windows: a função do Windows recebia o processo com o tipo errado. Agora aparece "Programa começando N ms depois do clique" e "Janela visível … (N ms desde o clique)".
+
 ## PC 2.6.0 — clique sem esperar o disco
 
 - **Gravação em segundo plano:** cada ação gravava no disco duas vezes e esperava o Windows confirmar (fsync), o que já passou de 150 ms (uma vez 3 s) em disco lento ou com antivírus. Agora a tela não espera: os dados prontos vão para uma fila que grava na ordem, com o mesmo cuidado de antes (arquivo temporário e troca atômica). Fechar o programa espera tudo chegar ao disco. Se uma gravação falhar, a próxima reescreve tudo a partir da memória.
