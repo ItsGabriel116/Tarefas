@@ -54,6 +54,7 @@ testes/test_dados.py
 testes/test_eventos_separados.py
 testes/test_fontes.py
 testes/test_fundos.py
+testes/test_gravacao_segundo_plano.py
 testes/test_higiene.py
 testes/test_higiene_ui.py
 testes/test_imagens_diferidas.py

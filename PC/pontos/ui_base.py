@@ -260,7 +260,7 @@ def _descarregar_desenhos():
     _descarregando = True
     try:
         while _DESENHOS_PENDENTES:
-            widget, (funcao, sem_cores) = next(iter(_DESENHOS_PENDENTES.items()))
+            widget, (funcao, sem_cores, _raiz) = next(iter(_DESENHOS_PENDENTES.items()))
             del _DESENHOS_PENDENTES[widget]
             try:
                 if widget.winfo_exists():
@@ -275,6 +275,11 @@ def _descarregar_desenhos():
                 logging.exception("Falha ao desenhar %s", type(widget).__name__)
     finally:
         _descarregando = False
+
+
+def desenhos_pendentes():
+    """Quantos widgets ainda esperam o desenho adiado."""
+    return len(_DESENHOS_PENDENTES)
 
 
 def descarregar_desenhos():
@@ -292,7 +297,7 @@ def _adiar_desenho(original):
         if _descarregando:  # outro widget pediu durante a descarga (ex.: update_idletasks do CTkScrollbar): entra na fila
             pendente = _DESENHOS_PENDENTES.get(self)
             if pendente is None:
-                _DESENHOS_PENDENTES[self] = [original, no_color_updates]
+                _DESENHOS_PENDENTES[self] = [original, no_color_updates, self._root()]
             else:
                 pendente[1] = pendente[1] and no_color_updates
             return None
@@ -302,7 +307,7 @@ def _adiar_desenho(original):
             return original(self, no_color_updates)
         pendente = _DESENHOS_PENDENTES.get(self)
         if pendente is None:
-            _DESENHOS_PENDENTES[self] = [original, no_color_updates]
+            _DESENHOS_PENDENTES[self] = [original, no_color_updates, raiz]
         else:
             pendente[1] = pendente[1] and no_color_updates  # um pedido com cores vale para todos
         if _desenho_agendado is not raiz:
@@ -329,6 +334,21 @@ def _instalar_desenho_adiado():
             classe._draw = _adiar_desenho(funcao)
 
 
+_destroy_tk_original = tk.Tk.destroy
+
+
+def _destroy_tk(self):
+    """Uma janela principal destruída leva junto os desenhos pendentes dela. Sem isso, a próxima descarga
+    perguntava ao Tk sobre widgets de um interpretador que já não existe: no Windows isso derrubava o processo
+    (segfault nos testes, que abrem e fecham várias janelas no mesmo processo)."""
+    global _desenho_agendado
+    for widget in [w for w, (_f, _c, raiz) in _DESENHOS_PENDENTES.items() if raiz is self]:
+        del _DESENHOS_PENDENTES[widget]
+    if _desenho_agendado is self:
+        _desenho_agendado = None
+    return _destroy_tk_original(self)
+
+
 _update_idletasks_original = tk.Misc.update_idletasks
 
 
@@ -341,6 +361,7 @@ def _update_idletasks(self):
 if os.environ.get("LISTA_TAREFAS_DESENHO_DIRETO") != "1":
     _instalar_desenho_adiado()
     tk.Misc.update_idletasks = _update_idletasks
+    tk.Tk.destroy = _destroy_tk
 
 
 # --- Tema Cyberpunk (como o do celular): sempre escuro, preto azulado, amarelo, ciano e vermelho, cantos retos -------

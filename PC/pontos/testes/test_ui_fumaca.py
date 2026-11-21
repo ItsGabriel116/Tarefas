@@ -2,6 +2,7 @@
 otimizações de abertura e de redesenho. Pula sozinho quando não há tela (ex.: servidor sem display)."""
 import json
 import logging
+import gc
 import os
 import time
 import sys
@@ -40,6 +41,24 @@ class InterfaceFumacaTests(unittest.TestCase):
         if self.app is not None:
             try:
                 self.app._sair()
+            except Exception:
+                pass
+            self.app = None
+        # O lixo do Tk (fontes, imagens, widgets desta janela) é coletado aqui, na linha principal. Se a coleta
+        # automática caísse numa linha secundária (servidor, gravador do disco) com o Tk desta janela já destruído,
+        # o Windows derrubava o processo (segfault intermitente no CI).
+        gc.collect()
+        if sys.platform.startswith("win"):  # diagnóstico: objetos GDI/USER do processo (o Windows limita a ~10.000)
+            try:
+                import ctypes
+                from ctypes import wintypes
+                k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+                k32.GetCurrentProcess.restype = wintypes.HANDLE
+                u32.GetGuiResources.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+                processo = k32.GetCurrentProcess()
+                gdi = u32.GetGuiResources(processo, 0)
+                user = u32.GetGuiResources(processo, 1)
+                print(f"[recursos] GDI={gdi} USER={user} {self.id()}", file=sys.__stderr__, flush=True)
             except Exception:
                 pass
         # o log.txt do teste fica aberto pelo logging: solta antes de apagar a pasta (necessário no Windows)

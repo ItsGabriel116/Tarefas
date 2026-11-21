@@ -52,7 +52,7 @@ jobs:
         run: python atualizar_nucleo.py --conferir
 
       - name: Rodar os testes
-        run: python -m unittest discover -s testes -v
+        run: python -X faulthandler -m unittest discover -s testes -v
 
   # Executável do Windows, igual ao que o atualizacao.bat gera no PC. Só na main (ou em execução manual).
   exe:
