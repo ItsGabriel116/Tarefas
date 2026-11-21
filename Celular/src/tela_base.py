@@ -1,11 +1,12 @@
 """Lista de tarefas para celular (Flet) - peças comuns das telas: constantes e pequenos componentes."""
 import logging
 import os
+import types
 from datetime import date
 
 import flet as ft
 
-VERSAO_APP = "2.3.0"
+VERSAO_APP = "2.3.1"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida
@@ -80,6 +81,33 @@ def txt(valor, tam=14, negrito=False, cor=None, **kw):
 
 
 _HALLOWEEN_PERMITIDO = True  # preferência deste aparelho (Configurações > Aparência); atualizada em aplicar_tema
+
+
+def interruptor(chave):
+    """Interruptor com o texto ao lado quebrando em várias linhas. O rótulo do próprio ft.Switch fica numa linha
+    só e, comprido, passava da borda da tela. Recebe o ft.Switch já montado (com `label`) e devolve a linha para a
+    tela; o Switch continua sendo o mesmo objeto (quem lê `.value` ou procura pela `key` não muda nada).
+    Tocar no texto liga/desliga como tocar no interruptor."""
+    rotulo = chave.label
+    chave.label = None
+    if not isinstance(rotulo, str):  # já era um controle: só deixa ocupar o resto da linha
+        return ft.Row([chave, ft.Container(content=rotulo, expand=True)], spacing=8,
+                      vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
+    def tocar_texto(_e):
+        if chave.disabled:
+            return
+        chave.value = not bool(chave.value)
+        if chave.on_change is not None:
+            chave.on_change(types.SimpleNamespace(control=chave, data=str(chave.value).lower(), page=chave.page))
+        try:
+            chave.update()
+        except Exception:  # ainda fora da página (montagem) ou sem página: o próximo desenho mostra o valor
+            pass
+
+    texto = txt(rotulo, 14, no_wrap=False, opacity=0.5 if chave.disabled else 1.0)
+    return ft.Row([chave, ft.Container(content=texto, expand=True, on_click=tocar_texto)], spacing=8,
+                  vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
 
 def definir_halloween_permitido(valor):

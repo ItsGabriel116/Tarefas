@@ -13,7 +13,7 @@ import pacote
 import preferencias
 import wifi_cliente
 from dados import CORES, DIAS_SEMANA, DIFICULDADES, MODOS, TIPOS, fmt_num, parse_reais
-from tela_base import TAMANHOS_TEXTO, bloco, txt
+from tela_base import TAMANHOS_TEXTO, bloco, interruptor, txt
 
 
 class DadosTela:
@@ -81,12 +81,13 @@ class DadosTela:
             txt("Pontos por dificuldade", 15, True), *grade, inicio,
             txt("Valor do ponto em reais", 15, True), taxa,
             txt("Recompensas com preço em R$ acompanham este valor.", 11, cor=cinza),
-            txt("Bônus por sequência de dias", 15, True), seq_ativa, ft.Row([seq_bonus, seq_teto], spacing=8), seq_tarefa,
+            txt("Bônus por sequência de dias", 15, True), interruptor(seq_ativa), ft.Row([seq_bonus, seq_teto], spacing=8),
+            interruptor(seq_tarefa),
             txt("A sequência sobe 1 dia quando você conclui todas as recorrentes do dia.", 11, cor=cinza),
             ft.FilledButton("Salvar", icon=ft.Icons.SAVE, on_click=salvar, key="salvar_config"), msg,
             ft.Divider(), txt("Aparência (só neste aparelho)", 15, True),
-            ft.Switch(label="Tema Cyberpunk (amarelo e vermelho neon, pontos em €$)", key="cyberpunk",
-                      value=self.tema.get("estilo") == "cyberpunk", on_change=self.trocar_cyberpunk),
+            interruptor(ft.Switch(label="Tema Cyberpunk (amarelo e vermelho neon, pontos em €$)", key="cyberpunk",
+                      value=self.tema.get("estilo") == "cyberpunk", on_change=self.trocar_cyberpunk)),
             *([txt("Com o tema Cyberpunk ligado, o modo, a cor e o fundo abaixo ficam guardados e voltam ao desligar.",
                    11, cor=cinza)] if self.tema.get("estilo") == "cyberpunk" else []),
             ft.Dropdown(label="Tamanho do texto", value=self.prefs.get("tamanho_texto", "normal"), dense=True,
@@ -94,23 +95,23 @@ class DadosTela:
                         options=[ft.DropdownOption(key=k, text=n) for k, (n, _) in TAMANHOS_TEXTO.items()]),
             modo, txt("Cor de destaque", 12, cor=cinza), cores,
             txt(f"Fundo (modo escuro): {fundos.FUNDOS[escolhido][0]}", 12, cor=cinza), amostras,
-            ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
-                      key="resgate_automatico", on_change=self.trocar_resgate_automatico),
-            ft.Switch(label="Deslizar o cartão da tarefa: para a direita marca, para a esquerda remove",
+            interruptor(ft.Switch(label="Resgatar os pontos ao marcar a tarefa (sem o segundo toque)", value=bool(self.prefs.get("resgate_automatico")),
+                      key="resgate_automatico", on_change=self.trocar_resgate_automatico)),
+            interruptor(ft.Switch(label="Deslizar o cartão da tarefa: para a direita marca, para a esquerda remove",
                       value=bool(self.prefs.get("deslizar_cartoes", True)), key="deslizar_cartoes",
-                      on_change=self.trocar_deslizar),
-            ft.Switch(label="Buscar tarefas enquanto digito (desligado: só ao confirmar no teclado)",
+                      on_change=self.trocar_deslizar)),
+            interruptor(ft.Switch(label="Buscar tarefas enquanto digito (desligado: só ao confirmar no teclado)",
                       value=self.prefs.get("busca_ao_digitar") is not False, key="busca_ao_digitar",
-                      on_change=self.trocar_busca_ao_digitar),
-            ft.Switch(label="À noite, lembrar das tarefas que ainda aguardam resgate",
+                      on_change=self.trocar_busca_ao_digitar)),
+            interruptor(ft.Switch(label="À noite, lembrar das tarefas que ainda aguardam resgate",
                       value=self.prefs.get("lembrete_resgate") is not False, key="lembrete_resgate",
-                      on_change=self.trocar_lembrete_resgate),
+                      on_change=self.trocar_lembrete_resgate)),
             *self._opcoes_lembrete(cinza),
-            ft.Switch(label="Som ao marcar tarefas e ao resgatar", value=bool(self.prefs.get("som")), key="som",
-                      on_change=self.trocar_som, disabled=not self.som.disponivel),
+            interruptor(ft.Switch(label="Som ao marcar tarefas e ao resgatar", value=bool(self.prefs.get("som")), key="som",
+                      on_change=self.trocar_som, disabled=not self.som.disponivel)),
             *([] if self.som.disponivel else [txt("Só no app instalado no celular (APK).", 11, cor=cinza)]),
-            ft.Switch(label="Tema de Halloween em outubro", value=bool(self.tema.get("halloween", True)), key="halloween",
-                      on_change=self.trocar_halloween),
+            interruptor(ft.Switch(label="Tema de Halloween em outubro", value=bool(self.tema.get("halloween", True)), key="halloween",
+                      on_change=self.trocar_halloween)),
             *self._opcoes_icone(cinza),
             ft.Container(height=30)])], expand=True, spacing=0)
 
@@ -183,12 +184,12 @@ class DadosTela:
     def _opcoes_lembrete(self, cinza):
         """Lembrete diário de verdade (notificação do Android, chega com o app fechado). Opcional."""
         if not self.notificador.disponivel:
-            return [ft.Switch(label="Lembrete diário por notificação", value=False, disabled=True, key="notificacoes"),
+            return [interruptor(ft.Switch(label="Lembrete diário por notificação", value=False, disabled=True, key="notificacoes")),
                     txt("Só no app instalado no celular (APK).", 11, cor=cinza)]
         ligado = bool(self.prefs.get("notificacoes"))
         hora = self.prefs.get("hora_notificacao", notificacoes.HORA_PADRAO)
-        controles = [ft.Switch(label="Lembrete diário por notificação (chega mesmo com o app fechado)", value=ligado,
-                               key="notificacoes", on_change=self.trocar_notificacoes)]
+        controles = [interruptor(ft.Switch(label="Lembrete diário por notificação (chega mesmo com o app fechado)", value=ligado,
+                               key="notificacoes", on_change=self.trocar_notificacoes))]
         if ligado:
             controles += [
                 ft.Dropdown(label="Hora do lembrete", value=str(hora), dense=True, key="hora_notificacao",
