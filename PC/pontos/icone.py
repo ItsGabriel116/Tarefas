@@ -25,12 +25,7 @@ def imagem_em_cache(chave, gerar):
         VERSAO_PC = ""
     nome = hashlib.sha1(repr((VERSAO_PC,) + tuple(chave)).encode("utf-8")).hexdigest() + ".png"
     caminho = os.path.join(_PASTA_CACHE, nome)
-    try:
-        with Image.open(caminho) as im:
-            im.load()
-            return im.copy()
-    except Exception:  # não existe (ou ficou pela metade): desenha de novo
-        pass
+    return gerar()
     img = gerar()
     try:
         os.makedirs(_PASTA_CACHE, exist_ok=True)
