@@ -705,9 +705,25 @@ class AppCoreMixin:
             self._controle.fechar()
             self._parar_bandeja()
         finally:
-            if not self.dados.esperar_disco():  # o que ainda está a caminho do disco termina antes de fechar
-                logging.warning("Gravação dos dados ainda não tinha terminado ao fechar")
+            self._esperar_disco_ao_fechar()
             self.destroy()
+
+    def _esperar_disco_ao_fechar(self, limite_s=30.0):
+        """O que ainda está a caminho do disco termina antes de fechar. Espera em pedaços e deixa o Tk trabalhar no
+        meio: se a coleta de lixo do Python cair na linha do gravador e precisar do Tk (que só roda nesta linha),
+        as duas não ficam esperando uma pela outra."""
+        import gc
+        gc.collect()  # o lixo do Tk morre aqui, na linha principal
+        fim = time.monotonic() + limite_s
+        while not self.dados.esperar_disco(0.05):
+            if time.monotonic() > fim:
+                logging.warning("Gravação dos dados ainda não tinha terminado ao fechar")
+                return
+            try:
+                self.update()
+            except tk.TclError:
+                self.dados.esperar_disco(max(0.0, fim - time.monotonic()))
+                return
 
     def _alternar_bandeja(self):
         ligado = bool(self.var_bandeja.get())

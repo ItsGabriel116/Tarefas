@@ -75,6 +75,8 @@ class FundosTests(unittest.TestCase):
                 cartao.destroy()
         finally:
             raiz.destroy()
+            import gc
+            gc.collect()  # lixo do Tk coletado na linha principal (ver test_ui_fumaca.tearDown)
 
     def test_fundo_desconhecido_vira_padrao(self):
         self.assertEqual(ui_base.fundo_valido("nao_existe"), "padrao")
@@ -135,3 +137,5 @@ class DesenhoAdiadoTests(unittest.TestCase):
             self.assertLess(adiado, direto)
         finally:
             raiz.destroy()
+            import gc
+            gc.collect()  # lixo do Tk coletado na linha principal (ver test_ui_fumaca.tearDown)
