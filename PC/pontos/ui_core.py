@@ -65,14 +65,14 @@ def fechar_tela_de_abertura():
         pass
 
 
-ATRASO_REVELAR_MS = 5        # espera antes de começar a revelar a janela
-INTERVALO_REVELAR_MS = 10    # de quanto em quanto tempo confere se a janela já assentou
-TENTATIVAS_REVELAR = 150     # limite (~1,5 s) para não deixar a janela invisível se algo travar
-PINTURA_FINAL_MS = 15        # segunda pintura antes de pôr a janela na tela
+ATRASO_REVELAR_MS = 20       # espera antes de começar a revelar a janela
+INTERVALO_REVELAR_MS = 25   # de quanto em quanto tempo confere se a janela já assentou
+TENTATIVAS_REVELAR = 60      # limite (~1,5 s) para não deixar a janela invisível se algo travar
+PINTURA_FINAL_MS = 40       # segunda pintura antes de pôr a janela na tela
 AQUECER_ABAS_MS = 3000       # depois de montar a janela, espera isso para montar as outras abas em segundo plano
 AQUECER_INTERVALO_MS = 400   # entre uma aba e outra (a janela responde no meio)
 AQUECER_OCIOSO_S = 1.5       # só monta se o mouse/teclado ficou parado esse tempo (não atrapalha quem está usando)
-SILENCIO_JANELA_S = 0.03     # tempo sem a janela ser exibida/escondida para considerá-la assentada
+SILENCIO_JANELA_S = 0.1      # tempo sem a janela ser exibida/escondida para considerá-la assentada
 # (2.6.0: esperas encurtadas — 20 / 25 / 40 ms / 0,1 s antes. Com o desenho adiado do ui_base, "pronta" agora é
 # também "nenhum desenho pendente", o que antes só um tempo de folga garantia.)
 # Enquanto a janela é montada, repintada ou reaberta da bandeja ela fica FORA DA TELA (não transparente). A
@@ -311,7 +311,7 @@ class AppCoreMixin:
             if not pintar:  # início na bandeja: a janela fica escondida, só a transparência é desfeita
                 self.update_idletasks()  # escondida e fora da tela; _exibir_pintada a pinta e a coloca na tela ao abrir
             else:
-                pronta = self._barra_de_titulo_pronta() and self._janela_calma() and not desenhos_pendentes()
+                pronta = self._barra_de_titulo_pronta() and self._janela_calma()
                 if tentativas < TENTATIVAS_REVELAR and not pronta:
                     self.after(INTERVALO_REVELAR_MS, lambda: self._revelar_janela(True, tentativas + 1))
                     return
