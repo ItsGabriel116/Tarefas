@@ -48,6 +48,15 @@ class InterfaceFumacaTests(unittest.TestCase):
         # automática caísse numa linha secundária (servidor, gravador do disco) com o Tk desta janela já destruído,
         # o Windows derrubava o processo (segfault intermitente no CI).
         gc.collect()
+        if sys.platform.startswith("win"):  # diagnóstico: objetos GDI/USER do processo (o Windows limita a ~10.000)
+            try:
+                import ctypes
+                processo = ctypes.windll.kernel32.GetCurrentProcess()
+                gdi = ctypes.windll.user32.GetGuiResources(processo, 0)
+                user = ctypes.windll.user32.GetGuiResources(processo, 1)
+                print(f"[recursos] GDI={gdi} USER={user} {self.id()}", file=sys.__stderr__, flush=True)
+            except Exception:
+                pass
         # o log.txt do teste fica aberto pelo logging: solta antes de apagar a pasta (necessário no Windows)
         for h in list(logging.getLogger().handlers):
             if isinstance(h, logging.FileHandler) and os.path.abspath(h.baseFilename).startswith(os.path.abspath(self.tmp.name)):
