@@ -174,8 +174,7 @@ class AppCoreMixin:
         self._rec_gerador = None  # montagem em lotes da aba Recompensas (ver ui_recompensas)
         self._aquecer_job = None
         self._ultima_interacao = time.perf_counter()
-        for evento in ("<Motion>", "<ButtonPress>", "<KeyPress>", "<MouseWheel>"):
-            self.bind_all(evento, self._marcar_interacao, add="+")
+        pass  # experimento: sem bind_all
         self._rec_job_lote = None
         self._rec_build_assinatura = None
         self._rec_inicio_build = 0.0
