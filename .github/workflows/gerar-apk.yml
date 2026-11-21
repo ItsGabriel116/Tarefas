@@ -493,6 +493,14 @@ jobs:
               else:
                   print(f"Biblioteca padrão enxuta: ok ({len(FORA)} módulos e {len(FORA_NATIVOS)} nativos fora,"
                         " o essencial continua).")
+              # bibliotecas nativas que devem ter saído (SQLite, fontes do Pillow) e as do Pillow que têm de ficar
+              libs = {n.rsplit("/", 1)[-1] for n in apk.namelist() if n.startswith("lib/")}
+              sobrou = sorted(n for n in libs if any(p in n for p in ("sqlite", "freetype", "_imagingft")))
+              if sobrou:
+                  print("::warning::Bibliotecas nativas que deviam ter saído: " + ", ".join(sobrou))
+              if "libPIL-_imaging.so" not in libs:
+                  sys.exit("::error::O Pillow (libPIL-_imaging.so) sumiu do APK: as fotos deixariam de funcionar.")
+              print("Bibliotecas nativas: " + ("ok (SQLite e fontes do Pillow fora)" if not sobrou else "ver aviso"))
           PY
 
       # Sem os receptores no manifesto, os lembretes agendados nunca disparariam (e sumiriam ao reiniciar o celular).
