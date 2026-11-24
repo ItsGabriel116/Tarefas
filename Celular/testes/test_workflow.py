@@ -58,3 +58,38 @@ class WorkflowTests(unittest.TestCase):
     def test_restore_keys_usa_cache_v(self):
         self.assertIn("-v${{ env.CACHE_V }}-", self.wf)
         self.assertNotRegex(self.wf, r"-v1-\s*$")
+
+
+PC_WORKFLOW = os.path.join(RAIZ, ".github", "workflows", "testes-pc.yml")
+
+
+@unittest.skipUnless(os.path.exists(WORKFLOW) and os.path.exists(PC_WORKFLOW), "workflows não encontrados")
+class ArtefatosTests(unittest.TestCase):
+    """Artefatos contam na cota de armazenamento do Actions (500 MB no plano gratuito). Quando ela acaba, o upload
+    falha e, se o Release dependesse dele, nada seria publicado. Por isso o Release sai direto do job que compila."""
+
+    def setUp(self):
+        self.workflows = {"gerar-apk.yml": _ler(WORKFLOW), "testes-pc.yml": _ler(PC_WORKFLOW)}
+
+    def test_release_nao_depende_de_artefato(self):
+        for nome, texto in self.workflows.items():
+            self.assertNotIn("download-artifact", texto, nome)
+
+    def test_todo_upload_de_artefato_e_curto_e_nao_derruba_o_build(self):
+        for nome, texto in self.workflows.items():
+            passos = re.split(r"\n(?=      - name: )", texto)
+            enviam = [p for p in passos if "upload-artifact" in p]
+            self.assertTrue(enviam, nome)
+            for passo in enviam:
+                self.assertIn("continue-on-error: true", passo, nome)
+                self.assertRegex(passo, r"retention-days: 1\b", nome)
+
+    def test_so_o_job_que_compila_tem_escrita_e_nao_guarda_o_token(self):
+        for nome, texto in self.workflows.items():
+            self.assertEqual(len(re.findall(r"contents: write", texto)), 1, nome)
+            self.assertIn("persist-credentials: false", texto, nome)
+
+    def test_release_so_vira_publico_depois_do_envio_completo(self):
+        for nome, texto in self.workflows.items():
+            self.assertIn("--draft", texto, nome)
+            self.assertIn("--draft=false", texto, nome)
