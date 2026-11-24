@@ -10,7 +10,7 @@ from atalhos_app import numero
 from dados import (
     DIAS_CURTOS, DIFICULDADES, ORDENS_TAREFAS, TIPOS, UNIDADES, fmt_data_br, hora_valida, links_do_texto, nome_contem,
     intervalo_valido, limite_valido,
-    limite_da_tarefa, limite_semanal, parse_data_br, pausada_em, quantidade_valida, resumo_recorrencia, texto_quantidade,
+    limite_da_tarefa, limite_semanal, mascara_data_br, parse_data_br, pausada_em, quantidade_valida, resumo_recorrencia, texto_quantidade,
     fmt_quantidade, rodada_da_semana, subtarefa_feita,
     subtarefas_feitas, texto_proxima, texto_progresso,
 )
@@ -18,6 +18,14 @@ from tela_base import (
     CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, escala_texto, halloween_ativo, interruptor, moeda,
     txt, vibrar,
 )
+
+
+def _digitando_data(e):
+    """Campo de data no teclado numérico (que não tem a barra): põe as barras enquanto se digita."""
+    novo = mascara_data_br(e.control.value)
+    if novo != e.control.value:
+        e.control.value = novo
+        e.control.update()
 
 
 LARGURA_SELO = 66  # selo de pontos dos cartões de tarefa: cabe "+100" sem sobrar espaço com "+5"
@@ -834,7 +842,7 @@ class TarefasTela:
             return
         hoje = date.today()
         data = ft.TextField(label="Ou até a data (dd/mm/aaaa)", dense=True, key="pausa_data",
-                            keyboard_type=ft.KeyboardType.DATETIME)
+                            keyboard_type=ft.KeyboardType.DATETIME, on_change=_digitando_data)
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
         escolha = {"dias": None}
 
@@ -1148,6 +1156,7 @@ class TarefasTela:
         unidade = ft.Dropdown(label="Unidade", value=iv0["unidade"] if iv0 else "dias", dense=True, expand=True, key="campo_unidade",
                               options=[ft.DropdownOption(key=u, text=u) for u in UNIDADES])
         inicio = ft.TextField(label="Primeira vez em (dd/mm/aaaa)", key="campo_inicio",
+                              keyboard_type=ft.KeyboardType.DATETIME, on_change=_digitando_data,
                               value=fmt_data_br(date.fromisoformat(iv0["inicio"]) if iv0 else date.today()))
         bloco_semana = ft.Column([txt("Dias da semana (nenhum marcado = todos os dias)", 12, cor=ft.Colors.ON_SURFACE_VARIANT),
                                   ft.Row(chips, wrap=True, spacing=6, run_spacing=0)], visible=not iv0 and not lim0)

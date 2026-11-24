@@ -254,8 +254,14 @@ _UNIDADE_SING = {"dias": "dia", "semanas": "semana", "meses": "mês"}
 
 
 def parse_data_br(texto):
-    """Lê 'dd/mm/aaaa' (ou 'dd/mm', no ano atual). Retorna date ou None."""
-    texto = (texto or "").strip().replace("-", "/").replace(".", "/")
+    """Lê 'dd/mm/aaaa' (ou 'dd/mm', no ano atual). Retorna date ou None.
+    Também aceita só os números, como sai do teclado numérico do celular: '26122026', '261226' e '2612'."""
+    texto = (texto or "").strip().replace("-", "/").replace(".", "/").replace(" ", "")
+    if texto.isdigit():
+        if len(texto) in (6, 8):
+            texto = f"{texto[:2]}/{texto[2:4]}/{texto[4:]}"
+        elif len(texto) == 4:
+            texto = f"{texto[:2]}/{texto[2:]}"
     for formato in ("%d/%m/%Y", "%d/%m/%y"):
         try:
             return datetime.strptime(texto, formato).date()
@@ -266,6 +272,20 @@ def parse_data_br(texto):
         return date(date.today().year, parcial.month, parcial.day)
     except ValueError:
         return None
+
+
+def mascara_data_br(texto):
+    """Põe as barras sozinho enquanto se digita só números: '2612' -> '26/12', '26122026' -> '26/12/2026'.
+    Texto que já tem barras, traços ou pontos fica como está (o parse_data_br entende)."""
+    texto = texto or ""
+    if not texto.isdigit():
+        return texto
+    texto = texto[:8]
+    if len(texto) > 4:
+        return f"{texto[:2]}/{texto[2:4]}/{texto[4:]}"
+    if len(texto) > 2:
+        return f"{texto[:2]}/{texto[2:]}"
+    return texto
 
 
 def fmt_data_br(dia):

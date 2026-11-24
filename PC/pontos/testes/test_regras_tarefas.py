@@ -119,6 +119,33 @@ class SequenciaTests(BaseTests):
         self.assertEqual(self.m.info_sequencia()["dias"], 3)
 
 
+class DataBrTests(unittest.TestCase):
+    def test_parse_aceita_com_barras_e_so_com_numeros(self):
+        esperado = date(2026, 12, 26)
+        for texto in ("26/12/2026", "26122026", "26-12-2026", "26.12.2026", " 26 12 2026 ", "26/12/26", "261226"):
+            self.assertEqual(regras.parse_data_br(texto), esperado, texto)
+        self.assertEqual(regras.parse_data_br("2612"), date(date.today().year, 12, 26))
+        self.assertEqual(regras.parse_data_br("26/12"), date(date.today().year, 12, 26))
+
+    def test_parse_recusa_o_que_nao_e_data(self):
+        for texto in ("", None, "26", "261", "26122", "2612202", "261220266", "32122026", "26132026", "abc", "26/12/20266"):
+            self.assertIsNone(regras.parse_data_br(texto), texto)
+
+    def test_mascara_poe_as_barras_enquanto_digita(self):
+        passos = {"2": "2", "26": "26", "261": "26/1", "2612": "26/12", "26122": "26/12/2", "261220": "26/12/20",
+                  "2612202": "26/12/202", "26122026": "26/12/2026", "261220261": "26/12/2026"}
+        for digitado, mostrado in passos.items():
+            self.assertEqual(regras.mascara_data_br(digitado), mostrado, digitado)
+
+    def test_mascara_nao_mexe_no_que_ja_tem_barra(self):
+        for texto in ("", "26/12/2026", "26/1", "26-12-2026"):
+            self.assertEqual(regras.mascara_data_br(texto), texto)
+        self.assertEqual(regras.mascara_data_br(None), "")
+
+    def test_mascara_e_parse_juntos_dao_a_data_digitada(self):
+        self.assertEqual(regras.parse_data_br(regras.mascara_data_br("26122026")), date(2026, 12, 26))
+
+
 class IntervaloTests(BaseTests):
     def test_intervalo_valido_normaliza_e_rejeita(self):
         self.assertIsNone(dados.intervalo_valido(None))
