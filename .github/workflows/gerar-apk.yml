@@ -94,7 +94,7 @@ on:
         type: choice
         options: ["sim", "nao"]
 
-# Permissão mínima para tudo; só o job "publicar" (no fim) recebe escrita.
+# Permissão mínima para tudo; só o job "apk" recebe escrita (para publicar o Release no último passo).
 permissions:
   contents: read
 
@@ -143,7 +143,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       # Um Release só é publicado a partir da main (ou de uma tag) e com o Flet dos Releases. Execução manual com outra
-      # versão do Flet, ou com "publicar = nao", só gera o APK de teste (artefato por 14 dias).
+      # versão do Flet, ou com "publicar = nao", só gera o APK de teste (artefato por 1 dia).
       - name: Decidir se este build pode virar Release
         id: decidir
         env:
@@ -261,12 +261,13 @@ jobs:
         run: cd Celular && python prints/tirar_prints.py "$RUNNER_TEMP/prints"
 
       - name: Guardar os prints
+        continue-on-error: true  # a cota de armazenamento do GitHub é pequena: se acabar, só os prints deixam de ser guardados
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prints
           path: ${{ runner.temp }}/prints/*.png
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
   # 3) Build do APK (só começa se os testes passaram). Não tem permissão de escrita.
   apk:
@@ -275,7 +276,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: read
+      contents: write  # só para o último passo (publicar o Release); o checkout não guarda o token
     # um envio novo cancela o build antigo da mesma branch (tag nunca é cancelada)
     concurrency:
       group: apk-${{ github.ref }}
@@ -294,6 +295,8 @@ jobs:
 
       - name: Baixar o código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Trazer o núcleo compartilhado
         run: python3 PC/pontos/atualizar_nucleo.py --levar Celular
@@ -520,56 +523,48 @@ jobs:
           print("Notificações e ícones alternativos configurados no manifesto do APK.")
           PY
 
+      # O APK vai direto para o Release, sem passar por artefato: artefatos contam na cota de armazenamento do
+      # GitHub (500 MB no plano gratuito) e, quando ela acaba, o build para antes de publicar.
+      # Sem publicar (execução manual de teste), o APK fica como artefato por 1 dia, se houver cota.
       - name: Guardar APK como artefato de teste
+        if: needs.testes.outputs.publicar != 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lista-de-tarefas-v${{ needs.testes.outputs.version }}
           path: release/*
           if-no-files-found: error
-          retention-days: 14
-
-  # 4) Publicação: único job com permissão de escrita. Nunca é cancelado no meio (um envio novo espera ele terminar).
-  publicar:
-    needs: [testes, apk]
-    if: needs.testes.outputs.publicar == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    concurrency:
-      group: publicar-${{ github.ref }}
-      cancel-in-progress: false
-    env:
-      VERSION: ${{ needs.testes.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Baixar o APK gerado
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: lista-de-tarefas-v${{ needs.testes.outputs.version }}
-          path: release
+          retention-days: 1
 
       # Ao enviar arquivos para a main com uma versão que ainda não tem Release (a "version" do
       # Celular/pyproject.toml), o Release vX.Y.Z é criado sozinho, com o APK. Não precisa criar tag à mão.
-      # Se a versão já tem Release, nada é criado (o APK continua disponível como artefato por 14 dias).
+      # Este é o único passo que usa o token de escrita. O Release nasce como rascunho e só é publicado depois
+      # que o APK foi enviado inteiro: um build cancelado no meio deixa um rascunho, nunca um Release pela metade
+      # (o rascunho velho é apagado na próxima tentativa).
       - name: Publicar Release automaticamente quando a versão for nova
-        if: github.ref_type == 'branch'
+        if: needs.testes.outputs.publicar == 'true' && github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           TAG="v$VERSION"
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "O Release $TAG já existe; nada a publicar (o APK ficou só como artefato de teste)." | tee -a "$GITHUB_STEP_SUMMARY"
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" > /dev/null 2>&1; then
+            echo "O Release $TAG já existe; nada a publicar." | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            gh release create "$TAG" release/* --latest \
+            for ID in $(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.draft and .tag_name==\"$TAG\") | .id"); do
+              gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+            done
+            gh release create "$TAG" release/* --draft \
               --target "$GITHUB_SHA" \
               --title "Lista de Tarefas $TAG" \
               --generate-notes
+            gh release edit "$TAG" --draft=false --latest
             echo "Release publicado: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Publicar Release estável quando a tag for criada
-        if: github.ref_type == 'tag'
+        if: needs.testes.outputs.publicar == 'true' && github.ref_type == 'tag'
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ github.ref_name }}
