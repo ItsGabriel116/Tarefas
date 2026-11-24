@@ -183,7 +183,7 @@ class PlanoTests(unittest.TestCase):
         with open(workflow, encoding="utf-8") as f:
             texto = f.read()
         self.assertIn("python partes_pc.py", texto)
-        self.assertIn("release/*-arquivos.json", texto)
+        self.assertIn("lista-de-tarefas-pc-v*-arquivos.json --draft", texto)  # o JSON das partes vai no Release
         self.assertIn("--exclude-module PIL._avif", texto)
 
 
