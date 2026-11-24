@@ -2,6 +2,11 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.3.2 — datas digitadas só com números
+
+- **Correção (Pausar tarefa):** o campo "Ou até a data" recusava a data digitada no teclado numérico (que não tem a barra), com o aviso "Digite a data como dd/mm/aaaa", e a tarefa não pausava. Agora as barras entram sozinhas enquanto você digita (`26122026` vira `26/12/2026`), e a data também vale se vier só com números ou com `-` e `.`.
+- O campo "Primeira vez em" (tarefa por intervalo) ganhou o mesmo teclado numérico e as barras automáticas.
+
 ## 2.3.1 — textos das Configurações dentro da tela
 
 - **Correção:** os interruptores com texto comprido (resgatar ao marcar, deslizar o cartão, buscar enquanto digita, lembretes, tema Cyberpunk, bônus da sequência e "hábito a evitar" na tarefa) passavam da borda da tela. Agora o texto quebra em várias linhas ao lado do interruptor, e tocar no texto continua ligando e desligando.
