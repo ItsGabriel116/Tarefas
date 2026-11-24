@@ -60,6 +60,8 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
+    permissions:
+      contents: write  # só para o último passo (publicar o Release); o checkout não guarda o token
     defaults:
       run:
         shell: bash
@@ -71,6 +73,8 @@ jobs:
     steps:
       - name: Baixar o código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configurar Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -132,7 +136,12 @@ jobs:
           ls -lh lista-de-tarefas-pc-v*
           echo "Executável do PC v$VERSAO: $(du -h lista-de-tarefas-pc-v$VERSAO-windows.zip | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Guardar o executável como artefato
+      # O executável vai direto para o Release, sem passar por artefato (a cota de armazenamento do GitHub é
+      # pequena e, quando acaba, o build para antes de publicar). Fora da main (execução manual de teste), o
+      # zip fica como artefato por 1 dia, se houver cota.
+      - name: Guardar o executável como artefato de teste
+        if: github.ref != 'refs/heads/main'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lista-de-tarefas-pc-v${{ steps.versao.outputs.versao }}-windows
@@ -140,37 +149,30 @@ jobs:
             PC/pontos/lista-de-tarefas-pc-v*.zip
             PC/pontos/lista-de-tarefas-pc-v*-arquivos.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
-  # Único job com permissão de escrita. Publica o executável quando a versão do PC ainda não tem Release.
-  publicar-pc:
-    needs: exe
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      VERSAO: ${{ needs.exe.outputs.versao }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Baixar o executável gerado
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: lista-de-tarefas-pc-v${{ needs.exe.outputs.versao }}-windows
-          path: release
-
+      # Único passo que usa o token de escrita. Publica o executável quando a versão do PC ainda não tem Release.
+      # O Release nasce como rascunho e só é publicado depois do envio completo (um build cancelado no meio
+      # não deixa um Release pela metade; o rascunho velho é apagado na próxima tentativa).
       - name: Publicar o Release do PC quando a versão for nova
+        if: github.ref == 'refs/heads/main'
+        env:
+          VERSAO: ${{ steps.versao.outputs.versao }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           TAG="pc-v$VERSAO"
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "O Release $TAG já existe; nada a publicar (o executável ficou como artefato)." | tee -a "$GITHUB_STEP_SUMMARY"
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" > /dev/null 2>&1; then
+            echo "O Release $TAG já existe; nada a publicar." | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            # --latest=false: o Release "mais recente" continua sendo o do APK (é nele que o celular procura).
-            gh release create "$TAG" release/*.zip release/*-arquivos.json --target "$GITHUB_SHA" --latest=false \
+            for ID in $(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.draft and .tag_name==\"$TAG\") | .id"); do
+              gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+            done
+            gh release create "$TAG" lista-de-tarefas-pc-v*.zip lista-de-tarefas-pc-v*-arquivos.json --draft --target "$GITHUB_SHA" \
               --title "Lista de Tarefas para PC v$VERSAO" \
               --notes "Programa do PC (Windows). Extraia o zip por cima da pasta onde está o \"Lista de tarefas.exe\": seus dados (dados.json, imagens) não estão no zip e não são alterados. As novidades estão em PC/pontos/HISTORICO.md."
+            # --latest=false: o Release "mais recente" continua sendo o do APK (é nele que o celular procura).
+            gh release edit "$TAG" --draft=false --latest=false
             echo "Release publicado: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
