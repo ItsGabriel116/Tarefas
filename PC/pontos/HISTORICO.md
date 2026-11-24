@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.1 — datas digitadas só com números
+
+- **Datas mais flexíveis:** ao pausar uma tarefa ou marcar a primeira vez de uma tarefa por intervalo, a data também vale digitada só com números (`26122026`, `261226` ou `2612`, que usa o ano atual), além de `26/12/2026`. É a mesma regra do celular, que ganhou a correção da pausa na versão 2.3.2.
+
 ## PC 2.7.0 — tema Cyberpunk igual ao do celular
 
 - **Cartões com os cantos cortados:** no tema Cyberpunk, os cartões das tarefas e recompensas têm os cantos cortados em diagonal e um contorno vermelho fino, como no celular (antes eram arredondados como nos outros temas).
