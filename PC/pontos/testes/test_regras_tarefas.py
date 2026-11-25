@@ -142,6 +142,33 @@ class DataBrTests(unittest.TestCase):
             self.assertEqual(regras.mascara_data_br(texto), texto)
         self.assertEqual(regras.mascara_data_br(None), "")
 
+    def test_digitando_tecla_por_tecla_como_no_campo_do_celular(self):
+        """O campo roda a máscara a cada tecla, sobre o texto que já tem barras (era o defeito do 2.3.2)."""
+        valor, vistos = "", []
+        for tecla in "26112026":
+            valor = regras.mascara_data_br(valor + tecla)
+            vistos.append(valor)
+        self.assertEqual(vistos, ["2", "26", "26/1", "26/11", "26/11/2", "26/11/20", "26/11/202", "26/11/2026"])
+        self.assertEqual(regras.parse_data_br(valor), date(2026, 11, 26))
+        self.assertEqual(regras.mascara_data_br(valor + "9"), "26/11/2026")  # passou de 8 dígitos: não entra
+
+    def test_apagando_tecla_por_tecla(self):
+        valor, vistos = "26/11/2026", []
+        while valor:
+            valor = regras.mascara_data_br(valor[:-1])
+            vistos.append(valor)
+        self.assertEqual(vistos, ["26/11/202", "26/11/20", "26/11/2", "26/11", "26/1", "26", "2", ""])
+
+    def test_barras_fora_do_lugar_ainda_viram_data(self):
+        self.assertEqual(regras.parse_data_br("26/112026"), date(2026, 11, 26))
+        self.assertEqual(regras.parse_data_br("26/11/20 26"), date(2026, 11, 26))
+        self.assertEqual(regras.mascara_data_br("26/112026"), "26/11/2026")
+
+    def test_data_digitada_a_mao_com_barras_curtas_nao_e_estragada(self):
+        self.assertEqual(regras.mascara_data_br("2/6/2026"), "2/6/2026")
+        self.assertEqual(regras.mascara_data_br("2/"), "2/")
+        self.assertEqual(regras.parse_data_br("2/6/2026"), date(2026, 6, 2))
+
     def test_mascara_e_parse_juntos_dao_a_data_digitada(self):
         self.assertEqual(regras.parse_data_br(regras.mascara_data_br("26122026")), date(2026, 12, 26))
 
