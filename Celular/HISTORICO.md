@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.3.3 — barras da data em todas as teclas
+
+- **Correção (Pausar tarefa):** no 2.3.2 a barra só entrava depois do dia (`26/112026`), e a data continuava sendo recusada. Agora as barras são refeitas a cada tecla (`26/11/2026`), também ao apagar, e uma data com as barras fora do lugar, como `26/112026`, também é entendida.
+
 ## 2.3.2 — datas digitadas só com números
 
 - **Correção (Pausar tarefa):** o campo "Ou até a data" recusava a data digitada no teclado numérico (que não tem a barra), com o aviso "Digite a data como dd/mm/aaaa", e a tarefa não pausava. Agora as barras entram sozinhas enquanto você digita (`26122026` vira `26/12/2026`), e a data também vale se vier só com números ou com `-` e `.`.

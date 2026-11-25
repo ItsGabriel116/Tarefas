@@ -253,15 +253,7 @@ UNIDADES = ("dias", "semanas", "meses")
 _UNIDADE_SING = {"dias": "dia", "semanas": "semana", "meses": "mês"}
 
 
-def parse_data_br(texto):
-    """Lê 'dd/mm/aaaa' (ou 'dd/mm', no ano atual). Retorna date ou None.
-    Também aceita só os números, como sai do teclado numérico do celular: '26122026', '261226' e '2612'."""
-    texto = (texto or "").strip().replace("-", "/").replace(".", "/").replace(" ", "")
-    if texto.isdigit():
-        if len(texto) in (6, 8):
-            texto = f"{texto[:2]}/{texto[2:4]}/{texto[4:]}"
-        elif len(texto) == 4:
-            texto = f"{texto[:2]}/{texto[2:]}"
+def _ler_data_br(texto):
     for formato in ("%d/%m/%Y", "%d/%m/%y"):
         try:
             return datetime.strptime(texto, formato).date()
@@ -274,18 +266,41 @@ def parse_data_br(texto):
         return None
 
 
-def mascara_data_br(texto):
-    """Põe as barras sozinho enquanto se digita só números: '2612' -> '26/12', '26122026' -> '26/12/2026'.
-    Texto que já tem barras, traços ou pontos fica como está (o parse_data_br entende)."""
-    texto = texto or ""
-    if not texto.isdigit():
+def _barras_nos_numeros(texto):
+    """'26112026' ou '26/112026' (barras fora do lugar) -> '26/11/2026'; '2612' -> '26/12'. Outro texto volta igual."""
+    if not re.fullmatch(r"[0-9/]+", texto):
         return texto
-    texto = texto[:8]
-    if len(texto) > 4:
-        return f"{texto[:2]}/{texto[2:4]}/{texto[4:]}"
-    if len(texto) > 2:
-        return f"{texto[:2]}/{texto[2:]}"
+    d = texto.replace("/", "")
+    if len(d) in (6, 8):
+        return f"{d[:2]}/{d[2:4]}/{d[4:]}"
+    if len(d) == 4:
+        return f"{d[:2]}/{d[2:]}"
     return texto
+
+
+def parse_data_br(texto):
+    """Lê 'dd/mm/aaaa' (ou 'dd/mm', no ano atual). Retorna date ou None.
+    Também aceita só os números, como sai do teclado numérico do celular ('26122026', '261226', '2612'),
+    e barras fora do lugar ('26/112026')."""
+    texto = (texto or "").strip().replace("-", "/").replace(".", "/").replace(" ", "")
+    return _ler_data_br(texto) or _ler_data_br(_barras_nos_numeros(texto))
+
+
+def mascara_data_br(texto):
+    """Refaz as barras a cada tecla no campo de data: '2612' -> '26/12', '26/112' -> '26/11/2', '26112026' -> '26/11/2026'.
+    Serve também ao apagar ('26/11/' -> '26/11'). Datas digitadas à mão com barras curtas ('2/6/2026'), ou com
+    traço, ponto ou espaço, ficam como estão (o parse_data_br entende)."""
+    texto = texto or ""
+    if not re.fullmatch(r"[0-9/]*", texto):
+        return texto
+    if any(len(parte) < 2 for parte in texto.split("/")[:-1]):
+        return texto
+    d = texto.replace("/", "")[:8]
+    if len(d) > 4:
+        return f"{d[:2]}/{d[2:4]}/{d[4:]}"
+    if len(d) > 2:
+        return f"{d[:2]}/{d[2:]}"
+    return d
 
 
 def fmt_data_br(dia):

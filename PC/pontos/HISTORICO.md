@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.2 — datas com barras fora do lugar
+
+- **Datas mais flexíveis:** o leitor de datas também entende barras fora do lugar (`26/112026`), além de `26/12/2026` e só números. Acompanha a correção da máscara de data do celular (2.3.3).
+
 ## PC 2.7.1 — datas digitadas só com números
 
 - **Datas mais flexíveis:** ao pausar uma tarefa ou marcar a primeira vez de uma tarefa por intervalo, a data também vale digitada só com números (`26122026`, `261226` ou `2612`, que usa o ano atual), além de `26/12/2026`. É a mesma regra do celular, que ganhou a correção da pausa na versão 2.3.2.
