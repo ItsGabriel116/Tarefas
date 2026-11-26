@@ -14,4 +14,8 @@ from app import App
 if __name__ == "__main__":
     if wifi_sync.pedir_abrir():  # já existe uma cópia aberta; solicita que ela mostre a janela
         sys.exit(0)
-    App().mainloop()
+    app = App()
+    if "--medir-reabertura" in sys.argv:  # diagnóstico do quadro preto ao reabrir a janela (ver medicao_reabertura.py)
+        import medicao_reabertura
+        medicao_reabertura.agendar(app)
+    app.mainloop()
