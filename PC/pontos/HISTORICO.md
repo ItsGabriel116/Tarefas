@@ -2,6 +2,13 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.3 — medir o quadro preto ao reabrir a janela
+
+- **Medição, não palpite:** as correções anteriores do quadro preto (1.2.x a 2.x) foram deduções sem medida, e na gravação de 26/11/2026 a janela ainda reaparece com 1 quadro completo, ~0,3 s preta e pintada em pedaços. Para escolher a causa com dados, o programa ganhou um modo de diagnóstico: `--medir-reabertura`.
+- **Como usar:** feche o programa e abra com `python main.py --medir-reabertura` (ou `"Lista de tarefas.exe" --medir-reabertura`). Ele esconde e reabre a própria janela de cinco jeitos (3 vezes cada, ~30 s no total; não mexa no mouse nem no teclado), fotografa a tela a cada reabertura e grava `medicao_reabertura.txt` ao lado do `log.txt`, abrindo o arquivo no fim. O resultado diz qual jeito não pisca.
+- **Uso normal:** nada muda. O modo só existe com essa opção.
+- **Testes:** `test_medicao_reabertura.py` (as contas e o relatório, sem precisar de tela).
+
 ## PC 2.7.2 — datas com barras fora do lugar
 
 - **Datas mais flexíveis:** o leitor de datas também entende barras fora do lugar (`26/112026`), além de `26/12/2026` e só números. Acompanha a correção da máscara de data do celular (2.3.3).

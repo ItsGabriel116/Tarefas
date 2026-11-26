@@ -35,6 +35,7 @@ icone.py
 LEIA-ME.md
 lembrete_pc.py
 main.py
+medicao_reabertura.py
 pacote.py
 partes_pc.py
 regras.py
@@ -63,6 +64,7 @@ testes/test_imagens_prontas.py
 testes/test_lembrete_bandeja.py
 testes/test_levar_nucleo.py
 testes/test_manutencao.py
+testes/test_medicao_reabertura.py
 testes/test_novidades_pc.py
 testes/test_nucleo.py
 testes/test_partes_pc.py
