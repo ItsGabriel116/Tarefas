@@ -243,10 +243,29 @@ class OpacidadeTests(unittest.TestCase):
         import re
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for caminho in glob.glob(os.path.join(raiz, "*.py")):
+            if os.path.basename(caminho) == "medicao_reabertura.py":  # exceção: ver o teste abaixo
+                continue
             with open(caminho, encoding="utf-8") as f:
                 texto = f.read()
             codigo = "\n".join(l for l in texto.splitlines() if not l.lstrip().startswith("#"))
             self.assertIsNone(re.search(r'["\']-alpha["\']', codigo), os.path.basename(caminho))
+
+    def test_so_a_medicao_usa_transparencia_e_so_com_a_opcao_de_diagnostico(self):
+        """O modo --medir-reabertura testa o -alpha de propósito (é uma das estratégias medidas). A exceção só vale
+        enquanto esse módulo for chamado apenas pelo main.py, atrás da opção; no uso normal nada o importa."""
+        import glob
+        import os
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for caminho in glob.glob(os.path.join(raiz, "*.py")):
+            nome = os.path.basename(caminho)
+            if nome in ("medicao_reabertura.py", "main.py"):
+                continue
+            with open(caminho, encoding="utf-8") as f:
+                self.assertNotIn("medicao_reabertura", f.read(), nome)
+        with open(os.path.join(raiz, "main.py"), encoding="utf-8") as f:
+            main = f.read()
+        self.assertIn('if "--medir-reabertura" in sys.argv', main)
+        self.assertLess(main.index('if "--medir-reabertura" in sys.argv'), main.index("import medicao_reabertura"))
 
 
 class BaseFalsaDoCustomTkinter:
