@@ -4,6 +4,7 @@ import atalho_global
 import atualizador_pc
 import bandeja
 import lembrete_pc
+from janela_oculta import JanelaOculta
 import som
 import customtkinter as ctk
 from ui_base import cor_destaque
@@ -107,6 +108,7 @@ class AppCoreMixin:
         self.bind("<Map>", self._anotar_mapa, add="+")  # cada vez que a janela é (re)exibida
         self.bind("<Unmap>", self._anotar_mapa, add="+")  # ... ou escondida
         self._posicao_janela = None  # (x, y) de quando foi escondida na bandeja; None = centralizar
+        self._janela_oculta = JanelaOculta(self)  # esconder na bandeja sem descartar o desenho (sem o quadro preto)
         self._esconder_ate_pronta()
         self.title(TITULO)
         self.geometry("1080x720")  # só o tamanho; a posição é de _na_tela
@@ -444,7 +446,7 @@ class AppCoreMixin:
             return None
         if self._bandeja is not None and self._bandeja.notificar(TITULO, mensagem):
             return "bandeja"
-        if self._ui_construida and self.winfo_viewable():
+        if self._ui_construida and self._visivel_para_o_usuario():
             self._avisar(mensagem, ms=15000)
             self.bell()
             return "janela"
@@ -580,7 +582,7 @@ class AppCoreMixin:
         mensagem = lembrete_pc.texto_tarefas(tarefas)
         if self._bandeja is not None and self._bandeja.notificar(TITULO, mensagem):
             return "bandeja"
-        if self._ui_construida and self.winfo_viewable():
+        if self._ui_construida and self._visivel_para_o_usuario():
             self._avisar(mensagem, ms=15000)
             self.bell()
             return "janela"
@@ -673,6 +675,11 @@ class AppCoreMixin:
         """Reabre a janela escondida (bandeja) sem mostrar o quadro preto: o Windows descarta o desenho da janela
         escondida, e reexibi-la à vista deixava ~0,25 s de caixas pretas enquanto o Tk repintava tudo. Então ela volta
         fora da tela, o Tk pinta, e só depois entra na posição. Janela já visível: nada a fazer."""
+        if self._janela_oculta.escondida:  # escondida por _esconder_na_bandeja: segue pintada, só falta aparecer
+            self._na_tela()
+            self.update_idletasks()  # a posição vale antes de a janela aparecer
+            self._janela_oculta.mostrar()
+            return
         if self.state() != "withdrawn":
             self.deiconify()
             if self._esta_fora_da_tela():  # reaberta no meio da abertura: não deixar a janela fora da vista
@@ -688,6 +695,20 @@ class AppCoreMixin:
             self._na_tela()
             self.deiconify()
 
+    def _esconder_na_bandeja(self):
+        """Esconde a janela com a bandeja ligada. O withdraw() faz o Windows descartar o desenho, e reabrir a janela
+        mostrava ~1 s de quadro preto e meio pintado (medido em 26/11/2026). Por isso ela só é encoberta (cloak do
+        DWM) e levada para fora da tela, sem deixar de existir; reabrir é instantâneo. Sem cloak (outro sistema,
+        --sem-cloak, falha do DWM), volta ao withdraw() de sempre."""
+        if self._janela_oculta.esconder():
+            self._fora_da_tela()
+        else:
+            self.withdraw()
+
+    def _visivel_para_o_usuario(self):
+        """winfo_viewable() com a janela encoberta continua verdadeiro; para avisos e animações ela está escondida."""
+        return bool(self.winfo_viewable()) and not self._janela_oculta.escondida
+
     def _fechar(self):
         """O X da janela: com a bandeja ligada só esconde (o programa segue sincronizando); senão encerra."""
         if self._bandeja is not None and self._bandeja.ativa:
@@ -697,7 +718,7 @@ class AppCoreMixin:
                     self._posicao_janela = (self.winfo_x(), self.winfo_y())
             except tk.TclError:
                 logging.debug("Não foi possível guardar a posição da janela", exc_info=True)
-            self.withdraw()
+            self._esconder_na_bandeja()
             return
         self._sair()
 
