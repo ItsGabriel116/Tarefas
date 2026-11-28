@@ -2,6 +2,14 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.5 — minimizar e restaurar sem o quadro preto
+
+- **O quadro preto vinha da minimização, não do fechar para a bandeja.** No vídeo de 28/11/2026 o mouse clica duas vezes no botão do programa na barra de tarefas: o 1º clique minimiza, o 2º restaura, e a janela volta preta e pintada aos pedaços por ~0,25 s. Minimizar de verdade faz o Windows descartar o desenho da janela, como o `withdraw()`. A correção da 2.7.4 (cloak) só valia para o X com a bandeja ligada, por isso o defeito continuou.
+- **Agora minimizar não minimiza.** O programa pega o pedido de minimizar (o botão da janela e o botão da barra de tarefas mandam `SC_MINIMIZE`) e leva a janela para fora da tela, sem deixá-la de existir: o desenho fica. O botão continua na barra de tarefas; clicar nele (ou Alt+Tab, ou a bandeja, ou o atalho global) ativa a janela, e ela volta já pintada para a posição de antes. Janela maximizada continua minimizando do jeito do Windows.
+- **Como conferir:** `log.txt` registra "Janela minimizada sem descartar o desenho" e "Janela restaurada da minimização, já pintada". E o `--medir-reabertura` ganhou a estratégia `minimizar_falso` (comparar com `minimizar`, o minimizar do Windows).
+- **Desligar à força:** `--sem-minimizar-falso` (ou `--sem-cloak`, que desliga o cloak também).
+- **Testes:** `InterceptadorMinimizarTests` e os casos de minimizar em `test_abertura.py`.
+
 ## PC 2.7.4 — reabrir a janela sem o quadro preto
 
 - **Correção do quadro preto ao reabrir pela bandeja** (medida no Windows, 26/11/2026): esconder a janela com `withdraw()` faz o Windows descartar o desenho dela, e reabrir deixava ~1 s de janela à vista, preta e pintada aos pedaços (26 de 26 quadros por segundo ruins). Agora, ao fechar para a bandeja, a janela é só *encoberta* pelo DWM (cloak) e levada para fora da tela, sem deixar de existir; o botão dela sai da barra de tarefas e o foco passa para a barra. Reabrir leva 1 a 8 ms e nenhum quadro ruim (cloak e fora da tela, medidos antes).

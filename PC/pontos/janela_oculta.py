@@ -12,6 +12,13 @@ fora da tela. Aqui os dois se juntam:
 
 Se algo disso falhar (Windows antigo, sem DWM, outro sistema), esconder() devolve False e quem chama volta ao
 withdraw() de sempre. Com --sem-cloak na linha de comando o recurso fica desligado.
+
+MINIMIZAR: o quadro preto também aparece ao minimizar e restaurar pelo botão da barra de tarefas (vídeo de
+28/11/2026: dois cliques seguidos no botão, janela de volta preta e pintada aos pedaços por ~0,25 s). Minimizar de
+verdade faz o Windows descartar o desenho, como o withdraw(). Por isso o InterceptadorMinimizar pega o pedido de
+minimizar (WM_SYSCOMMAND/SC_MINIMIZE, que a barra de tarefas e o botão da janela mandam) e, em vez de minimizar,
+leva a janela para fora da tela sem deixá-la de existir (medido: sem quadro ruim). O botão continua na barra;
+clicar nele ativa a janela (WM_ACTIVATE), e aí ela volta para a posição de antes.
 """
 import logging
 import sys
@@ -152,3 +159,119 @@ class JanelaOculta:
             self._api.aba_da_barra(hwnd, True)
         except Exception:
             logging.info("Não foi possível devolver o botão da janela à barra de tarefas", exc_info=True)
+
+
+# --- minimizar sem descartar o desenho --------------------------------------------------------------------------
+WM_SYSCOMMAND = 0x0112
+SC_MINIMIZE = 0xF020
+WM_ACTIVATE = 0x0006
+GWLP_WNDPROC = -4
+
+
+class _ApiSubclasse:
+    """Troca o procedimento da janela (WNDPROC) por uma função Python que pode engolir mensagens."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self._ct = ctypes
+        lresult = ctypes.c_ssize_t
+        self._tipo = ctypes.WINFUNCTYPE(lresult, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        u = self._user32 = ctypes.windll.user32
+        u.GetParent.restype = wintypes.HWND
+        u.GetParent.argtypes = [wintypes.HWND]
+        u.FindWindowW.restype = wintypes.HWND
+        u.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        u.SetForegroundWindow.argtypes = [wintypes.HWND]
+        u.CallWindowProcW.restype = lresult
+        u.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        self._definir = getattr(u, "SetWindowLongPtrW", None) or u.SetWindowLongW
+        self._definir.restype = ctypes.c_void_p
+        self._definir.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+        self._hwnd = None
+        self._antigo = None
+        self._callback = None  # precisa ficar guardado, senão o Python o descarta e o Windows chama o vazio
+
+    def instalar(self, winfo_id, processar):
+        hwnd = self._user32.GetParent(winfo_id) or winfo_id
+        user32, antigo = self._user32, [None]
+
+        def procedimento(h, msg, wparam, lparam):
+            try:
+                if processar(msg, wparam):
+                    return 0
+            except Exception:  # uma exceção aqui engoliria a mensagem: sempre cai no procedimento de antes
+                logging.exception("Erro ao tratar a mensagem %#x da janela", msg)
+            return user32.CallWindowProcW(antigo[0], h, msg, wparam, lparam)
+
+        callback = self._tipo(procedimento)
+        anterior = self._definir(hwnd, GWLP_WNDPROC, self._ct.cast(callback, self._ct.c_void_p))
+        if not anterior:
+            raise OSError("SetWindowLongPtr não devolveu o procedimento anterior da janela")
+        antigo[0] = anterior
+        self._hwnd, self._antigo, self._callback = hwnd, anterior, callback
+
+    def remover(self):
+        if self._hwnd and self._antigo:
+            self._definir(self._hwnd, GWLP_WNDPROC, self._antigo)
+
+    def foco_na_barra(self):
+        barra = self._user32.FindWindowW("Shell_TrayWnd", None)
+        if barra:
+            self._user32.SetForegroundWindow(barra)
+
+
+class InterceptadorMinimizar:
+    """Troca "minimizar" por "levar para fora da tela" (feito por ao_minimizar) e volta quando a janela é ativada."""
+
+    def __init__(self, app, ao_minimizar, ao_ativar, api=None, argv=None):
+        self._app = app
+        self._ao_minimizar = ao_minimizar
+        self._ao_ativar = ao_ativar
+        self.instalado = False
+        self.tentou = False
+        self._api = None
+        if any(a in ("--sem-cloak", "--sem-minimizar-falso") for a in (sys.argv if argv is None else argv)):
+            return
+        if api is not None:
+            self._api = api
+        elif sys.platform.startswith("win"):
+            try:
+                self._api = _ApiSubclasse()
+            except Exception:
+                logging.info("Interceptar o minimizar não é possível neste Windows", exc_info=True)
+
+    def instalar(self):
+        """Só uma tentativa por execução (a janela precisa já ter aparecido, senão não há janela-mãe do Tk ainda)."""
+        if self.tentou or self._api is None:
+            return self.instalado
+        self.tentou = True
+        try:
+            self._api.instalar(self._app.winfo_id(), self.processar)
+            self.instalado = True
+            logging.info("Minimizar sem o quadro preto: ativo")
+        except Exception:
+            logging.info("Não foi possível interceptar o minimizar; vale o do Windows", exc_info=True)
+        return self.instalado
+
+    def processar(self, msg, wparam):
+        """True = a mensagem foi tratada aqui e não deve seguir para o Windows."""
+        if msg == WM_SYSCOMMAND and (wparam & 0xFFF0) == SC_MINIMIZE:
+            if self._ao_minimizar():
+                try:
+                    self._api.foco_na_barra()  # a janela não pode seguir ativa, invisível, engolindo o teclado
+                except Exception:
+                    logging.info("Não foi possível passar o foco para a barra de tarefas", exc_info=True)
+                return True
+            return False
+        if msg == WM_ACTIVATE and (wparam & 0xFFFF) != 0:  # WA_ACTIVE ou WA_CLICKACTIVE
+            self._ao_ativar()
+        return False
+
+    def remover(self):
+        if self.instalado:
+            try:
+                self._api.remover()
+            except Exception:
+                logging.info("Não foi possível devolver o procedimento original da janela", exc_info=True)
+            self.instalado = False
