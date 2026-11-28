@@ -69,7 +69,7 @@ class RelatorioTests(unittest.TestCase):
         self.assertIn("atual: pisca", texto)
         self.assertIn("cloak: SEM PISCA", texto)
         self.assertNotIn("minimizar", texto)  # não medida: não aparece
-        self.assertTrue(set(m.ESTRATEGIAS) >= {"atual", "cloak", "alfa"})
+        self.assertTrue(set(m.ESTRATEGIAS) >= {"atual", "withdraw", "cloak", "alfa"})
 
     def test_alfa_e_a_ultima_estrategia(self):
         """Ela liga o estilo de janela transparente; medida antes, estragaria as outras."""

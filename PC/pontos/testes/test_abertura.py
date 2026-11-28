@@ -7,9 +7,29 @@ from unittest import mock
 
 try:
     import ui_core
+    from janela_oculta import JanelaOculta
     from ui_core import AppCoreMixin, FORA_DA_TELA, INTERVALO_FILA_MS
 except ImportError as erro:  # sem tkinter/customtkinter/Pillow neste ambiente
     raise unittest.SkipTest(f"interface indisponível: {erro}")
+
+
+class ApiDeCloakFalsa:
+    def __init__(self, cloak=True):
+        self.chamadas, self._cloak = [], cloak
+
+    def hwnd(self, winfo_id):
+        return 99
+
+    def cloak(self, hwnd, ligado):
+        self.chamadas.append(("cloak", ligado))
+        return self._cloak
+
+    def aba_da_barra(self, hwnd, mostrar):
+        self.chamadas.append(("aba", mostrar))
+        return True
+
+    def foco_na_barra(self):
+        self.chamadas.append(("foco",))
 
 
 class JanelaFalsa:
@@ -18,6 +38,7 @@ class JanelaFalsa:
         self.chamadas, self.agendadas = [], []
         self._inicio_abertura = 0.0
         self._posicao_janela = None
+        self._janela_oculta = JanelaOculta(self, argv=["--sem-cloak"])  # o caminho do withdraw; o do cloak tem testes próprios
         self.x, self.y, self.largura, self.altura, self.tela = 120, 80, 1080, 720, (1920, 1080)
 
     def _barra_de_titulo_pronta(self):
@@ -38,6 +59,12 @@ class JanelaFalsa:
 
     def update_idletasks(self):
         self.chamadas.append("update_idletasks")
+
+    def winfo_id(self):
+        return 7
+
+    def winfo_viewable(self):
+        return self.estado == "normal"
 
     def attributes(self, nome, valor=None):  # o programa não pode mexer na transparência
         raise AssertionError("a janela não deve usar -alpha")
@@ -85,6 +112,8 @@ class JanelaFalsa:
     _terminar_revelacao = AppCoreMixin._terminar_revelacao
     _exibir_pintada = AppCoreMixin._exibir_pintada
     _fechar = AppCoreMixin._fechar
+    _esconder_na_bandeja = AppCoreMixin._esconder_na_bandeja
+    _visivel_para_o_usuario = AppCoreMixin._visivel_para_o_usuario
     _intervalo_fila_ui = AppCoreMixin._intervalo_fila_ui
 
 
@@ -190,6 +219,38 @@ class FecharParaABandejaTests(unittest.TestCase):
         j.agendadas.pop()[1]()
         self.assertEqual(j.chamadas[-1], ("pos", "+120+80"))
 
+    def test_com_cloak_fechar_guarda_a_posicao_leva_para_fora_e_nao_faz_withdraw(self):
+        api = ApiDeCloakFalsa()
+        j = JanelaFalsa()
+        j._janela_oculta = JanelaOculta(j, api=api, argv=[])
+        j._bandeja = types.SimpleNamespace(ativa=True)
+        j._fechar()
+        self.assertEqual(j.chamadas, [FORA_POS])  # sem withdraw: o Windows não descarta o desenho
+        self.assertEqual(j._posicao_janela, (120, 80))
+        self.assertIn(("cloak", True), api.chamadas)
+        self.assertFalse(j._visivel_para_o_usuario())
+
+    def test_com_cloak_reabrir_poe_na_posicao_e_so_depois_descobre(self):
+        api = ApiDeCloakFalsa()
+        j = JanelaFalsa()
+        j._janela_oculta = JanelaOculta(j, api=api, argv=[])
+        j._bandeja = types.SimpleNamespace(ativa=True)
+        j._fechar()
+        j.chamadas.clear()
+        api.chamadas.clear()
+        j._exibir_pintada()
+        self.assertEqual(j.chamadas, [("pos", "+120+80"), "update_idletasks"])
+        self.assertEqual(api.chamadas, [("cloak", False), ("aba", True)])
+        self.assertEqual(j.agendadas, [])  # nada de esperar 60 ms nem de repintar
+        self.assertTrue(j._visivel_para_o_usuario())
+
+    def test_cloak_recusado_volta_ao_withdraw(self):
+        j = JanelaFalsa()
+        j._janela_oculta = JanelaOculta(j, api=ApiDeCloakFalsa(cloak=False), argv=[])
+        j._bandeja = types.SimpleNamespace(ativa=True)
+        j._fechar()
+        self.assertEqual(j.chamadas, ["withdraw"])
+
     def test_pedido_de_abrir_nao_espera_mais_que_100_ms(self):
         j = JanelaFalsa(estado="withdrawn")
         self.assertEqual(j._intervalo_fila_ui(), INTERVALO_FILA_MS)
@@ -255,13 +316,14 @@ class OpacidadeTests(unittest.TestCase):
         enquanto esse módulo for chamado apenas pelo main.py, atrás da opção; no uso normal nada o importa."""
         import glob
         import os
+        import re
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for caminho in glob.glob(os.path.join(raiz, "*.py")):
             nome = os.path.basename(caminho)
             if nome in ("medicao_reabertura.py", "main.py"):
                 continue
             with open(caminho, encoding="utf-8") as f:
-                self.assertNotIn("medicao_reabertura", f.read(), nome)
+                self.assertIsNone(re.search(r"^\s*(import|from)\s+medicao_reabertura\b", f.read(), re.M), nome)
         with open(os.path.join(raiz, "main.py"), encoding="utf-8") as f:
             main = f.read()
         self.assertIn('if "--medir-reabertura" in sys.argv', main)

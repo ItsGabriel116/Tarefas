@@ -9,7 +9,9 @@ tela do Radeon faz) e conta, em cada reabertura, por quanto tempo a janela ficou
 medicao_reabertura.txt ao lado do log.txt e abre o arquivo. Nada disso roda no uso normal.
 
 As estratégias:
-  atual            esconde (withdraw) e reabre pelo mesmo caminho do programa (fora da tela e depois na posição);
+  atual            o que o programa faz ao fechar para a bandeja e reabrir (cloak + fora da tela, ou withdraw se o cloak
+                   não estiver disponível);
+  withdraw         o jeito antigo: esconde (withdraw) e reabre fora da tela e depois na posição (comparação);
   so_fora_da_tela  não esconde: só leva a janela para fora da vista e traz de volta (diagnóstico: continua na barra);
   minimizar        iconify / deiconify;
   cloak            "esconde" pelo DWM (DWMWA_CLOAK): a janela segue existindo e pintada, mas some da tela;
@@ -21,7 +23,7 @@ import sys
 import threading
 import time
 
-ESTRATEGIAS = ("atual", "so_fora_da_tela", "minimizar", "cloak", "alfa")
+ESTRATEGIAS = ("atual", "withdraw", "so_fora_da_tela", "minimizar", "cloak", "alfa")
 RODADAS = 3
 ESPERA_INICIAL_MS = 2500       # a janela precisa estar aberta e pintada antes de fotografar a referência
 ESPERA_ESCONDIDA_MS = 700      # tempo com a janela escondida antes de reabrir
@@ -163,6 +165,9 @@ class Medicao:
         app, est = self.app, self.estrategia
         if est == "atual":
             app._posicao_janela = self.posicao
+            app._esconder_na_bandeja()
+        elif est == "withdraw":
+            app._posicao_janela = self.posicao
             app.withdraw()
         elif est == "so_fora_da_tela":
             app.wm_geometry(f"+{FORA_DA_TELA}+{FORA_DA_TELA}")
@@ -177,7 +182,7 @@ class Medicao:
     def _exibir(self):
         app, est = self.app, self.estrategia
         x, y = self.posicao
-        if est == "atual":
+        if est in ("atual", "withdraw"):
             app._exibir_pintada()
         elif est == "so_fora_da_tela":
             app.wm_geometry(f"+{x}+{y}")
@@ -192,6 +197,12 @@ class Medicao:
 
     def _restaurar(self):
         app = self.app
+        try:
+            if app._janela_oculta.escondida:  # a estratégia "atual" encobriu a janela: reabre pelo caminho do programa
+                app._na_tela()
+                app._janela_oculta.mostrar()
+        except Exception:
+            logging.debug("Medição: não foi possível reabrir a janela encoberta", exc_info=True)
         try:
             self._cloak(False)
         except Exception:
