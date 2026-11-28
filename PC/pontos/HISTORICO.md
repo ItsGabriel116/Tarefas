@@ -2,6 +2,14 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.4 — reabrir a janela sem o quadro preto
+
+- **Correção do quadro preto ao reabrir pela bandeja** (medida no Windows, 26/11/2026): esconder a janela com `withdraw()` faz o Windows descartar o desenho dela, e reabrir deixava ~1 s de janela à vista, preta e pintada aos pedaços (26 de 26 quadros por segundo ruins). Agora, ao fechar para a bandeja, a janela é só *encoberta* pelo DWM (cloak) e levada para fora da tela, sem deixar de existir; o botão dela sai da barra de tarefas e o foco passa para a barra. Reabrir leva 1 a 8 ms e nenhum quadro ruim (cloak e fora da tela, medidos antes).
+- **Se não der certo** (Windows sem cloak, falha do DWM) o programa volta sozinho ao `withdraw()` de antes. Para desligar à força, abra com `--sem-cloak`.
+- **Avisos e animações** (aviso de tarefas, resumo da semana, moeda voando) tratam a janela encoberta como escondida, como antes.
+- **Continua valendo** o `--medir-reabertura`, que agora serve para conferir o resultado: a estratégia `atual` mede o novo comportamento e a `withdraw`, o jeito antigo, para comparar.
+- **Testes:** `test_janela_oculta.py`.
+
 ## PC 2.7.3 — medir o quadro preto ao reabrir a janela
 
 - **Medição, não palpite:** as correções anteriores do quadro preto (1.2.x a 2.x) foram deduções sem medida, e na gravação de 26/11/2026 a janela ainda reaparece com 1 quadro completo, ~0,3 s preta e pintada em pedaços. Para escolher a causa com dados, o programa ganhou um modo de diagnóstico: `--medir-reabertura`.

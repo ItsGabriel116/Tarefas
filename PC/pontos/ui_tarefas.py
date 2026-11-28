@@ -666,7 +666,7 @@ class TarefasMixin:
         if not ANIMAR_MOEDA or origem is None:
             return
         try:
-            if not self.winfo_viewable() or getattr(self, "_moedas_voando", 0) >= 3:
+            if not self._visivel_para_o_usuario() or getattr(self, "_moedas_voando", 0) >= 3:
                 return
             alvo = self.lbl_pontos
             x0, y0 = origem[0] - self.winfo_rootx() - 11, origem[1] - self.winfo_rooty() - 11

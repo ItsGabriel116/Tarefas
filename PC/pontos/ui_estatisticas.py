@@ -121,7 +121,7 @@ class EstatisticasMixin:
             return None
         self._wifi_cfg["resumo_semana_visto"] = inicio.isoformat()
         salvar_configuracao(self._wifi_cfg_caminho, self._wifi_cfg)
-        if self._ui_construida and self.winfo_viewable():
+        if self._ui_construida and self._visivel_para_o_usuario():
             return self._janela_resumo_semana(inicio)
         if self._bandeja is not None:
             linhas = self.dados.texto_resumo_da_semana(r)
