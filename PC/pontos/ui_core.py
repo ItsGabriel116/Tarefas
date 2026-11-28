@@ -4,7 +4,7 @@ import atalho_global
 import atualizador_pc
 import bandeja
 import lembrete_pc
-from janela_oculta import JanelaOculta
+from janela_oculta import InterceptadorMinimizar, JanelaOculta
 import som
 import customtkinter as ctk
 from ui_base import cor_destaque
@@ -109,6 +109,8 @@ class AppCoreMixin:
         self.bind("<Unmap>", self._anotar_mapa, add="+")  # ... ou escondida
         self._posicao_janela = None  # (x, y) de quando foi escondida na bandeja; None = centralizar
         self._janela_oculta = JanelaOculta(self)  # esconder na bandeja sem descartar o desenho (sem o quadro preto)
+        self._minimizada_falsa = False  # minimizada por _minimizar_sem_preto: fora da tela, ainda "normal" para o Windows
+        self._interceptador = InterceptadorMinimizar(self, self._minimizar_sem_preto, self._ao_ativar_janela)
         self._esconder_ate_pronta()
         self.title(TITULO)
         self.geometry("1080x720")  # só o tamanho; a posição é de _na_tela
@@ -345,6 +347,7 @@ class AppCoreMixin:
         fechar_tela_de_abertura()
         logging.info("Janela visível %.0f ms depois de iniciar%s", (time.perf_counter() - self._inicio_abertura) * 1000,
                      _texto_desde_o_processo())
+        self._instalar_interceptador()
 
     def _registrar_estado_da_abertura(self):
         """Linha de diagnóstico no log: se a transparência ainda estava ligada e quantas tarefas do Tk estavam à espera."""
@@ -665,6 +668,7 @@ class AppCoreMixin:
         if not self._ui_construida:
             self._construir()
         self._exibir_pintada()
+        self._instalar_interceptador()
         self.lift()
         try:
             self.focus_force()
@@ -675,6 +679,9 @@ class AppCoreMixin:
         """Reabre a janela escondida (bandeja) sem mostrar o quadro preto: o Windows descarta o desenho da janela
         escondida, e reexibi-la à vista deixava ~0,25 s de caixas pretas enquanto o Tk repintava tudo. Então ela volta
         fora da tela, o Tk pinta, e só depois entra na posição. Janela já visível: nada a fazer."""
+        if self._minimizada_falsa:  # minimizada por _minimizar_sem_preto: segue pintada, só falta voltar para a posição
+            self._restaurar_minimizacao_falsa()
+            return
         if self._janela_oculta.escondida:  # escondida por _esconder_na_bandeja: segue pintada, só falta aparecer
             self._na_tela()
             self.update_idletasks()  # a posição vale antes de a janela aparecer
@@ -705,9 +712,45 @@ class AppCoreMixin:
         else:
             self.withdraw()
 
+    def _instalar_interceptador(self):
+        """Passa a tratar o minimizar (botão da janela e da barra de tarefas) sem descartar o desenho da janela."""
+        self._interceptador.instalar()
+
+    def _minimizar_sem_preto(self):
+        """Chamado quando a janela vai ser minimizada. Minimizar de verdade faz o Windows descartar o desenho, e
+        restaurar mostrava ~0,25 s de janela preta e pintada aos pedaços (vídeo de 28/11/2026). Então ela só vai para
+        fora da tela, sem deixar de existir. True = tratado aqui (o Windows não minimiza); False = deixe o Windows."""
+        if self._minimizada_falsa:
+            return True
+        try:
+            if self.state() != "normal":  # maximizada ou já minimizada/escondida: vale o comportamento do Windows
+                return False
+            if not self._esta_fora_da_tela():
+                self._posicao_janela = (self.winfo_x(), self.winfo_y())
+        except tk.TclError:
+            logging.debug("Não foi possível guardar a posição da janela ao minimizar", exc_info=True)
+            return False
+        self._fora_da_tela()
+        self._minimizada_falsa = True
+        logging.info("Janela minimizada sem descartar o desenho (fora da tela)")
+        return True
+
+    def _restaurar_minimizacao_falsa(self):
+        if not self._minimizada_falsa:
+            return
+        self._minimizada_falsa = False
+        self._na_tela()
+        self.update_idletasks()  # a posição vale antes de a janela aparecer
+        logging.info("Janela restaurada da minimização, já pintada")
+
+    def _ao_ativar_janela(self):
+        """A janela foi ativada (clique no botão da barra, Alt+Tab): se estava minimizada sem descartar, volta."""
+        if self._minimizada_falsa:
+            self.after_idle(self._restaurar_minimizacao_falsa)
+
     def _visivel_para_o_usuario(self):
         """winfo_viewable() com a janela encoberta continua verdadeiro; para avisos e animações ela está escondida."""
-        return bool(self.winfo_viewable()) and not self._janela_oculta.escondida
+        return bool(self.winfo_viewable()) and not self._janela_oculta.escondida and not self._minimizada_falsa
 
     def _fechar(self):
         """O X da janela: com a bandeja ligada só esconde (o programa segue sincronizando); senão encerra."""
@@ -724,6 +767,7 @@ class AppCoreMixin:
 
     def _sair(self):
         self._encerrando = True
+        self._interceptador.remover()
         self._desligar_atalho_global()
         try:
             if self._wifi_server:

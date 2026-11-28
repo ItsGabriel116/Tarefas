@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from janela_oculta import JanelaOculta
+from janela_oculta import (InterceptadorMinimizar, JanelaOculta, SC_MINIMIZE, WM_ACTIVATE, WM_SYSCOMMAND)
 
 
 class ApiFalsa:
@@ -108,6 +108,93 @@ class JanelaOcultaTests(unittest.TestCase):
         self.assertFalse(j.esconder())
 
 
+class ApiDeSubclasseFalsa:
+    def __init__(self, falha=False):
+        self.instalou, self.focos, self.removeu, self._falha = None, 0, False, falha
+
+    def instalar(self, winfo_id, processar):
+        if self._falha:
+            raise OSError("SetWindowLongPtr")
+        self.instalou = (winfo_id, processar)
+
+    def remover(self):
+        self.removeu = True
+
+    def foco_na_barra(self):
+        self.focos += 1
+
+
+class InterceptadorMinimizarTests(unittest.TestCase):
+    def novo(self, minimiza=True, api=None, argv=()):
+        self.eventos = []
+
+        def ao_minimizar():
+            self.eventos.append("minimizar")
+            return minimiza
+
+        def ao_ativar():
+            self.eventos.append("ativar")
+
+        self.api = api or ApiDeSubclasseFalsa()
+        return InterceptadorMinimizar(AppFalsa(), ao_minimizar, ao_ativar, api=self.api, argv=list(argv))
+
+    def test_pedido_de_minimizar_e_engolido_e_o_foco_sai_da_janela(self):
+        i = self.novo()
+        self.assertTrue(i.processar(WM_SYSCOMMAND, SC_MINIMIZE))
+        self.assertEqual(self.eventos, ["minimizar"])
+        self.assertEqual(self.api.focos, 1)
+
+    def test_o_windows_junta_bits_no_wparam_e_so_conta_o_comando(self):
+        i = self.novo()
+        self.assertTrue(i.processar(WM_SYSCOMMAND, SC_MINIMIZE | 0x2))  # os 4 bits de baixo são do Windows
+
+    def test_outros_comandos_seguem_para_o_windows(self):
+        i = self.novo()
+        for comando in (0xF030, 0xF120, 0xF060, 0xF010):  # maximizar, restaurar, fechar, mover
+            self.assertFalse(i.processar(WM_SYSCOMMAND, comando), hex(comando))
+        self.assertFalse(i.processar(0x000F, 0))  # WM_PAINT
+        self.assertEqual(self.eventos, [])
+
+    def test_quando_a_janela_diz_que_nao_trata_o_windows_minimiza(self):
+        i = self.novo(minimiza=False)
+        self.assertFalse(i.processar(WM_SYSCOMMAND, SC_MINIMIZE))
+        self.assertEqual(self.api.focos, 0)
+
+    def test_ativacao_avisa_a_janela_mas_nao_engole_a_mensagem(self):
+        i = self.novo()
+        self.assertFalse(i.processar(WM_ACTIVATE, 1))  # WA_ACTIVE
+        self.assertFalse(i.processar(WM_ACTIVATE, 2))  # WA_CLICKACTIVE
+        self.assertFalse(i.processar(WM_ACTIVATE, 0))  # WA_INACTIVE: não é ativação
+        self.assertEqual(self.eventos, ["ativar", "ativar"])
+
+    def test_falha_do_foco_nao_desfaz_o_minimizar(self):
+        i = self.novo()
+        self.api.foco_na_barra = lambda: (_ for _ in ()).throw(OSError("foco"))
+        self.assertTrue(i.processar(WM_SYSCOMMAND, SC_MINIMIZE))
+
+    def test_instala_uma_vez_e_remove(self):
+        i = self.novo()
+        self.assertTrue(i.instalar())
+        self.assertTrue(i.instalar())  # segunda chamada: não instala de novo
+        self.assertEqual(self.api.instalou[0], 7)
+        self.assertTrue(i.instalado)
+        i.remover()
+        self.assertTrue(self.api.removeu)
+        self.assertFalse(i.instalado)
+
+    def test_falha_ao_instalar_nao_derruba_e_nao_repete(self):
+        i = self.novo(api=ApiDeSubclasseFalsa(falha=True))
+        self.assertFalse(i.instalar())
+        self.assertTrue(i.tentou)
+        self.assertFalse(i.instalar())
+
+    def test_opcoes_de_linha_de_comando_desligam(self):
+        for opcao in ("--sem-cloak", "--sem-minimizar-falso"):
+            i = self.novo(argv=["main.py", opcao])
+            self.assertFalse(i.instalar(), opcao)
+            self.assertIsNone(self.api.instalou, opcao)
+
+
 try:
     import ui_core
 except Exception:  # sem tkinter/customtkinter (ambiente sem tela)
@@ -121,6 +208,7 @@ class UsoNaJanelaTests(unittest.TestCase):
     class Janela:
         def __init__(self, oculta):
             self._janela_oculta = oculta
+            self._minimizada_falsa = False
             self.eventos = []
 
         def withdraw(self):

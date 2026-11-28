@@ -13,7 +13,8 @@ As estratégias:
                    não estiver disponível);
   withdraw         o jeito antigo: esconde (withdraw) e reabre fora da tela e depois na posição (comparação);
   so_fora_da_tela  não esconde: só leva a janela para fora da vista e traz de volta (diagnóstico: continua na barra);
-  minimizar        iconify / deiconify;
+  minimizar        iconify / deiconify (o minimizar do Windows: o do botão da barra de tarefas);
+  minimizar_falso  o que o programa faz ao minimizar e restaurar pela barra de tarefas (fora da tela, sem minimizar);
   cloak            "esconde" pelo DWM (DWMWA_CLOAK): a janela segue existindo e pintada, mas some da tela;
   alfa             transparência (-alpha 0 e depois 0,99). Fica por último: liga o estilo de janela transparente.
 """
@@ -23,7 +24,7 @@ import sys
 import threading
 import time
 
-ESTRATEGIAS = ("atual", "withdraw", "so_fora_da_tela", "minimizar", "cloak", "alfa")
+ESTRATEGIAS = ("atual", "withdraw", "so_fora_da_tela", "minimizar", "minimizar_falso", "cloak", "alfa")
 RODADAS = 3
 ESPERA_INICIAL_MS = 2500       # a janela precisa estar aberta e pintada antes de fotografar a referência
 ESPERA_ESCONDIDA_MS = 700      # tempo com a janela escondida antes de reabrir
@@ -173,6 +174,8 @@ class Medicao:
             app.wm_geometry(f"+{FORA_DA_TELA}+{FORA_DA_TELA}")
         elif est == "minimizar":
             app.iconify()
+        elif est == "minimizar_falso":
+            app._minimizar_sem_preto()
         elif est == "cloak":
             self._cloak(True)
         elif est == "alfa":
@@ -188,6 +191,10 @@ class Medicao:
             app.wm_geometry(f"+{x}+{y}")
         elif est == "minimizar":
             app.deiconify()
+        elif est == "minimizar_falso":
+            app._ao_ativar_janela()
+            app.update_idletasks()
+            app.update()
         elif est == "cloak":
             self._cloak(False)
         elif est == "alfa":
@@ -198,6 +205,8 @@ class Medicao:
     def _restaurar(self):
         app = self.app
         try:
+            if app._minimizada_falsa:  # sobra da estratégia "minimizar_falso"
+                app._restaurar_minimizacao_falsa()
             if app._janela_oculta.escondida:  # a estratégia "atual" encobriu a janela: reabre pelo caminho do programa
                 app._na_tela()
                 app._janela_oculta.mostrar()
