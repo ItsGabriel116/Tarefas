@@ -166,6 +166,8 @@ WM_SYSCOMMAND = 0x0112
 SC_MINIMIZE = 0xF020
 WM_ACTIVATE = 0x0006
 GWLP_WNDPROC = -4
+_MENSAGENS_RASTREADAS = {0x0010: "WM_CLOSE", 0x0002: "WM_DESTROY", 0x0082: "WM_NCDESTROY", 0x0112: "WM_SYSCOMMAND",
+                         0x0006: "WM_ACTIVATE", 0x0018: "WM_SHOWWINDOW", 0x0016: "WM_ENDSESSION"}
 
 
 class _ApiSubclasse:
@@ -197,6 +199,10 @@ class _ApiSubclasse:
         user32, antigo = self._user32, [None]
 
         def procedimento(h, msg, wparam, lparam):
+            if msg in _MENSAGENS_RASTREADAS:  # diagnóstico do fechamento ao restaurar: o que chegou antes de morrer
+                logging.info("WNDPROC %s wparam=%#x", _MENSAGENS_RASTREADAS[msg], wparam)
+                for h_ in logging.getLogger().handlers:
+                    h_.flush()
             try:
                 if processar(msg, wparam):
                     return 0
