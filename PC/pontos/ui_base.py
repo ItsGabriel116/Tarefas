@@ -86,11 +86,13 @@ def configurar_log(pasta):
         logging.info("Aplicativo iniciado; versão %s", VERSAO)
         try:  # crash nativo (ctypes/Tk) não gera traceback do Python; o faulthandler grava a pilha em crash.txt
             import faulthandler
+            if "unittest" in sys.modules:  # nos testes o arquivo aberto impediria apagar a pasta temporária (Windows)
+                raise RuntimeError("faulthandler fica desligado nos testes")
             global _ARQUIVO_CRASH
             _ARQUIVO_CRASH = open(os.path.join(pasta, "crash.txt"), "a", encoding="utf-8")
             faulthandler.enable(file=_ARQUIVO_CRASH, all_threads=True)
         except Exception:
-            logging.info("faulthandler indisponível", exc_info=True)
+            logging.debug("faulthandler não ligado", exc_info=True)
 
         def excecao_global(tipo, valor, tb):
             logging.critical("Exceção não tratada", exc_info=(tipo, valor, tb))
