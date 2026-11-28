@@ -7,7 +7,7 @@ from unittest import mock
 
 try:
     import ui_core
-    from janela_oculta import JanelaOculta
+    from janela_oculta import InterceptadorMinimizar, JanelaOculta
     from ui_core import AppCoreMixin, FORA_DA_TELA, INTERVALO_FILA_MS
 except ImportError as erro:  # sem tkinter/customtkinter/Pillow neste ambiente
     raise unittest.SkipTest(f"interface indisponível: {erro}")
@@ -39,6 +39,8 @@ class JanelaFalsa:
         self._inicio_abertura = 0.0
         self._posicao_janela = None
         self._janela_oculta = JanelaOculta(self, argv=["--sem-cloak"])  # o caminho do withdraw; o do cloak tem testes próprios
+        self._minimizada_falsa = False
+        self._interceptador = InterceptadorMinimizar(self, self._minimizar_sem_preto, self._ao_ativar_janela, argv=["--sem-cloak"])
         self.x, self.y, self.largura, self.altura, self.tela = 120, 80, 1080, 720, (1920, 1080)
 
     def _barra_de_titulo_pronta(self):
@@ -95,6 +97,9 @@ class JanelaFalsa:
     def after(self, ms, func):
         self.agendadas.append((ms, func))
 
+    def after_idle(self, func):
+        self.agendadas.append(("idle", func))
+
     def withdraw(self):
         self.chamadas.append("withdraw")
         self.estado = "withdrawn"
@@ -112,6 +117,10 @@ class JanelaFalsa:
     _terminar_revelacao = AppCoreMixin._terminar_revelacao
     _exibir_pintada = AppCoreMixin._exibir_pintada
     _fechar = AppCoreMixin._fechar
+    _instalar_interceptador = AppCoreMixin._instalar_interceptador
+    _minimizar_sem_preto = AppCoreMixin._minimizar_sem_preto
+    _restaurar_minimizacao_falsa = AppCoreMixin._restaurar_minimizacao_falsa
+    _ao_ativar_janela = AppCoreMixin._ao_ativar_janela
     _esconder_na_bandeja = AppCoreMixin._esconder_na_bandeja
     _visivel_para_o_usuario = AppCoreMixin._visivel_para_o_usuario
     _intervalo_fila_ui = AppCoreMixin._intervalo_fila_ui
@@ -250,6 +259,54 @@ class FecharParaABandejaTests(unittest.TestCase):
         j._bandeja = types.SimpleNamespace(ativa=True)
         j._fechar()
         self.assertEqual(j.chamadas, ["withdraw"])
+
+    def test_minimizar_leva_para_fora_da_tela_sem_minimizar_de_verdade(self):
+        """Vídeo de 28/11/2026: minimizar e restaurar pela barra de tarefas deixava a janela preta e pintada aos pedaços."""
+        j = JanelaFalsa()
+        self.assertTrue(j._minimizar_sem_preto())
+        self.assertEqual(j.chamadas, [FORA_POS])  # sem iconify nem withdraw: o Windows não descarta o desenho
+        self.assertEqual(j._posicao_janela, (120, 80))
+        self.assertTrue(j._minimizada_falsa)
+        self.assertEqual(j.estado, "normal")
+        self.assertFalse(j._visivel_para_o_usuario())
+
+    def test_minimizar_duas_vezes_nao_perde_a_posicao(self):
+        j = JanelaFalsa()
+        j._minimizar_sem_preto()
+        self.assertTrue(j._minimizar_sem_preto())
+        self.assertEqual(j._posicao_janela, (120, 80))  # não guardou a posição de fora da tela
+
+    def test_janela_maximizada_ou_ja_escondida_fica_com_o_windows(self):
+        for estado in ("zoomed", "iconic", "withdrawn"):
+            j = JanelaFalsa(estado=estado)
+            self.assertFalse(j._minimizar_sem_preto(), estado)
+            self.assertEqual(j.chamadas, [], estado)
+            self.assertFalse(j._minimizada_falsa, estado)
+
+    def test_ativar_a_janela_minimizada_volta_para_a_posicao_ja_pintada(self):
+        j = JanelaFalsa()
+        j._minimizar_sem_preto()
+        j.chamadas.clear()
+        j._ao_ativar_janela()  # o clique no botão da barra de tarefas (WM_ACTIVATE)
+        self.assertEqual(len(j.agendadas), 1)
+        self.assertEqual(j.agendadas[0][0], "idle")  # não mexe na janela de dentro do tratamento da mensagem
+        j.agendadas[0][1]()
+        self.assertEqual(j.chamadas, [("pos", "+120+80"), "update_idletasks"])
+        self.assertFalse(j._minimizada_falsa)
+        self.assertTrue(j._visivel_para_o_usuario())
+
+    def test_ativar_sem_estar_minimizada_nao_faz_nada(self):
+        j = JanelaFalsa()
+        j._ao_ativar_janela()
+        self.assertEqual((j.chamadas, j.agendadas), ([], []))
+
+    def test_reabrir_pela_bandeja_ou_atalho_tambem_restaura_a_minimizada(self):
+        j = JanelaFalsa()
+        j._minimizar_sem_preto()
+        j.chamadas.clear()
+        j._exibir_pintada()
+        self.assertEqual(j.chamadas, [("pos", "+120+80"), "update_idletasks"])
+        self.assertFalse(j._minimizada_falsa)
 
     def test_pedido_de_abrir_nao_espera_mais_que_100_ms(self):
         j = JanelaFalsa(estado="withdrawn")
