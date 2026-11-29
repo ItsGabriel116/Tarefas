@@ -2,6 +2,12 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.6 — diagnóstico do fechamento ao restaurar a janela minimizada
+
+- **O defeito:** depois de mover a janela, minimizar (botão da barra de tarefas) e clicar de novo para abrir, o programa some da barra de tarefas e da bandeja. No `log.txt` da 2.7.5 o último registro é "Janela minimizada…", sem "restaurada" nem erro, e a linha seguinte já é o programa iniciando de novo. Ciclos minimizar/restaurar com a janela parada funcionam (dezenas seguidos).
+- **Esta versão não corrige: registra, para a causa deixar de ser palpite.** O `log.txt` passa a mostrar as mensagens do Windows que fecham ou destroem a janela (`WM_CLOSE`, `WM_DESTROY`, `WM_ENDSESSION`, `WM_SYSCOMMAND`, `WM_ACTIVATE`, `WM_SHOWWINDOW`), o pedido de fechar pelo X, "Encerrando o programa" (com quem chamou) e a posição guardada e restaurada. Uma queda nativa grava a pilha em `crash.txt`.
+- **Como ler:** se aparecer "Encerrando o programa", o programa fechou por vontade própria e a pilha diz quem pediu; se o `log.txt` acabar sem essa linha e o `crash.txt` ganhar um texto novo, foi uma queda (e o `crash.txt` diz onde); se acabar sem nada nos dois, o processo foi morto de fora.
+
 ## PC 2.7.5 — minimizar e restaurar sem o quadro preto
 
 - **O quadro preto vinha da minimização, não do fechar para a bandeja.** No vídeo de 28/11/2026 o mouse clica duas vezes no botão do programa na barra de tarefas: o 1º clique minimiza, o 2º restaura, e a janela volta preta e pintada aos pedaços por ~0,25 s. Minimizar de verdade faz o Windows descartar o desenho da janela, como o `withdraw()`. A correção da 2.7.4 (cloak) só valia para o X com a bandeja ligada, por isso o defeito continuou.
