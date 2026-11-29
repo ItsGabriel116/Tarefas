@@ -88,6 +88,7 @@ SILENCIO_JANELA_S = 0.1      # tempo sem a janela ser exibida/escondida para con
 # aos poucos (o quadro preto de ~0,25 s visto nas gravações da 1.3.2, mesmo com 0,99). Fora da tela a janela é uma janela
 # comum: o Tk a pinta por inteiro e só então ela entra na posição, já pronta. Nada neste programa usa -alpha.
 FORA_DA_TELA = -20000
+VIGIA_ATIVACAO_MS = 30  # de quanto em quanto tempo se confere se a janela minimizada foi ativada
 INTERVALO_FILA_MS = 100      # de quanto em quanto tempo a fila de pedidos (bandeja, 2ª execução, rede) é conferida
 
 
@@ -109,6 +110,8 @@ class AppCoreMixin:
         self.bind("<Unmap>", self._anotar_mapa, add="+")  # ... ou escondida
         self._posicao_janela = None  # (x, y) de quando foi escondida na bandeja; None = centralizar
         self._janela_oculta = JanelaOculta(self)  # esconder na bandeja sem descartar o desenho (sem o quadro preto)
+        self._ativacao_pendente = False  # ligada pelo WNDPROC (sem tocar no Tk); a vigia abaixo faz a restauração
+        self._vigia_ligada = False
         self._minimizada_falsa = False  # minimizada por _minimizar_sem_preto: fora da tela, ainda "normal" para o Windows
         self._interceptador = InterceptadorMinimizar(self, self._minimizar_sem_preto, self._ao_ativar_janela)
         self._esconder_ate_pronta()
@@ -715,6 +718,26 @@ class AppCoreMixin:
     def _instalar_interceptador(self):
         """Passa a tratar o minimizar (botão da janela e da barra de tarefas) sem descartar o desenho da janela."""
         self._interceptador.instalar()
+        if self._interceptador.instalado and not self._vigia_ligada:
+            self._vigia_ligada = True
+            self.after(VIGIA_ATIVACAO_MS, self._vigiar_ativacao)
+
+    def _vigiar_ativacao(self):
+        """Faz a restauração pedida pelo WNDPROC. O procedimento da janela roda DENTRO do laço de eventos do Tcl, e
+        qualquer chamada ao Tk de lá (como o after_idle que havia aqui) zera o estado interno do _tkinter; o próximo
+        retorno do Tcl para o Python na mesma rodada falha e o Python aborta (0xc0000409 em ucrtbase.dll, sem
+        traceback). Por isso o WNDPROC só levanta esta bandeira, e quem mexe no Tk é este laço, fora dele."""
+        if self._encerrando:
+            return
+        try:
+            if self._ativacao_pendente:
+                self._ativacao_pendente = False
+                self._restaurar_minimizacao_falsa()
+        except tk.TclError:
+            logging.debug("Não foi possível restaurar a janela ativada", exc_info=True)
+        except Exception:
+            logging.exception("Erro ao restaurar a janela minimizada")
+        self.after(VIGIA_ATIVACAO_MS, self._vigiar_ativacao)
 
     def _minimizar_sem_preto(self):
         """Chamado quando a janela vai ser minimizada. Minimizar de verdade faz o Windows descartar o desenho, e
@@ -749,8 +772,8 @@ class AppCoreMixin:
     def _ao_ativar_janela(self):
         """A janela foi ativada (clique no botão da barra, Alt+Tab): se estava minimizada sem descartar, volta."""
         if self._minimizada_falsa:
-            logging.info("Janela ativada enquanto minimizada: restaurando")
-            self.after_idle(self._restaurar_minimizacao_falsa)
+            logging.info("Janela ativada enquanto minimizada: restauração pedida")
+            self._ativacao_pendente = True  # só isto: nenhuma chamada ao Tk aqui (veja _vigiar_ativacao)
             return True
         return False
 
