@@ -4,4 +4,4 @@ Os testes conferem que o LEIA-ME.md acompanha este número, e o atualizar.ps1 av
 não bate com a versão que o pacote traz por dentro.
 """
 
-VERSAO_PC = "2.7.5"
+VERSAO_PC = "2.7.6"
