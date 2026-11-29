@@ -732,13 +732,15 @@ class AppCoreMixin:
             return False
         self._fora_da_tela()
         self._minimizada_falsa = True
-        logging.info("Janela minimizada sem descartar o desenho (fora da tela)")
+        logging.info("Janela minimizada sem descartar o desenho (fora da tela); posição guardada %s, tamanho %sx%s",
+                     self._posicao_janela, self.winfo_width(), self.winfo_height())
         return True
 
     def _restaurar_minimizacao_falsa(self):
         if not self._minimizada_falsa:
             return
         self._minimizada_falsa = False
+        logging.info("Restaurando a janela minimizada para %s", self._posicao_janela)
         self._na_tela()
         self.update_idletasks()  # a posição vale antes de a janela aparecer
         logging.info("Janela restaurada da minimização, já pintada")
@@ -746,6 +748,7 @@ class AppCoreMixin:
     def _ao_ativar_janela(self):
         """A janela foi ativada (clique no botão da barra, Alt+Tab): se estava minimizada sem descartar, volta."""
         if self._minimizada_falsa:
+            logging.info("Janela ativada enquanto minimizada: restaurando")
             self.after_idle(self._restaurar_minimizacao_falsa)
 
     def _visivel_para_o_usuario(self):
@@ -754,6 +757,8 @@ class AppCoreMixin:
 
     def _fechar(self):
         """O X da janela: com a bandeja ligada só esconde (o programa segue sincronizando); senão encerra."""
+        logging.info("Pedido para fechar a janela (X): bandeja %s, minimizada sem descartar=%s",
+                     "ligada" if self._bandeja is not None and self._bandeja.ativa else "desligada", self._minimizada_falsa)
         if self._bandeja is not None and self._bandeja.ativa:
             # Guarda onde a janela estava para reabri-la no mesmo lugar (se ainda não saiu de fora da tela, centraliza).
             try:
@@ -766,6 +771,8 @@ class AppCoreMixin:
         self._sair()
 
     def _sair(self):
+        # Quem chamou fica no log: um encerramento sem esta linha foi uma queda, não um "sair" do programa.
+        logging.info("Encerrando o programa", stack_info=True)
         self._encerrando = True
         self._interceptador.remover()
         self._desligar_atalho_global()
