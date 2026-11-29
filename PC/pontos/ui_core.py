@@ -742,6 +742,7 @@ class AppCoreMixin:
         self._minimizada_falsa = False
         logging.info("Restaurando a janela minimizada para %s", self._posicao_janela)
         self._na_tela()
+        logging.info("Posição pedida; esperando o Tk aplicá-la")
         self.update_idletasks()  # a posição vale antes de a janela aparecer
         logging.info("Janela restaurada da minimização, já pintada")
 
@@ -750,6 +751,8 @@ class AppCoreMixin:
         if self._minimizada_falsa:
             logging.info("Janela ativada enquanto minimizada: restaurando")
             self.after_idle(self._restaurar_minimizacao_falsa)
+            return True
+        return False
 
     def _visivel_para_o_usuario(self):
         """winfo_viewable() com a janela encoberta continua verdadeiro; para avisos e animações ela está escondida."""
