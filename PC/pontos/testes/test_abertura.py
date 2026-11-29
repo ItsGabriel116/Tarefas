@@ -40,6 +40,8 @@ class JanelaFalsa:
         self._posicao_janela = None
         self._janela_oculta = JanelaOculta(self, argv=["--sem-cloak"])  # o caminho do withdraw; o do cloak tem testes próprios
         self._minimizada_falsa = False
+        self._ativacao_pendente = False
+        self._encerrando = False
         self._interceptador = InterceptadorMinimizar(self, self._minimizar_sem_preto, self._ao_ativar_janela, argv=["--sem-cloak"])
         self.x, self.y, self.largura, self.altura, self.tela = 120, 80, 1080, 720, (1920, 1080)
 
@@ -121,6 +123,7 @@ class JanelaFalsa:
     _minimizar_sem_preto = AppCoreMixin._minimizar_sem_preto
     _restaurar_minimizacao_falsa = AppCoreMixin._restaurar_minimizacao_falsa
     _ao_ativar_janela = AppCoreMixin._ao_ativar_janela
+    _vigiar_ativacao = AppCoreMixin._vigiar_ativacao
     _esconder_na_bandeja = AppCoreMixin._esconder_na_bandeja
     _visivel_para_o_usuario = AppCoreMixin._visivel_para_o_usuario
     _intervalo_fila_ui = AppCoreMixin._intervalo_fila_ui
@@ -287,13 +290,28 @@ class FecharParaABandejaTests(unittest.TestCase):
         j = JanelaFalsa()
         j._minimizar_sem_preto()
         j.chamadas.clear()
-        j._ao_ativar_janela()  # o clique no botão da barra de tarefas (WM_ACTIVATE)
-        self.assertEqual(len(j.agendadas), 1)
-        self.assertEqual(j.agendadas[0][0], "idle")  # não mexe na janela de dentro do tratamento da mensagem
-        j.agendadas[0][1]()
+        self.assertTrue(j._ao_ativar_janela())  # o clique no botão da barra de tarefas (WM_ACTIVATE)
+        # De dentro do WNDPROC não se chama o Tk (nem after_idle): isso derrubava o programa (0xc0000409, 28/11/2026).
+        self.assertEqual((j.chamadas, j.agendadas), ([], []))
+        self.assertTrue(j._ativacao_pendente)
+        j._vigiar_ativacao()  # o laço comum do Tk, fora do WNDPROC
         self.assertEqual(j.chamadas, [("pos", "+120+80"), "update_idletasks"])
         self.assertFalse(j._minimizada_falsa)
+        self.assertFalse(j._ativacao_pendente)
         self.assertTrue(j._visivel_para_o_usuario())
+        self.assertEqual([ms for ms, _ in j.agendadas], [ui_core.VIGIA_ATIVACAO_MS])  # segue vigiando
+
+    def test_vigia_sem_ativacao_pendente_so_reagenda(self):
+        j = JanelaFalsa()
+        j._vigiar_ativacao()
+        self.assertEqual(j.chamadas, [])
+        self.assertEqual([ms for ms, _ in j.agendadas], [ui_core.VIGIA_ATIVACAO_MS])
+
+    def test_vigia_para_quando_o_programa_encerra(self):
+        j = JanelaFalsa()
+        j._encerrando = True
+        j._vigiar_ativacao()
+        self.assertEqual(j.agendadas, [])
 
     def test_ativar_sem_estar_minimizada_nao_faz_nada(self):
         j = JanelaFalsa()
