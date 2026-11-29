@@ -2,6 +2,13 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.7 — rastro completo da ativação que restaura a janela
+
+- **O que o log da 2.7.6 mostrou:** depois de arrastar a borda de cima (`SC_SIZE`) e mover a janela (`SC_MOVE`), minimizar (`SC_MINIMIZE`) funciona e a janela fica guardada em `(605, 373)`. Um segundo depois o clique na barra de tarefas a ativa (`WM_ACTIVATE` com `wparam=0x1`), o programa agenda a restauração, e o processo some **antes** de o Tk rodá-la: não aparece "Restaurando a janela minimizada…", nem "Encerrando o programa", nem erro, e o `crash.txt` fica vazio.
+- **Esta versão ainda não corrige: acha a mensagem em que o processo morre.** Nos 3 segundos depois de uma ativação que vai restaurar, **toda** mensagem que chega à janela vai para o `log.txt` (`WNDPROC 0x… wparam=… lparam=…`), e cada mensagem registrada ganha uma linha `concluído` depois de o Tk tratá-la. A última linha do log aponta a culpada: sem `concluído`, o processo morreu dentro do tratamento dela.
+- **Fora desses 3 segundos nada muda:** só as mensagens de fechar/destruir/ativar/minimizar continuam registradas, como na 2.7.6.
+- **Testes:** `InterceptadorMinimizarTests` ganhou os casos do rastro.
+
 ## PC 2.7.6 — diagnóstico do fechamento ao restaurar a janela minimizada
 
 - **O defeito:** depois de mover a janela, minimizar (botão da barra de tarefas) e clicar de novo para abrir, o programa some da barra de tarefas e da bandeja. No `log.txt` da 2.7.5 o último registro é "Janela minimizada…", sem "restaurada" nem erro, e a linha seguinte já é o programa iniciando de novo. Ciclos minimizar/restaurar com a janela parada funcionam (dezenas seguidos).

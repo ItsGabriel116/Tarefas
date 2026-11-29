@@ -112,7 +112,8 @@ class ApiDeSubclasseFalsa:
     def __init__(self, falha=False):
         self.instalou, self.focos, self.removeu, self._falha = None, 0, False, falha
 
-    def instalar(self, winfo_id, processar):
+    def instalar(self, winfo_id, processar, rastrear=None):
+        self.rastrear = rastrear
         if self._falha:
             raise OSError("SetWindowLongPtr")
         self.instalou = (winfo_id, processar)
@@ -159,6 +160,27 @@ class InterceptadorMinimizarTests(unittest.TestCase):
         i = self.novo(minimiza=False)
         self.assertFalse(i.processar(WM_SYSCOMMAND, SC_MINIMIZE))
         self.assertEqual(self.api.focos, 0)
+
+    def test_ativacao_que_restaura_liga_o_rastro_completo_por_uns_segundos(self):
+        """Para descobrir em que mensagem o programa morre ao restaurar: a última linha do log aponta a culpada."""
+        eventos = []
+        i = InterceptadorMinimizar(AppFalsa(), lambda: True, lambda: eventos.append("ativar") or True,
+                                   api=ApiDeSubclasseFalsa(), argv=[])
+        self.assertFalse(i.rastreando())
+        i.processar(WM_ACTIVATE, 1)
+        self.assertTrue(i.rastreando())
+        i.rastrear_ate = 0.0
+        self.assertFalse(i.rastreando())
+
+    def test_ativacao_sem_restaurar_nao_liga_o_rastro(self):
+        i = self.novo()  # a ativação de mentira devolve None: a janela não estava minimizada
+        i.processar(WM_ACTIVATE, 1)
+        self.assertFalse(i.rastreando())
+
+    def test_instalar_entrega_a_funcao_de_rastro_para_a_api(self):
+        i = self.novo()
+        i.instalar()
+        self.assertEqual(self.api.rastrear, i.rastreando)
 
     def test_ativacao_avisa_a_janela_mas_nao_engole_a_mensagem(self):
         i = self.novo()
