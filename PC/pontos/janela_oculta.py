@@ -22,6 +22,7 @@ clicar nele ativa a janela (WM_ACTIVATE), e aí ela volta para a posição de an
 """
 import logging
 import sys
+import time
 
 CLOAK = 13  # DWMWA_CLOAK
 
@@ -166,6 +167,7 @@ WM_SYSCOMMAND = 0x0112
 SC_MINIMIZE = 0xF020
 WM_ACTIVATE = 0x0006
 GWLP_WNDPROC = -4
+RASTRO_APOS_ATIVAR_S = 3.0
 _MENSAGENS_RASTREADAS = {0x0010: "WM_CLOSE", 0x0002: "WM_DESTROY", 0x0082: "WM_NCDESTROY", 0x0112: "WM_SYSCOMMAND",
                          0x0006: "WM_ACTIVATE", 0x0018: "WM_SHOWWINDOW", 0x0016: "WM_ENDSESSION"}
 
@@ -194,21 +196,28 @@ class _ApiSubclasse:
         self._antigo = None
         self._callback = None  # precisa ficar guardado, senão o Python o descarta e o Windows chama o vazio
 
-    def instalar(self, winfo_id, processar):
+    def instalar(self, winfo_id, processar, rastrear=None):
         hwnd = self._user32.GetParent(winfo_id) or winfo_id
         user32, antigo = self._user32, [None]
 
         def procedimento(h, msg, wparam, lparam):
-            if msg in _MENSAGENS_RASTREADAS:  # diagnóstico do fechamento ao restaurar: o que chegou antes de morrer
-                logging.info("WNDPROC %s wparam=%#x", _MENSAGENS_RASTREADAS[msg], wparam)
-                for h_ in logging.getLogger().handlers:
-                    h_.flush()
+            try:
+                tudo = bool(rastrear and rastrear())
+            except Exception:
+                tudo = False
+            nome = _MENSAGENS_RASTREADAS.get(msg) or ("%#06x" % msg)
+            rastreada = tudo or msg in _MENSAGENS_RASTREADAS
+            if rastreada:  # diagnóstico do fechamento ao restaurar: o que chegou antes de morrer
+                logging.info("WNDPROC %s wparam=%#x lparam=%#x", nome, wparam, lparam & 0xFFFFFFFFFFFFFFFF)
             try:
                 if processar(msg, wparam):
                     return 0
             except Exception:  # uma exceção aqui engoliria a mensagem: sempre cai no procedimento de antes
                 logging.exception("Erro ao tratar a mensagem %#x da janela", msg)
-            return user32.CallWindowProcW(antigo[0], h, msg, wparam, lparam)
+            resultado = user32.CallWindowProcW(antigo[0], h, msg, wparam, lparam)
+            if rastreada:  # sem esta linha depois da de cima, o processo morreu DENTRO do tratamento dessa mensagem
+                logging.info("WNDPROC %s concluído (retorno %s)", nome, resultado)
+            return resultado
 
         callback = self._tipo(procedimento)
         anterior = self._definir(hwnd, GWLP_WNDPROC, self._ct.cast(callback, self._ct.c_void_p))
@@ -236,6 +245,7 @@ class InterceptadorMinimizar:
         self._ao_ativar = ao_ativar
         self.instalado = False
         self.tentou = False
+        self.rastrear_ate = 0.0  # até esse instante (time.monotonic) toda mensagem da janela vai para o log
         self._api = None
         if any(a in ("--sem-cloak", "--sem-minimizar-falso") for a in (sys.argv if argv is None else argv)):
             return
@@ -253,12 +263,15 @@ class InterceptadorMinimizar:
             return self.instalado
         self.tentou = True
         try:
-            self._api.instalar(self._app.winfo_id(), self.processar)
+            self._api.instalar(self._app.winfo_id(), self.processar, self.rastreando)
             self.instalado = True
             logging.info("Minimizar sem o quadro preto: ativo")
         except Exception:
             logging.info("Não foi possível interceptar o minimizar; vale o do Windows", exc_info=True)
         return self.instalado
+
+    def rastreando(self):
+        return time.monotonic() < self.rastrear_ate
 
     def processar(self, msg, wparam):
         """True = a mensagem foi tratada aqui e não deve seguir para o Windows."""
@@ -271,7 +284,8 @@ class InterceptadorMinimizar:
                 return True
             return False
         if msg == WM_ACTIVATE and (wparam & 0xFFFF) != 0:  # WA_ACTIVE ou WA_CLICKACTIVE
-            self._ao_ativar()
+            if self._ao_ativar():  # a janela estava minimizada: nos próximos segundos, toda mensagem vai para o log
+                self.rastrear_ate = time.monotonic() + RASTRO_APOS_ATIVAR_S
         return False
 
     def remover(self):
