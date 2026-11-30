@@ -126,3 +126,33 @@ class FiltroDePastasTests(unittest.TestCase):
         for evento in ("push", "pull_request"):
             faltando = esperados - set(self._paths(self.wf, evento))
             self.assertEqual(faltando, set(), f"gerar-apk.yml ({evento}) não filtra: {sorted(faltando)}")
+
+
+@unittest.skipUnless(os.path.exists(WORKFLOW) and os.path.exists(PC_WORKFLOW), "workflows não encontrados")
+class GastoDeMinutosTests(unittest.TestCase):
+    """O Actions cobra por minuto (o Windows em dobro). Estas regras mantêm o gasto baixo: se alguém desfizer uma,
+    o teste lembra por quê."""
+
+    def setUp(self):
+        self.apk, self.pc = _ler(WORKFLOW), _ler(PC_WORKFLOW)
+
+    def test_concurrency_usa_o_nome_da_branch(self):
+        """Com github.ref, o pedido de mudança (refs/pull/N/merge) e a execução manual (refs/heads/x) da mesma branch
+        eram grupos diferentes e rodavam os dois ao mesmo tempo."""
+        grupos = re.findall(r"^\s*group:\s*(.+)$", self.apk + self.pc, re.M)
+        self.assertEqual(len(grupos), 3, grupos)
+        for g in grupos:
+            self.assertIn("github.head_ref || github.ref_name", g)
+            self.assertNotIn("github.ref }}", g)
+
+    def test_prints_so_na_execucao_manual(self):
+        self.assertRegex(self.apk, r"  prints:\n(?:    #.*\n)*    if: github\.event_name == 'workflow_dispatch'")
+
+    def test_testes_do_pc_no_pedido_de_mudanca_rodam_no_linux(self):
+        job = self.pc.split("\n  testes-pc:\n", 1)[1].split("\n  exe:\n", 1)[0]
+        self.assertIn("github.event_name == 'pull_request' && 'ubuntu-latest' || 'windows-latest'", job)
+        self.assertIn("xvfb-run", job)
+        self.assertIn("PYSTRAY_BACKEND: dummy", job)
+        # o executável e os testes da main continuam no Windows
+        self.assertRegex(self.pc.split("\n  exe:\n", 1)[1],
+                         r"    if: github\.event_name != 'pull_request'\n    runs-on: windows-latest\n")
