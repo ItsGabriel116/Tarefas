@@ -93,3 +93,36 @@ class ArtefatosTests(unittest.TestCase):
         for nome, texto in self.workflows.items():
             self.assertIn("--draft", texto, nome)
             self.assertIn("--draft=false", texto, nome)
+
+
+@unittest.skipUnless(os.path.exists(WORKFLOW), "workflow não encontrado (pasta Celular copiada sozinha)")
+class FiltroDePastasTests(unittest.TestCase):
+    """O filtro de pastas do push e o do pull_request são listas escritas duas vezes e precisam cobrir o núcleo
+    compartilhado (o que está em atualizar_nucleo.py). Se esquecer um arquivo, mudar só ele não gera o APK."""
+
+    @staticmethod
+    def _paths(texto, evento):
+        bloco = re.search(rf"^  {evento}:\s*\n((?:(?:    .*|\s*)\n)+?)(?=^  \S|^\S|\Z)", texto, re.M)
+        achado = re.search(r"^    paths:\s*\n((?:      - .*\n|\s*#.*\n)+)", bloco.group(1), re.M)
+        return re.findall(r'^      - "([^"]+)"', achado.group(1), re.M)
+
+    def setUp(self):
+        self.wf = _ler(WORKFLOW)
+
+    def test_push_e_pull_request_usam_a_mesma_lista(self):
+        self.assertEqual(self._paths(self.wf, "push"), self._paths(self.wf, "pull_request"))
+
+    def test_a_lista_cobre_o_nucleo_compartilhado(self):
+        import importlib.util
+        caminho = os.path.join(RAIZ, "PC", "pontos", "atualizar_nucleo.py")
+        if not os.path.exists(caminho):
+            self.skipTest("PC/pontos/atualizar_nucleo.py não encontrado")
+        spec = importlib.util.spec_from_file_location("atualizar_nucleo_pc", caminho)
+        nucleo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(nucleo)
+        esperados = {f"PC/pontos/{n}" for n in nucleo.NUCLEO}
+        esperados |= {f"PC/pontos/testes/{n}" for n in nucleo.TESTES_COMPARTILHADOS}
+        esperados.add("PC/pontos/atualizar_nucleo.py")
+        for evento in ("push", "pull_request"):
+            faltando = esperados - set(self._paths(self.wf, evento))
+            self.assertEqual(faltando, set(), f"gerar-apk.yml ({evento}) não filtra: {sorted(faltando)}")
