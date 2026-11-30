@@ -89,11 +89,76 @@ jobs:
         env:
           PYSTRAY_BACKEND: dummy
         run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_[a-l]*.py"
-      - name: diag 6 - testes test_[m-z]
+      - name: diag manutencao
         if: runner.os == 'Linux' && !cancelled()
         env:
           PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_[m-z]*.py"
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_manutencao.py"
+      - name: diag medicao_reabertura
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_medicao_reabertura.py"
+      - name: diag novidades_pc
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_novidades_pc.py"
+      - name: diag nucleo
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_nucleo.py"
+      - name: diag partes_pc
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_partes_pc.py"
+      - name: diag pendencia
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_pendencia.py"
+      - name: diag regras_tarefas
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_regras_tarefas.py"
+      - name: diag resgatar_todas
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_resgatar_todas.py"
+      - name: diag resgate
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_resgate.py"
+      - name: diag subir_versao
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_subir_versao.py"
+      - name: diag sync_assinado
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_sync_assinado.py"
+      - name: diag sync_wifi
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_sync_wifi.py"
+      - name: diag tempo
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_tempo.py"
+      - name: diag ui_fumaca
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_ui_fumaca.py"
 
   # Executável do Windows, igual ao que o atualizacao.bat gera no PC. Só na main (ou em execução manual).
   exe:
