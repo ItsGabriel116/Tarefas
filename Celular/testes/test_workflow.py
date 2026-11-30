@@ -153,6 +153,18 @@ class GastoDeMinutosTests(unittest.TestCase):
         self.assertIn("github.event_name == 'pull_request' && 'ubuntu-latest' || 'windows-latest'", job)
         self.assertIn("xvfb-run", job)
         self.assertIn("PYSTRAY_BACKEND: dummy", job)
-        # o executável e os testes da main continuam no Windows
-        self.assertRegex(self.pc.split("\n  exe:\n", 1)[1],
-                         r"    if: github\.event_name != 'pull_request'\n    runs-on: windows-latest\n")
+        # o executável continua no Windows
+        self.assertRegex(self.pc.split("\n  exe:\n", 1)[1], r"    runs-on: windows-latest\n")
+
+    def test_exe_so_e_gerado_com_versao_nova_ou_na_execucao_manual(self):
+        """Sem versão nova o .exe não seria publicado e custa ~4 min cobrados no Windows. A execução manual gera
+        sempre (é o teste do executável) e, na dúvida ao consultar o GitHub, o passo diz \"sim\"."""
+        exe = self.pc.split("\n  exe:\n", 1)[1]
+        cond = re.search(r"^    if: (.+)$", exe, re.M).group(1)
+        self.assertIn("github.event_name == 'workflow_dispatch'", cond)
+        self.assertIn("needs.testes-pc.outputs.nova == 'sim'", cond)
+        self.assertIn("github.event_name != 'pull_request'", cond)
+        job = self.pc.split("\n  testes-pc:\n", 1)[1].split("\n  exe:\n", 1)[0]
+        self.assertIn("nova: ${{ steps.release.outputs.nova }}", job)
+        self.assertIn("releases/tags/pc-v$VERSAO", job)
+        self.assertRegex(job, r"if gh api .*; then NOVA=nao; else NOVA=sim; fi")  # erro na consulta = gerar
