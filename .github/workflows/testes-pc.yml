@@ -87,9 +87,7 @@ jobs:
           {
             echo '**DIAGNÓSTICO TEMPORÁRIO** (test_ui_fumaca no Linux)'
             echo '```'
-            grep -E "^(FAIL|ERROR):|Error|assert|Traceback|File \"" "$RUNNER_TEMP/ui.log" | head -n 80 | cut -c1-400
-            echo '---- final do log ----'
-            tail -n 40 "$RUNNER_TEMP/ui.log" | cut -c1-400
+            tail -n 90 "$RUNNER_TEMP/ui.log" | cut -c1-300 || true
             echo '```'
           } > "$RUNNER_TEMP/comentario.md"
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comentario.md"
