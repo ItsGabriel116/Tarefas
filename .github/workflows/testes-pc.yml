@@ -11,7 +11,12 @@ on:
       - "PC/**"
       - "Celular/src/wifi_cliente.py"  # o teste de sincronização usa o cliente do celular de verdade
       - ".github/workflows/testes-pc.yml"
+  # só roda nos pedidos de mudança que mexem no PC (o Windows gasta o dobro de minutos do Actions)
   pull_request:
+    paths:
+      - "PC/**"
+      - "Celular/src/wifi_cliente.py"
+      - ".github/workflows/testes-pc.yml"
   workflow_dispatch:
 
 permissions:
