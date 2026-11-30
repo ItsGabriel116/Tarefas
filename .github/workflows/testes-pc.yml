@@ -34,9 +34,6 @@ jobs:
   testes-pc:
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'windows-latest' }}
     timeout-minutes: 20
-    permissions:
-      contents: read
-      pull-requests: write  # TEMPORÁRIO (diagnóstico)
     defaults:
       run:
         shell: bash
@@ -72,25 +69,12 @@ jobs:
         if: runner.os == 'Windows'
         run: python -X faulthandler -m unittest discover -s testes -v
 
-      # DIAGNÓSTICO TEMPORÁRIO (será removido): só o módulo que falha; se falhar, comenta a saída no pedido de mudança
-      - name: diag ui_fumaca
+      # PYSTRAY_BACKEND=dummy: no Linux o pystray procuraria o GTK só para importar; os testes não usam a bandeja.
+      - name: Rodar os testes (Linux, tela virtual)
         if: runner.os == 'Linux'
         env:
           PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_ui_fumaca.py" 2>&1 | tee "$RUNNER_TEMP/ui.log"
-      - name: diag comentar saida
-        if: failure() && runner.os == 'Linux'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          {
-            echo '**DIAGNÓSTICO TEMPORÁRIO** (test_ui_fumaca no Linux)'
-            echo '```'
-            tail -n 90 "$RUNNER_TEMP/ui.log" | cut -c1-300 || true
-            echo '```'
-          } > "$RUNNER_TEMP/comentario.md"
-          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comentario.md"
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -v
 
   # Executável do Windows, igual ao que o atualizacao.bat gera no PC. Só na main (ou em execução manual).
   exe:
