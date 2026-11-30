@@ -69,12 +69,31 @@ jobs:
         if: runner.os == 'Windows'
         run: python -X faulthandler -m unittest discover -s testes -v
 
-      # PYSTRAY_BACKEND=dummy: no Linux o pystray procuraria o GTK só para importar; os testes não usam a bandeja.
-      - name: Rodar os testes (Linux, tela virtual)
+      # DIAGNÓSTICO TEMPORÁRIO (será removido): cada passo roda mesmo se o anterior falhar
+      - name: diag 1 - sistema e Python
         if: runner.os == 'Linux'
+        run: python --version && which python && grep PRETTY /etc/os-release && whoami
+      - name: diag 2 - tkinter importa
+        if: runner.os == 'Linux' && !cancelled()
+        run: python -c "import tkinter; print(tkinter.TkVersion)"
+      - name: diag 3 - janela Tk no xvfb
+        if: runner.os == 'Linux' && !cancelled()
+        run: xvfb-run -a python -c "import tkinter; r=tkinter.Tk(); r.update(); r.destroy(); print('ok')"
+      - name: diag 4 - imports do programa
+        if: runner.os == 'Linux' && !cancelled()
         env:
           PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -v
+        run: python -c "import customtkinter, pystray, qrcode, PIL, certifi; print('ok')"
+      - name: diag 5 - testes test_[a-l]
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_[a-l]*.py"
+      - name: diag 6 - testes test_[m-z]
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_[m-z]*.py"
 
   # Executável do Windows, igual ao que o atualizacao.bat gera no PC. Só na main (ou em execução manual).
   exe:
