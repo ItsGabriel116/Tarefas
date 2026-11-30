@@ -1,8 +1,10 @@
 name: Testes do PC
 
-# O programa do PC (PC/pontos) roda os testes no Windows a cada envio que mexe nele e em todo pedido de mudança
-# (pull request). Na main, depois dos testes, gera o executável (.exe) e o publica num Release "pc-vX.Y.Z" quando a
-# versão do PC (PC/pontos/versao.py) ainda não tem um. Esse Release NÃO vira o "mais recente" do repositório: o app
+# O programa do PC (PC/pontos) roda os testes a cada envio que mexe nele e em todo pedido de mudança (pull request).
+# Nos pedidos de mudança eles rodam no Linux (com tela virtual): o Windows gasta o dobro de minutos do Actions e
+# demora ~4x mais para os mesmos testes. Na main e nas execuções manuais rodam no Windows, que é onde o programa
+# vive (janela, bandeja, bloqueio de arquivos). Na main, depois dos testes, gera o executável (.exe) e o publica num
+# Release "pc-vX.Y.Z" quando a versão do PC (PC/pontos/versao.py) ainda não tem um. Esse Release NÃO vira o "mais recente" do repositório: o app
 # do celular procura o APK no Release mais recente.
 on:
   push:
@@ -22,13 +24,15 @@ on:
 permissions:
   contents: read
 
+# O grupo usa o NOME da branch (head_ref no pedido de mudança, ref_name nos demais): assim o pedido e uma execução
+# manual da mesma branch se cancelam em vez de rodarem os dois ao mesmo tempo (com github.ref eram grupos diferentes).
 concurrency:
-  group: testes-pc-${{ github.ref }}
+  group: testes-pc-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   testes-pc:
-    runs-on: windows-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'windows-latest' }}
     timeout-minutes: 20
     defaults:
       run:
@@ -48,6 +52,11 @@ jobs:
           cache-dependency-path: PC/pontos/requirements.txt
 
       # As mesmas versões do programa (menos o PyInstaller, que só gera o .exe) e o pyflakes para o teste de higiene.
+      # Só no Linux (pedido de mudança): o tkinter precisa das bibliotecas do Tk e de uma tela virtual (xvfb).
+      - name: Preparar o Linux (Tk e tela virtual)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends xvfb libtk8.6
+
       - name: Instalar dependências
         run: |
           grep -v -i '^pyinstaller' requirements.txt > "$RUNNER_TEMP/req.txt"
@@ -56,8 +65,16 @@ jobs:
       - name: Conferir o núcleo compartilhado
         run: python atualizar_nucleo.py --conferir
 
-      - name: Rodar os testes
+      - name: Rodar os testes (Windows)
+        if: runner.os == 'Windows'
         run: python -X faulthandler -m unittest discover -s testes -v
+
+      # PYSTRAY_BACKEND=dummy: no Linux o pystray procuraria o GTK só para importar; os testes não usam a bandeja.
+      - name: Rodar os testes (Linux, tela virtual)
+        if: runner.os == 'Linux'
+        env:
+          PYSTRAY_BACKEND: dummy
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -v
 
   # Executável do Windows, igual ao que o atualizacao.bat gera no PC. Só na main (ou em execução manual).
   exe:
