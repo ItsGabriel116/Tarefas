@@ -1054,7 +1054,13 @@ class InterfaceFumacaTests(unittest.TestCase):
         self.assertIsInstance(app._nav_abas, BarraLateral)
         self.assertTrue(app._menu_na_lateral())
         nav, painel = app._nav_abas, app.abas
-        self.assertLess(nav.winfo_x(), painel.winfo_x())  # o menu está à esquerda do conteúdo
+        # O menu está à esquerda do conteúdo. Espera o Tk calcular as posições (num runner lento, o desenho adiado
+        # ainda não tinha acontecido e as duas ficavam em 0) e compara na tela, não relativo ao pai.
+        fim = time.monotonic() + 3.0
+        while time.monotonic() < fim and not nav.winfo_rootx() < painel.winfo_rootx():
+            app.update()
+            time.sleep(0.01)
+        self.assertLess(nav.winfo_rootx(), painel.winfo_rootx())
         self.assertEqual(nav.get(), "Tarefas")
         nav._buttons_dict["Recompensas"].invoke()
         self.assertEqual(app.abas.get(), "Recompensas")

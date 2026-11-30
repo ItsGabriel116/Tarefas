@@ -113,7 +113,7 @@ jobs:
       contents: read
     # um envio novo cancela os testes antigos da mesma branch (tag nunca é cancelada)
     concurrency:
-      group: testes-${{ github.ref }}
+      group: testes-${{ github.head_ref || github.ref_name }}
       cancel-in-progress: ${{ github.ref_type == 'branch' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -221,11 +221,13 @@ jobs:
       - name: Fumaça das telas com o Flet real
         run: cd Celular && PYTHONPATH=src python -m unittest testes.test_fumaca_flet_real -v
 
-  # 2b) Prints das telas (pull request ou execução manual): o app no modo web do Flet, com dados de exemplo, fotografado
+  # 2b) Prints das telas (só na execução manual): o app no modo web do Flet, com dados de exemplo, fotografado
   #     num navegador sem janela no tamanho do S24 Ultra (padrão, Cyberpunk e claro). Ficam no artefato "prints".
   #     Só informa: se falhar, nada é bloqueado.
   prints:
-    if: github.event_name != 'push'
+    # só na execução manual: em todo pedido de mudança eram ~3 min a mais (10% dos minutos do mês) para um artefato
+    # que só informa. Para ver os prints de um pedido de mudança, rode "Run workflow" na branch dele.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
@@ -279,7 +281,7 @@ jobs:
       contents: write  # só para o último passo (publicar o Release); o checkout não guarda o token
     # um envio novo cancela o build antigo da mesma branch (tag nunca é cancelada)
     concurrency:
-      group: apk-${{ github.ref }}
+      group: apk-${{ github.head_ref || github.ref_name }}
       cancel-in-progress: ${{ github.ref_type == 'branch' }}
     env:
       VERSION: ${{ needs.testes.outputs.version }}
