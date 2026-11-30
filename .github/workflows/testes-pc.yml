@@ -34,6 +34,9 @@ jobs:
   testes-pc:
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'windows-latest' }}
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write  # TEMPORÁRIO (diagnóstico)
     defaults:
       run:
         shell: bash
@@ -69,96 +72,27 @@ jobs:
         if: runner.os == 'Windows'
         run: python -X faulthandler -m unittest discover -s testes -v
 
-      # DIAGNÓSTICO TEMPORÁRIO (será removido): cada passo roda mesmo se o anterior falhar
-      - name: diag 1 - sistema e Python
-        if: runner.os == 'Linux'
-        run: python --version && which python && grep PRETTY /etc/os-release && whoami
-      - name: diag 2 - tkinter importa
-        if: runner.os == 'Linux' && !cancelled()
-        run: python -c "import tkinter; print(tkinter.TkVersion)"
-      - name: diag 3 - janela Tk no xvfb
-        if: runner.os == 'Linux' && !cancelled()
-        run: xvfb-run -a python -c "import tkinter; r=tkinter.Tk(); r.update(); r.destroy(); print('ok')"
-      - name: diag 4 - imports do programa
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: python -c "import customtkinter, pystray, qrcode, PIL, certifi; print('ok')"
-      - name: diag 5 - testes test_[a-l]
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_[a-l]*.py"
-      - name: diag manutencao
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_manutencao.py"
-      - name: diag medicao_reabertura
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_medicao_reabertura.py"
-      - name: diag novidades_pc
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_novidades_pc.py"
-      - name: diag nucleo
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_nucleo.py"
-      - name: diag partes_pc
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_partes_pc.py"
-      - name: diag pendencia
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_pendencia.py"
-      - name: diag regras_tarefas
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_regras_tarefas.py"
-      - name: diag resgatar_todas
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_resgatar_todas.py"
-      - name: diag resgate
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_resgate.py"
-      - name: diag subir_versao
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_subir_versao.py"
-      - name: diag sync_assinado
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_sync_assinado.py"
-      - name: diag sync_wifi
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_sync_wifi.py"
-      - name: diag tempo
-        if: runner.os == 'Linux' && !cancelled()
-        env:
-          PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_tempo.py"
+      # DIAGNÓSTICO TEMPORÁRIO (será removido): só o módulo que falha; se falhar, comenta a saída no pedido de mudança
       - name: diag ui_fumaca
-        if: runner.os == 'Linux' && !cancelled()
+        if: runner.os == 'Linux'
         env:
           PYSTRAY_BACKEND: dummy
-        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_ui_fumaca.py"
+        run: xvfb-run -a python -X faulthandler -m unittest discover -s testes -p "test_ui_fumaca.py" 2>&1 | tee "$RUNNER_TEMP/ui.log"
+      - name: diag comentar saida
+        if: failure() && runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo '**DIAGNÓSTICO TEMPORÁRIO** (test_ui_fumaca no Linux)'
+            echo '```'
+            grep -E "^(FAIL|ERROR):|Error|assert|Traceback|File \"" "$RUNNER_TEMP/ui.log" | head -n 80 | cut -c1-400
+            echo '---- final do log ----'
+            tail -n 40 "$RUNNER_TEMP/ui.log" | cut -c1-400
+            echo '```'
+          } > "$RUNNER_TEMP/comentario.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comentario.md"
 
   # Executável do Windows, igual ao que o atualizacao.bat gera no PC. Só na main (ou em execução manual).
   exe:
