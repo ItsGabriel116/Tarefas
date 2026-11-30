@@ -235,6 +235,50 @@ class ServidorSinc:
             except Exception:
                 logging.exception("Falha ao atualizar a interface após receber imagens do celular")
 
+        Handler = self._criar_handler(
+            app_ref=app_ref,
+            atualizar_tela=atualizar_tela,
+            avisar_chaves=avisar_chaves,
+            chaves_ref=chaves_ref,
+            estado_contato=estado_contato,
+            estado_inc=estado_inc,
+            info_pc=info_pc,
+            limite_ref=limite_ref,
+            mostrar_contato=mostrar_contato,
+            pendentes=pendentes,
+            registrar_versao=registrar_versao,
+            rev_atual=rev_atual,
+            token_ref=token_ref,
+            trava_chaves=trava_chaves,
+            ultimo_momento=ultimo_momento,
+        )
+        self._udp = None
+        self._iniciar_descoberta(porta)
+        self.server = _ServidorHTTP(('0.0.0.0', porta), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def _criar_handler(
+            self, *,
+            app_ref,
+            atualizar_tela,
+            avisar_chaves,
+            chaves_ref,
+            estado_contato,
+            estado_inc,
+            info_pc,
+            limite_ref,
+            mostrar_contato,
+            pendentes,
+            registrar_versao,
+            rev_atual,
+            token_ref,
+            trava_chaves,
+            ultimo_momento,
+    ):
+        """Monta a classe que atende os pedidos do celular. Fica separada do __init__ só para ele não passar de 300
+        linhas: tudo o que ela usa do servidor chega por argumento (os mesmos objetos criados no __init__)."""
         class Handler(BaseHTTPRequestHandler):
             # Tempo máximo de espera por dados em cada leitura/gravação da conexão. Sem isso, um celular que
             # abre a conexão e para (sinal fraco, Wi-Fi caiu) prenderia uma thread do servidor para sempre.
@@ -515,12 +559,7 @@ class ServidorSinc:
                 except Exception:
                     logging.exception("Requisição de sincronização inválida")
                     self.send_error(400, 'Dados inválidos')
-        self._udp = None
-        self._iniciar_descoberta(porta)
-        self.server = _ServidorHTTP(('0.0.0.0', porta), Handler)
-        self.server.daemon_threads = True
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
+        return Handler
     def acordar_celulares(self, alvos=None, porta_acordar=PORTA_ACORDAR, pausas=(0.0, 1.0, 2.0)):
         """Avisa os celulares da rede (que estejam com o app aberto) para sincronizar agora. Repete algumas vezes,
         porque pacotes de broadcast podem se perder. Roda em segundo plano; falhas de rede são ignoradas."""
