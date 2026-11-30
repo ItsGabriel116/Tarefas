@@ -1,6 +1,7 @@
 """Cliente de sincronização Wi-Fi local para o app Flet (dados + fotos das recompensas).
 
 Acha o PC sozinho (broadcast UDP) quando o IP não está preenchido ou deixou de funcionar."""
+import logging
 import asyncio, gzip, json, os, socket, time, urllib.request, urllib.error
 
 import pacote
@@ -243,8 +244,10 @@ def iniciar_escuta_acordar(ao_acordar, porta=PORTA_ACORDAR):
             except OSError:
                 return
             if dados.strip() == ACORDAR:
-                try: ao_acordar()
-                except Exception: pass
+                try:
+                    ao_acordar()
+                except Exception:  # o aviso do PC não pode derrubar o laço, mas o erro fica no log
+                    logging.getLogger(__name__).warning("Erro ao tratar o aviso de acordar do PC", exc_info=True)
     threading.Thread(target=laco, daemon=True).start()
     return s
 
