@@ -338,12 +338,13 @@ class RecompensasMixin:
             try:
                 if not widgets["botao"].winfo_exists() or not widgets["barra"].winfo_exists():
                     return False
-                pode = pontos >= r["custo"]
+                usado = self.dados.limite_esgotado(r)
+                pode = pontos >= r["custo"] and not usado
                 pct = max(0, min(100, int(pontos * 100 / r["custo"])))
                 widgets["botao"].configure(
-                    text="Resgatar" if pode else f"Faltam {r['custo'] - pontos}",
+                    text="Resgatado" if usado else "Resgatar" if pode else f"Faltam {r['custo'] - pontos}",
                     state="normal" if pode else "disabled",
-                    image=None if pode else self.moeda(14, sobre_destaque=True), compound="right",
+                    image=None if pode or usado else self.moeda(14, sobre_destaque=True), compound="right",
                 )
                 widgets["barra"].set(pct / 100)
                 if widgets.get("pct") is not None:
@@ -463,7 +464,10 @@ class RecompensasMixin:
                 grade, corner_radius=10, border_width=2 if meta_id == id_ else 0, border_color=cor
             )
             cartao.grid(row=i // cols, column=i % cols, padx=6, pady=6, sticky="nsew")
-            pode = pontos >= r["custo"]
+            usado = self.dados.limite_esgotado(r)
+            if usado:
+                cartao.configure(fg_color=("gray70", "gray30"))
+            pode = pontos >= r["custo"] and not usado
             acoes = ctk.CTkFrame(cartao, fg_color="transparent")
             acoes.pack(side="bottom", pady=(0, 8))
 
@@ -483,9 +487,9 @@ class RecompensasMixin:
             botao("✎", lambda x=id_: self._editar_recompensa(x))
             botao("✕", lambda x=id_: self._remover_recompensa(x), hover="#7a2b2b")
             btn_resgatar = ctk.CTkButton(
-                cartao, text="Resgatar" if pode else f"Faltam {r['custo'] - pontos}",
+                cartao, text="Resgatado" if usado else "Resgatar" if pode else f"Faltam {r['custo'] - pontos}",
                 width=CARTAO_IMG[0], state="normal" if pode else "disabled",
-                image=None if pode else self.moeda(14, sobre_destaque=True), compound="right",
+                image=None if pode or usado else self.moeda(14, sobre_destaque=True), compound="right",
                 command=lambda x=id_: self._resgatar(x),
             )
             btn_resgatar.pack(side="bottom", padx=8, pady=(8, 2))
@@ -495,7 +499,7 @@ class RecompensasMixin:
                 hover_color=("gray70", "gray35"), text_color=TEXTO, command=lambda x=id_: self._trocar_imagem(x),
             )
             btn_poster.pack(padx=8, pady=(8, 6))
-            self._agendar_imagem_diferida(btn_poster, r.get("imagem"), "poster", botao=True)
+            self._agendar_imagem_diferida(btn_poster, r.get("imagem"), "poster", botao=True, apagado=usado)
             ctk.CTkLabel(
                 cartao, text=r["nome"], font=ctk.CTkFont(family="Roboto", weight="bold"), wraplength=CARTAO_IMG[0], justify="center",
             ).pack(padx=8)
@@ -621,11 +625,14 @@ class RecompensasMixin:
             barra.set(max(0.0, min(1.0, self.dados.pontos / r["custo"])))
             barra.grid(row=2, column=3, sticky="new", padx=10, pady=(4, 8))
 
-            pode = self.dados.pontos >= r["custo"]
+            usado = self.dados.limite_esgotado(r)
+            if usado:
+                linha.configure(fg_color=("gray70", "gray30"))
+            pode = self.dados.pontos >= r["custo"] and not usado
             btn_resgatar = ctk.CTkButton(
-                linha, text="Resgatar" if pode else f"Faltam {r['custo'] - self.dados.pontos}",
+                linha, text="Resgatado" if usado else "Resgatar" if pode else f"Faltam {r['custo'] - self.dados.pontos}",
                 width=120, state="normal" if pode else "disabled",
-                image=None if pode else self.moeda(14, sobre_destaque=True), compound="right",
+                image=None if pode or usado else self.moeda(14, sobre_destaque=True), compound="right",
                 command=lambda i=id_: self._resgatar(i),
             )
             btn_resgatar.grid(row=0, column=4, rowspan=3, padx=6)

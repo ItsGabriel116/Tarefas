@@ -187,6 +187,11 @@ class RecompensasMixin:
         proximo = (inicio.replace(day=28) + timedelta(days=4)).replace(day=1)
         return f"em {fmt_data_br(proximo)}"
 
+    def limite_esgotado(self, r):
+        """True se o limite do período já foi usado (a tela mostra "Resgatado" até o período virar)."""
+        lim = limite_da_recompensa(r)
+        return bool(lim) and r.get("resgates_periodo", 0) >= lim["vezes"]
+
     def texto_limite_recompensa(self, r):
         """'1/2 nesta semana' para recompensas com limite; None nas outras."""
         lim = limite_da_recompensa(r)
