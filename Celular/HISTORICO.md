@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.3.5 — cartões de recompensa do mesmo tamanho
+
+- Na visão em cartões, o nome e os detalhes ocupam uma altura fixa: um cartão com mais informações (ex.: limite) não fica mais alto que os outros.
+
 ## 2.3.4 — "Resgatado" e QR code do PC
 
 - **Recompensa com limite:** quando o limite do período é usado (ex.: 1× no mês), a caixa fica cinza e o botão mostra "Resgatado" até o período virar.
