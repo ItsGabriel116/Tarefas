@@ -126,7 +126,10 @@ class RecompensasTela:
         if isinstance(foto, ft.Image):
             foto.expand = True
             foto = ft.Row([foto])
-        det = self.detalhes(r)
+        # duas linhas de altura fixa (dados e limite): todos os cartões ficam do mesmo tamanho
+        limite = self.dados.texto_limite_recompensa(r)
+        dados = self.detalhes(r).split(" · limite ")[0]
+        linhas = [dados] + (["limite " + limite] if limite else [])
         usado = self.dados.limite_esgotado(r)
         if usado:
             foto.opacity = 0.35
@@ -135,8 +138,12 @@ class RecompensasTela:
             border=ft.Border.all(2, ft.Colors.PRIMARY) if meta_id == r["id"] else None,
             content=ft.Column(
                 [foto,
-                 txt(r["nome"], 14, True, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, text_align=ft.TextAlign.CENTER),
-                 txt(det, 11, cor=ft.Colors.ON_SURFACE_VARIANT, text_align=ft.TextAlign.CENTER) if det else ft.Container(height=0),
+                 ft.Container(height=40, alignment=ft.Alignment.CENTER,
+                              content=txt(r["nome"], 14, True, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, text_align=ft.TextAlign.CENTER)),
+                 ft.Container(height=34, content=ft.Column(
+                     [txt(l, 11, cor=ft.Colors.ON_SURFACE_VARIANT, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
+                          text_align=ft.TextAlign.CENTER) for l in linhas],
+                     spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
                  ft.Row([etiqueta(moeda(14), txt(r["custo"], 12))], alignment=ft.MainAxisAlignment.CENTER),
                  ft.Row([ft.ProgressBar(value=pct / 100, expand=True, bar_height=6, border_radius=3), txt(f"{pct}%", 12, True)], spacing=6),
                  ft.Row([self.botao_resgatar(r, pode)], alignment=ft.MainAxisAlignment.CENTER),
