@@ -7,6 +7,8 @@ import flet as ft
 from dados import ORDENACOES, custo_por_preco, fmt_num, fmt_reais, limite_valido, parse_reais
 from tela_base import bloco, etiqueta, halloween_ativo, moeda, txt
 
+COR_USADA = "#55808080"  # cinza translúcido (serve no tema claro e no escuro): limite do período já usado
+
 
 class RecompensasTela:
     # -------------------------------------------------------------- recompensas
@@ -90,6 +92,8 @@ class RecompensasTela:
 
     def botao_resgatar(self, r, pode, largura=None):
         falta = r["custo"] - self.dados.pontos
+        if self.dados.limite_esgotado(r):
+            return ft.FilledButton("Resgatado", disabled=True, width=largura, key=f"resgatar_{r['nome']}")
         return ft.FilledButton("Resgatar" if pode else f"Faltam {falta}", disabled=not pode, width=largura, key=f"resgatar_{r['nome']}",
                                on_click=lambda e, i=r["id"]: self.resgatar(i))
 
@@ -99,15 +103,18 @@ class RecompensasTela:
             width=48, height=64, border_radius=8, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, alignment=ft.Alignment.CENTER,
             content=ft.Icon(ft.Icons.IMAGE_OUTLINED, color=ft.Colors.ON_SURFACE_VARIANT))
         det = self.detalhes(r)
+        usado = self.dados.limite_esgotado(r)
+        apagado = 0.45 if usado else 1.0
         meio = ft.Column(
             [ft.Row([txt(("★ " if meta_id == r["id"] else "") + r["nome"], 15, True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, expand=True)]),
              ft.Row([etiqueta(moeda(14), txt(r["custo"], 12))] + ([txt(det, 11, cor=ft.Colors.ON_SURFACE_VARIANT)] if det else []), spacing=6, wrap=True),
              ft.Row([ft.ProgressBar(value=pct / 100, expand=True, bar_height=6, border_radius=3), txt(f"{pct}%", 12, True)], spacing=6)],
             spacing=4, expand=True)
         return bloco(
-            margin=ft.Margin.symmetric(horizontal=12, vertical=4), padding=10, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+            margin=ft.Margin.symmetric(horizontal=12, vertical=4), padding=10, border_radius=12,
+            bgcolor=COR_USADA if usado else ft.Colors.SURFACE_CONTAINER_HIGH,
             border=ft.Border.all(2, ft.Colors.PRIMARY) if meta_id == r["id"] else None,
-            content=ft.Column([ft.Row([foto, meio], spacing=10, vertical_alignment=ft.CrossAxisAlignment.START),
+            content=ft.Column([ft.Row([foto, meio], spacing=10, vertical_alignment=ft.CrossAxisAlignment.START, opacity=apagado),
                                ft.Row([self.botao_resgatar(r, pode), self.menu_rec(r, meta_id, personalizada, i, total)],
                                       alignment=ft.MainAxisAlignment.SPACE_BETWEEN)], spacing=6))
 
@@ -120,8 +127,11 @@ class RecompensasTela:
             foto.expand = True
             foto = ft.Row([foto])
         det = self.detalhes(r)
+        usado = self.dados.limite_esgotado(r)
+        if usado:
+            foto.opacity = 0.35
         return bloco(
-            expand=True, padding=8, border_radius=12, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+            expand=True, padding=8, border_radius=12, bgcolor=COR_USADA if usado else ft.Colors.SURFACE_CONTAINER_HIGH,
             border=ft.Border.all(2, ft.Colors.PRIMARY) if meta_id == r["id"] else None,
             content=ft.Column(
                 [foto,
