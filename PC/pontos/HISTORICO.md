@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.7.9 — "Resgatado" até o período virar
+
+- **Recompensa com limite:** quando o limite do período é usado (ex.: 1× no mês), a caixa fica cinza e o botão mostra "Resgatado" até o período virar.
+
 ## PC 2.7.8 — corrige o fechamento ao restaurar a janela minimizada
 
 - **A causa (achada pelo log da 2.7.7 e pelo evento 1000 do Windows, `0xc0000409` em `ucrtbase.dll`):** ao clicar na barra de tarefas, o `WM_ACTIVATE` chegava ao procedimento da janela (WNDPROC), que roda dentro do laço de eventos do Tcl, e ele chamava `after_idle` do Tk. Uma chamada ao Tk de dentro do WNDPROC zera o estado interno do `_tkinter`; no retorno seguinte do Tcl para o Python, na mesma rodada, o Python aborta (`abort()`), sem traceback, sem `crash.txt` e sem texto no log. O log mostra exatamente isso: o `WM_ACTIVATE` conclui e o processo some antes de "Restaurando a janela minimizada…".

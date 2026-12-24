@@ -83,6 +83,14 @@ RECEBEDOR = (f'        <receiver android:name="{WIDGET}" android:exported="false
              '        </receiver>\n')
 
 
+FILTRO_LINK = ('<intent-filter>\n'
+               '                <action android:name="android.intent.action.VIEW" />\n'
+               '                <category android:name="android.intent.category.DEFAULT" />\n'
+               '                <category android:name="android.intent.category.BROWSABLE" />\n'
+               f'                <data android:scheme="{ESQUEMA}" android:host="{HOST}" />\n'
+               '            </intent-filter>')
+
+
 def manifesto(texto):
     """Atalhos nos apelidos com MAIN/LAUNCHER (ou na activity, se não houver apelidos), widget e deep linking."""
     def com_atalhos(bloco):
@@ -97,6 +105,9 @@ def manifesto(texto):
     if "flutter_deeplinking_enabled" not in novo:
         m = re.search(r"<activity\b[^>]*>", novo, re.S)
         novo = novo[:m.end()] + "\n            " + META_DEEPLINK + novo[m.end():]
+    if f'android:scheme="{ESQUEMA}"' not in novo:  # sem isto o Android não abre o link do QR code do PC
+        m = re.search(r"<activity\b[^>]*>", novo, re.S)
+        novo = novo[:m.end()] + "\n            " + FILTRO_LINK + novo[m.end():]
     if WIDGET not in novo:
         fim = novo.rfind("</application>")
         novo = novo[:fim] + RECEBEDOR + "    " + novo[fim:]
