@@ -226,6 +226,14 @@ class IntervaloTests(BaseTests):
 
 
 class LimiteTests(BaseTests):
+    def test_recompensa_fica_esgotada_ate_o_periodo_virar(self):
+        self.m.adicionar_recompensa("Milkshake", 1, repetivel=True, limite={"vezes": 1, "por": "mes"})
+        r = self.m.d["recompensas"][-1]
+        self.m.d["pontos"] = 10
+        self.assertFalse(self.m.limite_esgotado(r))
+        self.assertTrue(self.m.resgatar(r["id"])[0])
+        self.assertTrue(self.m.limite_esgotado(r))
+
     def test_limite_valido_normaliza_e_rejeita(self):
         self.assertIsNone(dados.limite_valido(None))
         self.assertIsNone(dados.limite_valido({"vezes": 0, "por": "dia"}))

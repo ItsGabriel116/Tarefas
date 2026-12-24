@@ -2,6 +2,11 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.3.4 — "Resgatado" e QR code do PC
+
+- **Recompensa com limite:** quando o limite do período é usado (ex.: 1× no mês), a caixa fica cinza e o botão mostra "Resgatado" até o período virar.
+- **Correção (QR code):** o APK não registrava o endereço `listatarefas://` no Android, e o link do QR code do PC não era reconhecido.
+
 ## 2.3.3 — barras da data em todas as teclas
 
 - **Correção (Pausar tarefa):** no 2.3.2 a barra só entrava depois do dia (`26/112026`), e a data continuava sendo recusada. Agora as barras são refeitas a cada tecla (`26/11/2026`), também ao apagar, e uma data com as barras fora do lugar, como `26/112026`, também é entendida.
