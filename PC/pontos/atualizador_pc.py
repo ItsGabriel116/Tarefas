@@ -1,7 +1,6 @@
 """Atualização do programa do PC pelo próprio programa (Configurações > "Atualização do programa").
 
-Procura no GitHub o Release do PC mais novo (tags "pc-vX.Y.Z"; o repositório pode ser privado, por isso usa um
-token só de leitura, o mesmo tipo do celular), baixa o zip do executável ("...-windows.zip"), confere o SHA-256
+Procura no GitHub o Release do PC mais novo (tags "pc-vX.Y.Z"; repositório público, sem login), baixa o zip do executável ("...-windows.zip"), confere o SHA-256
 que o GitHub informa e, no .exe, instala sozinho: um script do PowerShell espera este programa fechar, extrai o zip
 por cima da pasta do "Lista de tarefas.exe" e abre o programa de novo. Os dados (dados.json, imagens, wifi_sync.json)
 não estão no zip e não são tocados.
@@ -24,8 +23,8 @@ import tempfile
 import partes_pc
 
 API = "https://api.github.com"
-ARQUIVO_CONFIG = "atualizacao_config.json"  # mesmo nome e formato do celular: {"repo": "dono/nome", "token": "..."}
-REPO_PADRAO = "ItsGabriel116/Lista-de-Tarefas-APK"
+ARQUIVO_CONFIG = "atualizacao_config.json"  # guarda só o dia da última conferência
+REPO = "ItsGabriel116/Tarefas"  # público: não precisa de token
 EXE = "Lista de tarefas.exe"
 
 
@@ -69,12 +68,22 @@ def _sem_conexao(erro):
 
 
 def carregar_config(caminho):
+    """Lê a configuração e apaga o token e o repositório guardados por versões antigas (o repositório é público)."""
     try:
         with open(caminho, "r", encoding="utf-8") as f:
             cfg = json.load(f)
-        return cfg if isinstance(cfg, dict) else {}
+        if not isinstance(cfg, dict):
+            return {}
     except (OSError, ValueError):
         return {}
+    if "token" in cfg or "repo" in cfg:
+        cfg.pop("token", None)
+        cfg.pop("repo", None)
+        try:
+            salvar_config(caminho, cfg)
+        except OSError:
+            pass  # tenta de novo na próxima abertura
+    return cfg
 
 
 def salvar_config(caminho, cfg):
@@ -90,25 +99,15 @@ def numeros_da_versao(texto):
     return tuple(int(x) for x in m.groups()) if m else None
 
 
-def normalizar_repo(texto):
-    t = str(texto or "").strip().rstrip("/")
-    t = re.sub(r"^https?://github\.com/", "", t)
-    t = re.sub(r"\.git$", "", t)
-    return t if re.fullmatch(r"[\w.-]+/[\w.-]+", t) else ""
-
-
-def _cabecalhos(token, aceita):
-    h = {"Accept": aceita, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lista-de-tarefas-pc"}
-    if token:
-        h["Authorization"] = f"Bearer {token}"
-    return h
+def _cabecalhos(aceita):
+    return {"Accept": aceita, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lista-de-tarefas-pc"}
 
 
 def _erro_http(erro):
-    if erro.code in (401, 403):
-        return ErroAtualizacao("o GitHub recusou o token (confira se está certo, se não venceu e se tem permissão de leitura)")
+    if erro.code in (403, 429):
+        return ErroAtualizacao("o GitHub limitou as consultas desta rede; tente de novo daqui a uma hora")
     if erro.code == 404:
-        return ErroAtualizacao("repositório não encontrado (confira o nome e se o token enxerga este repositório)")
+        return ErroAtualizacao("repositório não encontrado")
     return ErroAtualizacao(f"o GitHub respondeu com erro {erro.code}")
 
 
@@ -159,10 +158,10 @@ def _dados_do_ativo(ativo):
             "sha256": digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else None}
 
 
-def buscar_ultima(repo, token, api=API, tempo=15):
+def buscar_ultima(api=API, tempo=15):
     import urllib.request
-    req = urllib.request.Request(f"{api}/repos/{repo}/releases?per_page=50",
-                                 headers=_cabecalhos(token, "application/vnd.github+json"))
+    req = urllib.request.Request(f"{api}/repos/{REPO}/releases?per_page=50",
+                                 headers=_cabecalhos("application/vnd.github+json"))
     with _abrir(req, tempo) as resp:
         try:
             releases = json.loads(resp.read().decode("utf-8"))
@@ -174,9 +173,9 @@ def buscar_ultima(repo, token, api=API, tempo=15):
     return info
 
 
-def procurar_atualizacao(repo, token, versao_atual, api=API):
+def procurar_atualizacao(versao_atual, api=API):
     """(info, texto) com versão nova; (None, texto) se está em dia."""
-    info = buscar_ultima(repo, token, api)
+    info = buscar_ultima(api)
     nova, atual = numeros_da_versao(info["versao"]), numeros_da_versao(versao_atual)
     if nova and atual and nova > atual:
         return info, f"Há uma versão nova do programa: {info['versao']} (você tem {versao_atual})."
@@ -184,7 +183,7 @@ def procurar_atualizacao(repo, token, versao_atual, api=API):
 
 
 def _nao_seguir():
-    """Um tratador que não segue o redirecionamento (o link temporário do GitHub é aberto à mão, sem o token)."""
+    """Um tratador que não segue o redirecionamento (o link temporário do GitHub é aberto à mão)."""
     import urllib.request
 
     class _NaoSeguir(urllib.request.HTTPRedirectHandler):
@@ -193,14 +192,14 @@ def _nao_seguir():
     return _NaoSeguir()
 
 
-def baixar(repo, token, info, destino, progresso=None, api=API, tempo=30):
+def baixar(info, destino, progresso=None, api=API, tempo=30):
     """Baixa o ativo (`info`: asset_id, tamanho, sha256) para `destino` e confere o SHA-256. O GitHub responde com
-    um link temporário (sem o token: mandar o token para lá faz o download falhar), então o redirecionamento é
+    um link temporário, então o redirecionamento é
     seguido à mão."""
     import urllib.error
     import urllib.request
-    req = urllib.request.Request(f"{api}/repos/{repo}/releases/assets/{info['asset_id']}",
-                                 headers=_cabecalhos(token, "application/octet-stream"))
+    req = urllib.request.Request(f"{api}/repos/{REPO}/releases/assets/{info['asset_id']}",
+                                 headers=_cabecalhos("application/octet-stream"))
     try:
         resposta = _opener(_nao_seguir()).open(req, timeout=tempo)
     except urllib.error.HTTPError as erro:
@@ -243,7 +242,7 @@ LIMITE_PARCIAL = 0.8  # se as partes somarem mais que 80% do zip inteiro, baixa 
 MAX_MANIFESTO = 2 * 1024 * 1024
 
 
-def planejar(repo, token, info, pasta, api=API):
+def planejar(info, pasta, api=API):
     """Quais downloads fazem a atualização: [ativo das partes que mudaram] ou [o zip inteiro]. Qualquer problema
     (Release sem partes, manifesto estranho, parte faltando) volta para o zip inteiro."""
     inteiro = [info]
@@ -254,7 +253,7 @@ def planejar(repo, token, info, pasta, api=API):
         if not m.get("sha256") or not (0 < m.get("tamanho", 0) <= MAX_MANIFESTO):
             return inteiro
         with tempfile.TemporaryDirectory() as tmp:
-            caminho = baixar(repo, token, m, os.path.join(tmp, "arquivos.json"), api=api)
+            caminho = baixar(m, os.path.join(tmp, "arquivos.json"), api=api)
             with open(caminho, encoding="utf-8") as f:
                 manifesto = json.load(f)
         if not partes_pc.manifesto_valido(manifesto) or manifesto.get("versao") != info["versao"]:
@@ -276,9 +275,9 @@ def planejar(repo, token, info, pasta, api=API):
         return inteiro
 
 
-def baixar_atualizacao(repo, token, info, pasta_tmp, pasta_instalada=None, progresso=None, api=API):
+def baixar_atualizacao(info, pasta_tmp, pasta_instalada=None, progresso=None, api=API):
     """Baixa o necessário para atualizar (só as partes que mudaram, quando dá) e devolve os zips baixados."""
-    ativos = planejar(repo, token, info, pasta_instalada, api=api)
+    ativos = planejar(info, pasta_instalada, api=api)
     total = sum(a.get("tamanho") or 0 for a in ativos)
     feito_antes = 0
     zips = []
@@ -286,7 +285,7 @@ def baixar_atualizacao(repo, token, info, pasta_tmp, pasta_instalada=None, progr
         def passo(feito, _t, base=feito_antes):
             if progresso:
                 progresso(base + feito, total)
-        zips.append(baixar(repo, token, ativo, os.path.join(pasta_tmp, ativo["nome"]), passo, api=api))
+        zips.append(baixar(ativo, os.path.join(pasta_tmp, ativo["nome"]), passo, api=api))
         feito_antes += ativo.get("tamanho") or 0
     return zips
 

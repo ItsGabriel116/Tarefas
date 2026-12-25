@@ -83,7 +83,7 @@ class _Servidor(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path.startswith("/repos/d/r/releases/assets/"):
+        if self.path.startswith("/repos/ItsGabriel116/Tarefas/releases/assets/"):
             id_ = int(self.path.rsplit("/", 1)[1])
             self.pedidos.append(id_)
             corpo = self.conteudos.get(id_)
@@ -145,7 +145,7 @@ class PlanoTests(unittest.TestCase):
         destino = os.path.join(self.tmp.name, "baixados")
         os.makedirs(destino)
         passos = []
-        zips = a.baixar_atualizacao("d/r", "tok", self.info, destino, self.instalada, lambda f, t: passos.append((f, t)),
+        zips = a.baixar_atualizacao(self.info, destino, self.instalada, lambda f, t: passos.append((f, t)),
                                     api=self.api)
         self.assertEqual([os.path.basename(z) for z in zips], ["lista-de-tarefas-pc-v1.9.0-parte-programa.zip"])
         self.assertEqual(passos[-1][0], passos[-1][1])
@@ -154,26 +154,26 @@ class PlanoTests(unittest.TestCase):
         self.assertEqual(script.count("Expand-Archive"), 1)
 
     def test_sem_pasta_ou_sem_manifesto_baixa_o_inteiro(self):
-        self.assertEqual(a.planejar("d/r", "tok", self.info, None, api=self.api), [self.info])
+        self.assertEqual(a.planejar(self.info, None, api=self.api), [self.info])
         sem = dict(self.info)
         sem.pop("manifesto")
-        self.assertEqual(a.planejar("d/r", "tok", sem, self.instalada, api=self.api), [sem])
+        self.assertEqual(a.planejar(sem, self.instalada, api=self.api), [sem])
 
     def test_parte_com_hash_diferente_volta_para_o_inteiro(self):
         nome = "lista-de-tarefas-pc-v1.9.0-parte-programa.zip"
         self.info["ativos_partes"][nome] = dict(self.info["ativos_partes"][nome], sha256="0" * 64)
-        self.assertEqual(a.planejar("d/r", "tok", self.info, self.instalada, api=self.api), [self.info])
+        self.assertEqual(a.planejar(self.info, self.instalada, api=self.api), [self.info])
 
     def test_manifesto_corrompido_volta_para_o_inteiro(self):
         mid = self.info["manifesto"]["asset_id"]
         _Servidor.conteudos[mid] = b"nao e json"
         self.info["manifesto"]["sha256"] = hashlib.sha256(b"nao e json").hexdigest()
         self.info["manifesto"]["tamanho"] = len(b"nao e json")
-        self.assertEqual(a.planejar("d/r", "tok", self.info, self.instalada, api=self.api), [self.info])
+        self.assertEqual(a.planejar(self.info, self.instalada, api=self.api), [self.info])
 
     def test_quando_quase_tudo_mudou_baixa_o_inteiro(self):
         self.info["tamanho"] = 10  # zip inteiro "pequeno": as partes passam de 80% dele
-        self.assertEqual(a.planejar("d/r", "tok", self.info, self.instalada, api=self.api), [self.info])
+        self.assertEqual(a.planejar(self.info, self.instalada, api=self.api), [self.info])
 
     def test_workflow_publica_as_partes(self):
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

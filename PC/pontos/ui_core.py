@@ -172,7 +172,7 @@ class AppCoreMixin:
         self.after(5000, self._conferir_lembrete)  # lembrete diário (se ligado); depois, a cada minuto
         if self._wifi_cfg.get("atalho_global"):
             self.after(300, self._ligar_atalho_global)
-        self.after(20000, self._conferir_atualizacao_do_dia)  # com o token salvo: uma vez por dia
+        self.after(20000, self._conferir_atualizacao_do_dia)  # uma vez por dia
         self.after(5000, self._backup_diario_seguro)  # depois de a janela aparecer: a cópia não atrasa a abertura
 
         self._banner_job = None
@@ -476,32 +476,13 @@ class AppCoreMixin:
             except Exception:
                 logging.debug("A tela de configurações não está montada", exc_info=True)
 
-    def _ler_campos_atualizacao(self):
-        repo = atualizador_pc.normalizar_repo(self.ent_atu_repo.get())
-        token = self.ent_atu_token.get().strip()
-        if not repo or not token:
-            self._mostrar_estado_atualizacao("Preencha o repositório (dono/nome) e o token.")
-            return None
-        if {"repo": repo, "token": token} != {k: self._atualizacao_cfg.get(k) for k in ("repo", "token")}:
-            self._atualizacao_cfg.update(repo=repo, token=token)
-            atualizador_pc.salvar_config(self._atualizacao_cfg_caminho, self._atualizacao_cfg)
-        return repo, token
-
     def _buscar_atualizacao(self, automatico=False):
-        if automatico:
-            repo, token = self._atualizacao_cfg.get("repo"), self._atualizacao_cfg.get("token")
-            if not repo or not token:
-                return
-        else:
-            campos = self._ler_campos_atualizacao()
-            if not campos:
-                return
-            repo, token = campos
+        if not automatico:
             self._mostrar_estado_atualizacao("Procurando…")
 
         def trabalho():
             try:
-                info, texto = atualizador_pc.procurar_atualizacao(repo, token, VERSAO)
+                info, texto = atualizador_pc.procurar_atualizacao(VERSAO)
             except atualizador_pc.ErroAtualizacao as erro:
                 info, texto = None, f"Não consegui procurar: {erro}."
             except Exception as erro:
@@ -526,10 +507,9 @@ class AppCoreMixin:
         hoje = date.today().isoformat()
         if self._encerrando or self._atualizacao_cfg.get("conferido_em") == hoje:
             return
-        if self._atualizacao_cfg.get("token"):
-            self._atualizacao_cfg["conferido_em"] = hoje
-            atualizador_pc.salvar_config(self._atualizacao_cfg_caminho, self._atualizacao_cfg)
-            self._buscar_atualizacao(automatico=True)
+        self._atualizacao_cfg["conferido_em"] = hoje
+        atualizador_pc.salvar_config(self._atualizacao_cfg_caminho, self._atualizacao_cfg)
+        self._buscar_atualizacao(automatico=True)
 
     def _instalar_atualizacao(self):
         info = self._info_atualizacao
@@ -542,10 +522,6 @@ class AppCoreMixin:
                 import webbrowser
                 webbrowser.open(info["pagina"])
             return
-        campos = self._ler_campos_atualizacao()
-        if not campos:
-            return
-        repo, token = campos
         self._atualizando = True
         self.btn_instalar_atualizacao.configure(state="disabled")
         destino = tempfile.gettempdir()
@@ -557,7 +533,7 @@ class AppCoreMixin:
 
         def trabalho():
             try:
-                zips = atualizador_pc.baixar_atualizacao(repo, token, info, destino,
+                zips = atualizador_pc.baixar_atualizacao(info, destino,
                                                          atualizador_pc.pasta_instalada(), progresso)
                 atualizador_pc.iniciar_instalacao(zips)
             except Exception as erro:

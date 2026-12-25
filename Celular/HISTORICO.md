@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.3.6 — atualização sem token
+
+- O repositório agora é público: a busca de atualização não pede mais token nem nome do repositório, e o token salvo por versões anteriores é apagado do aparelho.
+
 ## 2.3.5 — cartões de recompensa do mesmo tamanho
 
 - Na visão em cartões, o nome e os detalhes ocupam uma altura fixa: um cartão com mais informações (ex.: limite) não fica mais alto que os outros.

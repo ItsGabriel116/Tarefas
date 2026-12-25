@@ -15,12 +15,10 @@ class Falso(BaseHTTPRequestHandler):
 
     def do_GET(self):
         Falso.visto.append((self.path, self.headers.get("Authorization"), self.headers.get("Accept")))
-        if self.headers.get("Authorization") != "Bearer bom":
-            self.send_response(401); self.end_headers(); return
-        if self.path == "/repos/eu/app/releases/latest":
+        if self.path == "/repos/ItsGabriel116/Tarefas/releases/latest":
             corpo = json.dumps(Falso.release).encode()
             self.send_response(200); self.send_header("Content-Length", str(len(corpo))); self.end_headers(); self.wfile.write(corpo)
-        elif self.path == "/repos/eu/app/releases/assets/77":
+        elif self.path == "/repos/ItsGabriel116/Tarefas/releases/assets/77":
             self.send_response(302); self.send_header("Location", "https://exemplo.test/temp?sig=abc"); self.end_headers()
         else:
             self.send_response(404); self.end_headers()
@@ -45,53 +43,46 @@ class AtualizadorTests(unittest.TestCase):
         self.assertFalse(at.versao_maior("0.9.1", "0.9.2"))
         self.assertFalse(at.versao_maior("beta", "0.9.2"))
 
-    def test_normalizar_repo(self):
-        self.assertEqual(at.normalizar_repo("https://github.com/eu/app.git/"), "eu/app")
-        self.assertEqual(at.normalizar_repo(" eu/app "), "eu/app")
-        self.assertEqual(at.normalizar_repo("so-um-nome"), "")
-
     def test_versao_nova_e_link_temporario(self):
-        info, texto = at.procurar_atualizacao("eu/app", "bom", "0.9.2", self.api)
+        info, texto = at.procurar_atualizacao("0.9.2", self.api)
         self.assertEqual(info["versao"], "0.9.3")
         self.assertIn("nova", texto)
-        link = at.link_do_apk("eu/app", "bom", info["asset_id"], self.api)
+        link = at.link_do_apk(info["asset_id"], self.api)
         self.assertEqual(link, "https://exemplo.test/temp?sig=abc")
         self.assertEqual(Falso.visto[-1][2], "application/octet-stream")
 
     def test_em_dia(self):
-        info, texto = at.procurar_atualizacao("eu/app", "bom", "0.9.3", self.api)
+        info, texto = at.procurar_atualizacao("0.9.3", self.api)
         self.assertIsNone(info)
         self.assertIn("mais recente", texto)
 
     def test_erros_claros(self):
-        with self.assertRaises(at.ErroAtualizacao) as c:
-            at.buscar_ultima("eu/app", "ruim", self.api)
-        self.assertIn("token", str(c.exception))
-        with self.assertRaises(at.ErroAtualizacao) as c:
-            at.buscar_ultima("eu/outro", "bom", self.api)
-        self.assertIn("não encontrado", str(c.exception))
         with self.assertRaises(at.ErroAtualizacao):
-            at.buscar_ultima("eu/app", "bom", "http://127.0.0.1:1")
+            at.buscar_ultima("http://127.0.0.1:1")
+
+    def test_nao_manda_token_e_apaga_o_antigo(self):
+        import os, tempfile
+        at.buscar_ultima(self.api)
+        self.assertIsNone(Falso.visto[-1][1])
+        p = os.path.join(tempfile.mkdtemp(), "c.json")
+        at.salvar_config(p, {"repo": "eu/app", "token": "x"})
+        self.assertEqual(at.carregar_config(p), {})
+        with open(p, encoding="utf-8") as f:
+            self.assertNotIn("token", f.read())
 
     def test_release_sem_apk(self):
         antigo = Falso.release
         Falso.release = {"tag_name": "v0.9.4", "assets": []}
         try:
             with self.assertRaises(at.ErroAtualizacao):
-                at.buscar_ultima("eu/app", "bom", self.api)
+                at.buscar_ultima(self.api)
         finally:
             Falso.release = antigo
 
     def test_pagina_do_release(self):
-        self.assertEqual(at.pagina_do_release("eu/app"), "https://github.com/eu/app/releases/latest")
-        self.assertEqual(at.pagina_do_release("eu/app", "v0.9.8"), "https://github.com/eu/app/releases/tag/v0.9.8")
+        self.assertEqual(at.pagina_do_release(), "https://github.com/ItsGabriel116/Tarefas/releases/latest")
+        self.assertEqual(at.pagina_do_release("v0.9.8"), "https://github.com/ItsGabriel116/Tarefas/releases/tag/v0.9.8")
 
-    def test_config(self):
-        import os, tempfile
-        p = os.path.join(tempfile.mkdtemp(), "c.json")
-        self.assertEqual(at.carregar_config(p), {})
-        at.salvar_config(p, {"repo": "eu/app", "token": "x"})
-        self.assertEqual(at.carregar_config(p)["repo"], "eu/app")
 
 
 if __name__ == "__main__":

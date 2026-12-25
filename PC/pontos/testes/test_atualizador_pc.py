@@ -40,7 +40,6 @@ class EscolhaTests(unittest.TestCase):
         self.assertEqual(a.numeros_da_versao("pc-v1.4.2"), (1, 4, 2))
         self.assertEqual(a.numeros_da_versao("1.4.2"), (1, 4, 2))
         self.assertIsNone(a.numeros_da_versao("pc-v1.4"))
-        self.assertEqual(a.normalizar_repo("https://github.com/Dono/Repo.git"), "Dono/Repo")
 
 
 class _GitHubFalso(http.server.BaseHTTPRequestHandler):
@@ -51,13 +50,13 @@ class _GitHubFalso(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path.startswith("/repos/d/r/releases?"):
+        if self.path.startswith("/repos/ItsGabriel116/Tarefas/releases?"):
             corpo = json.dumps(self.releases).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(corpo)))
             self.end_headers()
             self.wfile.write(corpo)
-        elif self.path.startswith("/repos/d/r/releases/assets/"):
+        elif self.path.startswith("/repos/ItsGabriel116/Tarefas/releases/assets/"):
             self.com_token.append(self.headers.get("Authorization"))
             self.send_response(302)
             self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/arquivo")
@@ -94,30 +93,30 @@ class DownloadTests(unittest.TestCase):
 
     def test_procurar_e_baixar(self):
         _GitHubFalso.releases = [_release("pc-v1.5.0", digest="sha256:" + hashlib.sha256(ZIP).hexdigest())]
-        info, texto = a.procurar_atualizacao("d/r", "tok", "1.4.2", api=self.api)
+        info, texto = a.procurar_atualizacao("1.4.2", api=self.api)
         self.assertEqual(info["versao"], "1.5.0")
         self.assertIn("1.5.0", texto)
-        self.assertIsNone(a.procurar_atualizacao("d/r", "tok", "1.5.0", api=self.api)[0])
+        self.assertIsNone(a.procurar_atualizacao("1.5.0", api=self.api)[0])
         passos = []
         destino = os.path.join(self.tmp.name, info["nome"])
-        a.baixar("d/r", "tok", info, destino, lambda f, t: passos.append(f), api=self.api)
+        a.baixar(info, destino, lambda f, t: passos.append(f), api=self.api)
         with open(destino, "rb") as f:
             self.assertEqual(f.read(), ZIP)
         self.assertEqual(passos[-1], len(ZIP))
-        # o token vai para a API, mas não para o link temporário de download
-        self.assertEqual(_GitHubFalso.com_token, ["Bearer tok", None])
+        # repositório público: nenhum pedido leva token
+        self.assertEqual(_GitHubFalso.com_token, [None, None])
 
     def test_sha256_errado_nao_deixa_arquivo(self):
         _GitHubFalso.releases = [_release("pc-v1.5.0", digest="sha256:" + "0" * 64)]
-        info = a.buscar_ultima("d/r", "tok", api=self.api)
+        info = a.buscar_ultima(api=self.api)
         destino = os.path.join(self.tmp.name, "x.zip")
         with self.assertRaises(a.ErroAtualizacao):
-            a.baixar("d/r", "tok", info, destino, api=self.api)
+            a.baixar(info, destino, api=self.api)
         self.assertEqual(os.listdir(self.tmp.name), [])
 
     def test_sem_conexao_vira_erro_legivel(self):
         with self.assertRaises(a.ErroAtualizacao):
-            a.buscar_ultima("d/r", "tok", api="http://127.0.0.1:9", tempo=2)
+            a.buscar_ultima(api="http://127.0.0.1:9", tempo=2)
 
 
 class CertificadosTests(unittest.TestCase):

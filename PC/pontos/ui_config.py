@@ -1,7 +1,6 @@
 """ConfiguracoesMixin: métodos da interface separados por responsabilidade."""
 
 import atalho_global
-import atualizador_pc
 import bandeja
 import lembrete_pc
 import customtkinter as ctk
@@ -325,20 +324,9 @@ class ConfiguracoesMixin:
         )
 
     def _montar_atualizacao(self, pai):
-        """Buscar atualização do programa no GitHub (repositório privado: token só de leitura, como no celular)."""
-        cfg = self._atualizacao_cfg
+        """Buscar atualização do programa no GitHub."""
         ctk.CTkLabel(pai, text="Atualização do programa", anchor="w",
                      font=ctk.CTkFont(family="Roboto", size=15, weight="bold")).pack(fill="x", pady=(18, 4))
-        grade = ctk.CTkFrame(pai, fg_color="transparent")
-        grade.pack(fill="x")
-        ctk.CTkLabel(grade, text="Repositório", anchor="w").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=2)
-        self.ent_atu_repo = ctk.CTkEntry(grade, width=360)
-        self.ent_atu_repo.insert(0, cfg.get("repo") or atualizador_pc.REPO_PADRAO)
-        self.ent_atu_repo.grid(row=0, column=1, sticky="w", pady=2)
-        ctk.CTkLabel(grade, text="Token (só leitura)", anchor="w").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=2)
-        self.ent_atu_token = ctk.CTkEntry(grade, width=360, show="•")
-        self.ent_atu_token.insert(0, cfg.get("token", ""))
-        self.ent_atu_token.grid(row=1, column=1, sticky="w", pady=2)
         botoes = ctk.CTkFrame(pai, fg_color="transparent")
         botoes.pack(fill="x", pady=(6, 2))
         self.btn_buscar_atualizacao = ctk.CTkButton(botoes, text="Buscar atualização", width=160,
@@ -354,10 +342,8 @@ class ConfiguracoesMixin:
             self.btn_instalar_atualizacao.pack(side="left", padx=(8, 0))
         ctk.CTkLabel(
             pai, anchor="w", justify="left", wraplength=700, text_color="gray",
-            text="O token é o mesmo tipo do celular: em GitHub > Settings > Developer settings > Fine-grained tokens, "
-                 "um token só deste repositório com Contents: somente leitura (pode usar o mesmo do celular). "
-                 "Ao instalar, o programa fecha, troca os arquivos e abre de novo; seus dados não são tocados. "
-                 "Com o token salvo, o programa confere sozinho uma vez por dia.",
+            text="Ao instalar, o programa fecha, troca os arquivos e abre de novo; seus dados não são tocados. "
+                 "O programa também confere sozinho uma vez por dia.",
         ).pack(fill="x", pady=(2, 4))
 
     def _montar_extras_pc(self, pai):
