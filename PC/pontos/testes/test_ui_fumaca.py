@@ -462,6 +462,18 @@ class InterfaceFumacaTests(unittest.TestCase):
         app._alternar_lembrete()
         self.assertFalse(app._wifi_cfg["lembrete"])
 
+    def test_semanal_pausada_fica_so_em_futuras(self):
+        app = self._abrir()
+        app.dados.adicionar_tarefa("Semanal pausada", "semanal", "facil")
+        t = app.dados.d["tarefas"][-1]
+        t["pausada_ate"] = "2999-01-01"
+        app._selecionar_aba_navegacao("Tarefas")
+        for estado, esperado in (("Em aberto", False), ("Futuras", True)):
+            app._filtro_estado = estado
+            app._render_tarefas(app.lista_tarefas, "Semanais")
+            app._concluir_lotes_de_linhas()
+            self.assertEqual(t["id"] in app._linhas_tarefas, esperado, estado)
+
     def test_atualizacao_do_programa_nas_configuracoes(self):
         import atualizador_pc
         app = self._abrir()

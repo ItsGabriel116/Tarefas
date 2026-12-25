@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.8.4 — semanais pausadas em "Futuras"
+
+- **Correção:** tarefas semanais (e "Outras") pausadas continuavam em "Em aberto" e não apareciam em "Futuras".
+
 ## PC 2.8.3 — telas mais enxutas
 
 - Conteúdo centralizado, com largura máxima, em todas as abas.
