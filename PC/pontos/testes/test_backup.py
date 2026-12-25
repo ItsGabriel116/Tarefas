@@ -39,6 +39,18 @@ class BackupTests(unittest.TestCase):
         self.assertIsNone(self.m.backup_diario())  # segunda chamada no mesmo dia não faz nada
         self.assertEqual(len(self.arquivos("dados.backup-")), 1)
 
+    def test_diarias_e_de_antes_de_sincronizar_dividem_o_limite(self):
+        for dia in range(1, 8):
+            for prefixo in ("dados.backup-", "dados.antes-da-sinc-"):
+                open(os.path.join(self.tmp.name, f"{prefixo}2000-01-0{dia}.json.gz"), "wb").close()
+        manual = os.path.join(self.tmp.name, "dados.backup-manual-20000101-000000.json.gz")
+        open(manual, "wb").close()
+        self.m._podar_copias("dados.backup-")
+        nomes = [n for n in os.listdir(self.tmp.name) if n.startswith(("dados.backup-2", "dados.antes-da-sinc-"))]
+        self.assertEqual(len(nomes), 5)
+        self.assertTrue(all(n[-18:-8] >= "2000-01-05" for n in nomes), nomes)
+        self.assertTrue(os.path.exists(manual))
+
     def test_backup_diario_mantem_so_os_mais_recentes(self):
         for dia in range(1, 9):
             open(os.path.join(self.tmp.name, f"dados.backup-2026-01-0{dia}.json"), "w").close()
@@ -170,7 +182,7 @@ class BackupTests(unittest.TestCase):
 
 def backups_manter(prefixo):
     import dados_backup
-    return dados_backup.MANTER[prefixo]
+    return dados_backup.MANTER_AUTOMATICAS if prefixo in dados_backup.AUTOMATICAS else dados_backup.MANTER[prefixo]
 
 
 if __name__ == "__main__":

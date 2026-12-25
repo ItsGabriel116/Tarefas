@@ -977,7 +977,7 @@ class Dica:
             except Exception:
                 logging.debug("Ignorado em _mostrar (ui_base.py)", exc_info=True)
             tk.Label(janela, text=self.texto, bg="#1f1f1f", fg="#f0f0f0", padx=8, pady=3, borderwidth=1,
-                     relief="solid", font=("Roboto", 10)).pack()
+                     relief="solid", font=("Roboto", 10), wraplength=380, justify="left").pack()
             self._janela = janela
         except Exception:
             self._janela = None

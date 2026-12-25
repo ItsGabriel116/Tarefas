@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.3.7 — limite das cópias de segurança
+
+- **Cópias de segurança:** a diária e a de antes de sincronizar agora dividem o limite: ficam as 5 mais recentes ao todo (as manuais são contadas à parte).
+
 ## 2.3.6 — atualização sem token
 
 - O repositório agora é público: a busca de atualização não pede mais token nem nome do repositório, e o token salvo por versões anteriores é apagado do aparelho.

@@ -378,7 +378,7 @@ class DadosTela:
             saida,
             ft.Divider(),
             txt("Cópias de segurança", 13, negrito=True),
-            txt("O app guarda sozinho uma cópia completa por dia (as 5 mais recentes) e outra antes de aplicar uma sincronização. "
+            txt("O app guarda sozinho uma cópia completa por dia e outra antes de aplicar uma sincronização (ficam as 5 mais recentes ao todo). "
                 "Ao restaurar, os dados atuais são guardados antes, então dá para voltar atrás. A aparência deste aparelho não muda.",
                 12, cor=cinza),
             ft.OutlinedButton("Fazer uma cópia agora", icon=ft.Icons.BACKUP, on_click=self.fazer_copia_agora, key="copia_agora"),

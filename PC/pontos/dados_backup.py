@@ -6,7 +6,10 @@ import backups
 from regras import CONFIG_LOCAL, PADRAO, VERSAO_DADOS, _mesclar, copy, date, datetime, json, logging, os, reconstruir
 
 # quantas cópias de cada tipo ficam (as mais antigas são apagadas): prefixo do nome -> quantas
-MANTER = {"dados.backup-manual-": 5, "dados.backup-": 5, "dados.antes-da-sinc-": 3, "dados.antes-de-restaurar-": 3}
+MANTER = {"dados.backup-manual-": 5, "dados.antes-de-restaurar-": 3}
+# a cópia do dia e a de antes de sincronizar dividem o mesmo limite: ficam as mais recentes entre as duas
+AUTOMATICAS = ("dados.backup-", "dados.antes-da-sinc-")
+MANTER_AUTOMATICAS = 5
 
 
 class BackupMixin:
@@ -34,19 +37,26 @@ class BackupMixin:
         return destino
 
     def _podar_copias(self, prefixo):
-        """Apaga as cópias mais antigas do tipo (as de prefixo mais específico não entram na conta do mais geral)."""
-        manter = MANTER[prefixo]
-        nomes = []
+        """Apaga as cópias mais antigas do grupo de `prefixo` (as automáticas contam juntas)."""
+        automatica = prefixo in AUTOMATICAS
+        prefixos = AUTOMATICAS if automatica else (prefixo,)
+        manter = MANTER_AUTOMATICAS if automatica else MANTER[prefixo]
+        copias = []
         for nome in os.listdir(self.pasta):
-            if not (nome.startswith(prefixo) and nome.endswith((".json", ".json.gz"))
-                    and backups.tipo_do_arquivo(nome)):
+            proprio = next((p for p in prefixos if nome.startswith(p)), None)
+            if not proprio or not nome.endswith((".json", ".json.gz")) or not backups.tipo_do_arquivo(nome):
                 continue
-            if prefixo == "dados.backup-" and nome.startswith("dados.backup-manual-"):
+            if automatica and nome.startswith("dados.backup-manual-"):
                 continue
-            nomes.append(nome)
-        for nome in sorted(nomes, key=lambda n: n[:-3] if n.endswith(".gz") else n)[:-manter]:
+            caminho = os.path.join(self.pasta, nome)
+            sem_ext = nome[len(proprio):].split(".")[0]  # a data (ou data e hora) do nome
             try:
-                os.remove(os.path.join(self.pasta, nome))
+                copias.append((sem_ext, os.path.getmtime(caminho), caminho))
+            except OSError:
+                pass
+        for _data, _mtime, caminho in sorted(copias)[:-manter]:
+            try:
+                os.remove(caminho)
             except OSError:
                 pass
 
