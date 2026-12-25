@@ -467,11 +467,8 @@ class InterfaceFumacaTests(unittest.TestCase):
         app = self._abrir()
         app._selecionar_aba_navegacao("Configurações")
         app.update()
-        self.assertEqual(app.ent_atu_repo.get(), atualizador_pc.REPO_PADRAO)
-        app._buscar_atualizacao()  # sem token: pede para preencher
-        self.assertIn("Preencha", app.var_atualizacao.get())
-        app.ent_atu_token.insert(0, "tok")
-        info = {"versao": "9.9.9", "nome": "x-windows.zip", "asset_id": 1, "tamanho": 0, "sha256": None, "pagina": ""}
+        self.assertFalse(hasattr(app, "ent_atu_token"))
+        info = {"versao": "9.9.9", "pagina": "", "asset_id": 1, "nome": "x.zip", "tamanho": 1, "sha256": None}
         with mock.patch.object(atualizador_pc, "procurar_atualizacao", return_value=(info, "Há uma versão nova: 9.9.9")):
             app._buscar_atualizacao()
             for _ in range(100):
@@ -481,7 +478,6 @@ class InterfaceFumacaTests(unittest.TestCase):
                 time.sleep(0.02)
         self.assertEqual(app._info_atualizacao["versao"], "9.9.9")
         self.assertEqual(app.btn_instalar_atualizacao.cget("text"), "Baixar e instalar 9.9.9")
-        self.assertEqual(app._atualizacao_cfg["token"], "tok")  # guardado para a conferência diária
         app._instalar_atualizacao()  # fora do .exe: só avisa (e abriria a página)
         self.assertIn("só funciona no .exe", app.var_atualizacao.get())
         app._resultado_busca(None, "em dia", automatico=True)  # conferência diária sem novidade: fica quieta

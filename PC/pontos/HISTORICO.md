@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.8.0 — atualização sem token
+
+- O repositório agora é público: a busca de atualização não pede mais token nem nome do repositório, e o token salvo por versões anteriores é apagado do aparelho.
+
 ## PC 2.7.9 — "Resgatado" até o período virar
 
 - **Recompensa com limite:** quando o limite do período é usado (ex.: 1× no mês), a caixa fica cinza e o botão mostra "Resgatado" até o período virar.
