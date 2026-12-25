@@ -1,6 +1,5 @@
 """ConfiguracoesMixin: métodos da interface separados por responsabilidade."""
 
-import atalho_global
 import bandeja
 import lembrete_pc
 import customtkinter as ctk
@@ -12,7 +11,7 @@ from dados import CORES, DIAS_SEMANA, DIFICULDADES, fmt_num, MODOS, parse_reais,
 from tkinter import colorchooser, filedialog
 from ui_base import (
     chave_por_rotulo, cor_da_amostra, cyberpunk, CYBERPUNK, FILTRO_IMAGENS, fundo_valido, FUNDOS, suavizacao_de_fontes_ativa, TEXTO,
-    TITULO,
+    TITULO, Dica, desenhar_icone_simples,
 )
 from versao import VERSAO_PC as VERSAO
 
@@ -287,14 +286,6 @@ class ConfiguracoesMixin:
         ctk.CTkLabel(rolagem, anchor="w", justify="left", wraplength=700, text=estado_wifi,
                      text_color=("gray20", "gray80") if self._wifi_server else ("#a33", "#e88")).pack(fill="x", pady=(0, 2))
         self._montar_caixa_pareamento(rolagem)
-        ctk.CTkLabel(rolagem, anchor="w", justify="left", wraplength=700, text=(
-            "No celular, abra Mais > Dados e sincronização e informe o código; o celular procura o PC sozinho, "
-            "mesmo que o IP mude. O celular continua funcionando offline; sincroniza quando o PC estiver acessível. "
-            f"Se o celular não conseguir conectar, o Firewall do Windows pode estar bloqueando a porta {PORTA_SINC}: "
-            "na primeira vez o Windows pergunta se este programa pode acessar a rede, e é preciso clicar em "
-            "\"Permitir acesso\" para redes privadas. Se você recusou, abra \"Firewall e proteção de rede\" > "
-            "\"Permitir um aplicativo pelo firewall\" e marque este programa (ou o Python) em \"Privada\"."
-        ), text_color=("gray20", "gray80")).pack(fill="x", pady=(0, 4))
         ctk.CTkLabel(rolagem, anchor="w", textvariable=self._var_contato, text_color="gray").pack(fill="x", pady=(0, 8))
         if bandeja.disponivel():
             self.var_bandeja = ctk.BooleanVar(value=bool(self._wifi_cfg.get("bandeja")))
@@ -347,18 +338,10 @@ class ConfiguracoesMixin:
         ).pack(fill="x", pady=(2, 4))
 
     def _montar_extras_pc(self, pai):
-        """Som ao marcar/resgatar e o atalho global Ctrl+Alt+T (deste PC)."""
+        """Som ao marcar/resgatar (deste PC)."""
         self.var_som = ctk.BooleanVar(value=bool(self._wifi_cfg.get("som")))
         ctk.CTkCheckBox(pai, text="Som ao marcar tarefas e ao resgatar", variable=self.var_som,
                         command=self._alternar_som).pack(anchor="w", pady=(10, 0))
-        if atalho_global.disponivel() or os.environ.get("LT_TESTES_ATALHO"):
-            self.var_atalho_global = ctk.BooleanVar(value=self._atalho_global is not None)
-            ctk.CTkCheckBox(pai, text=f"Atalho global {atalho_global.TECLAS}: abre a nova tarefa de qualquer programa",
-                            variable=self.var_atalho_global, command=self._alternar_atalho_global).pack(
-                anchor="w", pady=(6, 0))
-            ctk.CTkLabel(pai, anchor="w", justify="left", wraplength=700, text_color="gray",
-                         text="Funciona mesmo com o programa escondido na bandeja.").pack(fill="x", pady=(2, 4))
-
     def _montar_lembrete(self, pai):
         """Lembrete diário pelo Windows (deste PC; não vai para o celular)."""
         linha = ctk.CTkFrame(pai, fg_color="transparent")
@@ -400,20 +383,25 @@ class ConfiguracoesMixin:
         ctk.CTkLabel(
             caixa, text="Endereço do PC (só se o celular não achar sozinho)", anchor="w", font=legenda,
             text_color=("gray35", "gray70"),
-        ).grid(row=0, column=1, sticky="w", padx=(60, 14), pady=(10, 0))
+        ).grid(row=0, column=2, sticky="w", padx=(40, 14), pady=(10, 0))
         ctk.CTkLabel(
             caixa, text=f"{self._wifi_ip}:{PORTA_SINC}", anchor="w",
             font=ctk.CTkFont(family=mono, size=17, weight="bold"), text_color=TEXTO,
-        ).grid(row=1, column=1, sticky="w", padx=(60, 14), pady=(0, 8))
-        botoes = ctk.CTkFrame(pai, fg_color="transparent")
-        botoes.pack(anchor="w", pady=(0, 6))
-        ctk.CTkButton(
-            botoes, text="Mostrar QR code", width=150, command=self._mostrar_qr_pareamento,
-        ).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(
-            botoes, text="Gerar novo código", width=150, fg_color="transparent", border_width=1, text_color=TEXTO,
-            command=self._gerar_novo_codigo,
-        ).pack(side="left")
+        ).grid(row=1, column=2, sticky="w", padx=(40, 14), pady=(0, 8))
+        # ícones à direita do código (o nome de cada um aparece ao passar o mouse)
+        botoes = ctk.CTkFrame(caixa, fg_color="transparent")
+        botoes.grid(row=1, column=1, sticky="w", padx=(16, 0), pady=(0, 8))
+        self.btn_qr_pareamento = self._botao_icone(botoes, "qr", "Mostrar QR code", self._mostrar_qr_pareamento)
+        self.btn_novo_codigo = self._botao_icone(botoes, "renovar", "Gerar novo código", self._gerar_novo_codigo)
+
+    def _botao_icone(self, pai, nome, dica, comando):
+        imagem = ctk.CTkImage(light_image=desenhar_icone_simples(nome, (35, 35, 35), 78),
+                              dark_image=desenhar_icone_simples(nome, (229, 229, 229), 78), size=(26, 26))
+        botao = ctk.CTkButton(pai, text="", image=imagem, width=36, height=36, fg_color="transparent",
+                              hover_color=("gray80", "gray32"), command=comando)
+        botao.pack(side="left", padx=(0, 4))
+        Dica(botao, dica)
+        return botao
 
     def _endereco_qr(self):
         """O que o QR code leva: o endereço que abre o app do celular já com o código e o IP deste PC."""

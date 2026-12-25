@@ -2,6 +2,12 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.8.1 — Configurações mais limpas
+
+- "Mostrar QR code" e "Gerar novo código" viraram ícones dentro do quadro do código de pareamento.
+- Saiu o texto de instruções abaixo dos botões.
+- O atalho global Ctrl+Alt+T foi removido.
+
 ## PC 2.8.0 — atualização sem token
 
 - O repositório agora é público: a busca de atualização não pede mais token nem nome do repositório, e o token salvo por versões anteriores é apagado do aparelho.

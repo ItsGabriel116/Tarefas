@@ -522,6 +522,17 @@ def desenhar_icone_simples(nome, cor, tamanho=16):
         d.line(pts, fill=cor_a, width=g + 8, joint="curve")
         for x, y in (pts[0], pts[2]):
             d.ellipse((x - (g + 8) / 2, y - (g + 8) / 2, x + (g + 8) / 2, y + (g + 8) / 2), fill=cor_a)
+    elif nome == "renovar":  # seta em círculo: gerar novo código
+        d.arc((86, 86, 426, 426), start=-55, end=235, fill=cor_a, width=g + 8)
+        d.polygon([(64, 84), (238, 66), (200, 236)], fill=cor_a)  # ponta da seta, no começo da abertura
+    elif nome == "qr":  # cantoneiras, três marcadores e alguns módulos
+        for x, y, sx, sy in ((40, 40, 1, 1), (472, 40, -1, 1), (40, 472, 1, -1), (472, 472, -1, -1)):
+            d.line([(x, y + sy * 100), (x, y), (x + sx * 100, y)], fill=cor_a, width=g - 6, joint="curve")
+        for x, y in ((112, 112), (284, 112), (112, 284)):
+            d.rounded_rectangle((x, y, x + 116, y + 116), radius=24, outline=cor_a, width=34)
+            d.rectangle((x + 46, y + 46, x + 70, y + 70), fill=cor_a)
+        for x, y in ((284, 284), (356, 356), (284, 356), (356, 284)):
+            d.rounded_rectangle((x, y, x + 44, y + 44), radius=10, fill=cor_a)
     return img.resize((tamanho, tamanho), Image.Resampling.LANCZOS)
 
 

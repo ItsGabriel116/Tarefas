@@ -1,7 +1,6 @@
 # Arquivos do programa neste pacote (gerado por gerar_manifesto.py; não edite à mão).
 # O atualizar.ps1 usa esta lista para remover arquivos que saíram do programa.
 app.py
-atalho_global.py
 atualizacao.bat
 atualizador_pc.py
 atualizar.bat
