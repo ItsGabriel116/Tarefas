@@ -2,6 +2,12 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.8.2 — Configurações em sub-abas
+
+- Sub-abas Pontos, Aparência, Dados, Sincronização e Sistema; explicações no ícone ⓘ.
+- A lista de cópias e a ordem das abas abrem em janelas próprias.
+- **Cópias de segurança:** a diária e a de antes de sincronizar agora dividem o limite: ficam as 5 mais recentes ao todo (as manuais são contadas à parte).
+
 ## PC 2.8.1 — Configurações mais limpas
 
 - "Mostrar QR code" e "Gerar novo código" viraram ícones dentro do quadro do código de pareamento.

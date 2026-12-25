@@ -65,7 +65,7 @@ class NucleoCelularTests(unittest.TestCase):
         destino = m.copia_antes_de_mesclar()
         self.assertTrue(os.path.exists(destino))
         copias = [n for n in os.listdir(self.tmp.name) if n.startswith("dados.antes-da-sinc-")]
-        self.assertEqual(len(copias), 3)
+        self.assertEqual(len(copias), 5)
         with open(destino, "rb") as f:  # segunda chamada no mesmo dia não sobrescreve
             antes = f.read()
         m.adicionar_tarefa("X", "outra", "facil")

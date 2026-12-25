@@ -492,7 +492,7 @@ class AppCoreMixin:
             return  # a conferência diária só fala quando há novidade
         self._mostrar_estado_atualizacao(texto, info)
         if automatico and info:
-            aviso = f"Versão nova do programa: {info['versao']}. Instale em Configurações > Atualização do programa."
+            aviso = f"Versão nova do programa: {info['versao']}. Instale em Configurações > Sistema."
             if self._bandeja is not None and self._bandeja.notificar(TITULO, aviso):
                 return
             if self._ui_construida:
