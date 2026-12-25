@@ -987,10 +987,9 @@ class TarefasMixin:
         busca = getattr(self, "_busca_tarefas", "")
         tarefas = [t for t in self.dados.d["tarefas"] if t["tipo"] == tipo_chave and not t.get("arquivada")
                    and nome_contem(t["nome"], busca)]
-        outros_dias = []
-        if tipo_chave == "diaria":
-            outros_dias = [t for t in tarefas if not self._visivel_hoje(t) and not t["concluida"]]
-            tarefas = [t for t in tarefas if self._visivel_hoje(t)]
+        # fora de hoje: recorrentes de outros dias e tarefas pausadas (de qualquer categoria)
+        outros_dias = [t for t in tarefas if not self._visivel_hoje(t) and not t["concluida"]]
+        tarefas = [t for t in tarefas if self._visivel_hoje(t) or (t["concluida"] and tipo_chave != "diaria")]
         abertas = self.dados.tarefas_em_ordem(t for t in tarefas if not t["concluida"])
         concluidas = self.dados.tarefas_em_ordem(t for t in tarefas if t["concluida"])
         outros_dias = self.dados.tarefas_em_ordem(outros_dias)
