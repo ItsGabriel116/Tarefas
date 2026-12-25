@@ -1,4 +1,4 @@
-"""Histórico/detalhes da tarefa, modelos de rotina, lixeira, som, atalho global e QR code do pareamento (PC)."""
+"""Histórico/detalhes da tarefa, modelos de rotina, lixeira, som e QR code do pareamento (PC)."""
 import os
 import sys
 import tempfile
@@ -6,7 +6,6 @@ import unittest
 import wave
 from unittest import mock
 
-import atalho_global
 import som
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -31,16 +30,6 @@ class SomTests(unittest.TestCase):
         s = som.Som("/caminho/que/nao/existe")
         s.ligado = True
         self.assertFalse(s.tocar("marcar"))
-
-
-class AtalhoGlobalTests(unittest.TestCase):
-    @unittest.skipIf(sys.platform == "win32", "só fora do Windows")
-    def test_fora_do_windows_nao_liga_e_explica(self):
-        self.assertFalse(atalho_global.disponivel())
-        a = atalho_global.AtalhoGlobal(lambda: None)
-        self.assertFalse(a.iniciar())
-        self.assertTrue(a.erro)
-        a.parar()  # sem erro
 
 
 @unittest.skipUnless(TEM_TELA, "sem tela disponível para abrir a janela")
@@ -98,7 +87,7 @@ class NovidadesInterfaceTests(InterfaceFumacaTests):
         self.assertEqual(app.dados.lixeira(), [])
         janela.destroy()
 
-    def test_som_e_atalho_ficam_guardados(self):
+    def test_som_fica_guardado(self):
         app = self._abrir()
         app._selecionar_aba_navegacao("Configurações")
         app.update_idletasks()
@@ -106,18 +95,6 @@ class NovidadesInterfaceTests(InterfaceFumacaTests):
         app._alternar_som()
         self.assertTrue(app.som.ligado)
         self.assertTrue(app._wifi_cfg["som"])
-        if hasattr(app, "var_atalho_global"):
-            with mock.patch.object(atalho_global.AtalhoGlobal, "iniciar", return_value=True), \
-                    mock.patch.object(atalho_global.AtalhoGlobal, "parar") as parar:
-                app.var_atalho_global.set(True)
-                app._alternar_atalho_global()
-                self.assertIsNotNone(app._atalho_global)
-                self.assertTrue(app._wifi_cfg["atalho_global"])
-                app.var_atalho_global.set(False)
-                app._alternar_atalho_global()
-                parar.assert_called_once()
-                self.assertFalse(app._wifi_cfg["atalho_global"])
-
     def test_qr_code_leva_codigo_e_ip(self):
         try:
             import qrcode  # noqa: F401

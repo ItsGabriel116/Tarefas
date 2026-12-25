@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 2.8.0
+# Lista de tarefas — PC 2.8.1
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -102,7 +102,7 @@ Em Configurações, "Lembrete diário (notificação do Windows)" e a hora. Uma 
 ## Histórico de cada tarefa, modelos de rotina, lixeira e som
 - **ⓘ na linha da tarefa:** quantas vezes foi feita (no mês, em 30 dias, no total), a sequência dela e as últimas vezes com data e hora. A linha mostra "feita às HH:MM"; Estatísticas mostra o horário mais produtivo.
 - **Mais ▾ (aba Tarefas):** "Modelos de rotina" guarda um conjunto de tarefas para criar todas de uma vez; "Lixeira" guarda o que foi removido por 30 dias.
-- **Configurações:** "Som ao marcar tarefas e ao resgatar" e "Atalho global Ctrl+Alt+T" (abre a nova tarefa de qualquer programa, mesmo com o programa na bandeja).
+- **Configurações:** "Som ao marcar tarefas e ao resgatar".
 
 ## Fixar, pausar, bônus da tarefa, resumo da semana e criar várias
 - **Botão direito numa tarefa:** "Fixar no topo" (★, sempre em cima) e "Pausar…" (vai para Futuras até a data; não avisa nem quebra a sequência).
@@ -139,7 +139,7 @@ Os dados ficam no formato de eventos: cada conclusão, resgate, desfazer e bônu
 - `sync.py`, `sync_incremental.py`, `sync_assinatura.py` — juntar os dados de dois aparelhos, enviar só o que mudou, e pareamento/assinatura/cifra
 - `wifi_sync.py` — servidor de sincronização do PC (dados, fotos, resposta à busca do celular)
 - `partes_pc.py` — divide o executável em partes no Release, para a atualização baixar só o que mudou
-- `som.py` e `atalho_global.py` — sons ao marcar/resgatar e o atalho Ctrl+Alt+T do Windows
+- `som.py` — sons ao marcar/resgatar
 - `pacote.py` e `backups.py` — cópia dos dados em .zip (dados + fotos) e cópias de segurança
 - `bandeja.py` — ícone na bandeja e início com o Windows
 - `lembrete_pc.py` — lembrete diário (notificação do Windows)
