@@ -161,8 +161,10 @@ class TarefasMixin:
         self.lista_tarefas.grid_columnconfigure(0, weight=1)
         rodape = ctk.CTkFrame(aba, fg_color="transparent")
         rodape.grid(row=4, column=0, sticky="ew", pady=(6, 0))
-        ctk.CTkButton(rodape, text="Limpar concluídas", width=140, fg_color="transparent", border_width=1,
-                      text_color=TEXTO, command=self._limpar_concluidas).pack(side="right")
+        self.btn_limpar_concluidas = ctk.CTkButton(
+            rodape, text="Limpar concluídas", width=140, fg_color="transparent", border_width=1,
+            text_color=TEXTO, command=self._limpar_concluidas)
+        self._mostrar_limpar_concluidas()
         # Aviso de "tarefa removida" com o botão Desfazer (some sozinho depois de alguns segundos).
         self.faixa_desfazer = ctk.CTkFrame(rodape, corner_radius=raio_ui(8), fg_color=("gray85", "gray25"))
         self.lbl_desfazer = ctk.CTkLabel(self.faixa_desfazer, text="", anchor="w")
@@ -330,6 +332,7 @@ class TarefasMixin:
         return resultado
 
     def _atualizar_contadores_filtros(self):
+        self._mostrar_limpar_concluidas()
         """Atualiza as quantidades dos dois níveis de filtros sem alterar a seleção."""
         self._atualizar_botao_resgatar_todas()
         tarefas = [
@@ -743,6 +746,16 @@ class TarefasMixin:
         self._aviso_job = None
         if self.aviso is not None:
             self.aviso.place_forget()
+
+    def _mostrar_limpar_concluidas(self):
+        """O botão só aparece quando há o que limpar."""
+        botao = getattr(self, "btn_limpar_concluidas", None)
+        if botao is None or not botao.winfo_exists():
+            return
+        if any(t["concluida"] and not t.get("arquivada") for t in self.dados.d["tarefas"]):
+            botao.pack(side="right")
+        else:
+            botao.pack_forget()
 
     def _limpar_concluidas(self):
         if not any(t["concluida"] and not t.get("arquivada") for t in self.dados.d["tarefas"]):
@@ -1209,8 +1222,7 @@ class TarefasMixin:
         return bool(situacao and situacao[1])
 
     def _extras_lista_em_aberto(self, frame, lista, outros_dias, cabecalho):
-        """Preenche o fim de uma lista curta: atalho para as tarefas de outros dias e uma dica do resgate."""
-        fonte = ctk.CTkFont(family="Roboto", size=12)
+        """Preenche o fim da lista: atalho para as tarefas de outros dias."""
         if outros_dias:
             n = len(outros_dias)
             cor = cor_destaque(self.dados.d["config"]["tema"])
@@ -1220,12 +1232,6 @@ class TarefasMixin:
                 text_color=(self._misturar(cor, 0, 0.35), self._misturar(cor, 255, 0.45)),
                 font=ctk.CTkFont(family="Roboto", size=13, weight="bold"), command=self._ir_para_futuras,
             ), fill="x", padx=4, pady=(10, 0))
-        if lista and len(lista) <= 4 and not self._tarefas_aguardando_resgate():
-            cabecalho(("dica",), lambda: ctk.CTkLabel(
-                frame, anchor="w", justify="left", wraplength=640, text_color=TEXTO_SUAVE, font=fonte,
-                text="Dica: marque as tarefas ao longo do dia e use “Resgatar todas” no fim para receber os pontos de uma vez.",
-            ), fill="x", padx=10, pady=(8, 0))
-
     def _ir_para_futuras(self):
         self.filtro_estado.set("Futuras")
         self._mudar_filtro_estado("Futuras")
@@ -1566,17 +1572,17 @@ class TarefasMixin:
             font=ctk.CTkFont(family="Roboto", size=dens["fonte"]),
             text_color=TEXTO_SUAVE if t["concluida"] else TEXTO,
         )
-        rotulo.pack(side="left", fill="x", expand=True)
+        rotulo.pack(side="left", padx=(0, 10))
         rotulo.bind("<Button-1>", lambda _e, i=t["id"]: self._alternar(i))
         rodada = rodada_da_semana(self.dados.d, t)
         feitas, total_subs = subtarefas_feitas(self.dados.d, t)
         repete = t["tipo"] == "diaria" or com_limite
         if repete:  # repetição (dias, intervalo ou limite de vezes), abaixo do nome
-            self._etiquetas_repeticao(bloco, t, (RECUO_ETIQUETAS, 0))
+            self._etiquetas_repeticao(linha, t, 0, ao_lado=True)
         hora_feita = t.get("feita_as") or (t.get("marcada_as") if aguardando else None)
         if (rodada > 1 and not repete) or total_subs or t.get("lembrete") or t.get("notas") or hora_feita:
-            sub = quadro_leve(bloco)
-            sub.pack(anchor="w", padx=(RECUO_ETIQUETAS, 0), pady=(0, dens["etiqueta_base"]))
+            sub = quadro_leve(linha)
+            sub.pack(side="left", padx=(6, 0))
             if hora_feita:
                 self._etiqueta(sub, f"feita às {hora_feita}", cor_texto=TEXTO_SUAVE).pack(side="left", padx=(0, 6))
             if t.get("notas"):
@@ -1594,8 +1600,7 @@ class TarefasMixin:
                 etq.bind("<Button-1>", lambda e, i=t["id"]: self._menu_subtarefas(i, e))
                 Dica(etq, "\n".join(("✓ " if subtarefa_feita(self.dados.d, t, s) else "○ ") + s["nome"]
                                      for s in t["subtarefas"]) + "\n(clique para marcar)")
-        elif not repete:
-            linha.pack_configure(pady=(dens["topo"], dens["base"]))
+        linha.pack_configure(pady=(dens["topo"], dens["base"]))
         if qtd:  # barra fina com o quanto já foi feito
             barra = ctk.CTkProgressBar(bloco, height=4, progress_color=cor_destaque(self.dados.d["config"]["tema"]),
                                        fg_color=("gray75", "gray35"))  # trilho visível também no modo escuro
@@ -2151,11 +2156,14 @@ class TarefasMixin:
         janela._pela_data = pela_data
         return janela
 
-    def _etiquetas_repeticao(self, bloco, t, recuo):
+    def _etiquetas_repeticao(self, bloco, t, recuo, ao_lado=False):
         """Etiqueta com a repetição; nas tarefas por intervalo, outra com a situação (vence hoje, atrasada, próxima)."""
         linha = quadro_leve(bloco)
         dens = self._dens()
-        linha.pack(anchor="w", padx=recuo, pady=(0, dens["etiqueta_base"]))
+        if ao_lado:
+            linha.pack(side="left")
+        else:
+            linha.pack(anchor="w", padx=recuo, pady=(0, dens["etiqueta_base"]))
         self._etiqueta(linha, resumo_recorrencia(t)).pack(side="left")
         situacao = texto_proxima(t)
         if situacao:

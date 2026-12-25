@@ -25,6 +25,8 @@ class RecompensasMixin:
 
         barra = ctk.CTkFrame(aba, fg_color="transparent")
         barra.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        barra.grid_remove()  # o formulário abre pelo botão "+ Nova recompensa"
+        self.barra_nova_rec = barra
         self.ent_rec_nome = ctk.CTkEntry(barra, placeholder_text="Nova recompensa...")
         self.ent_rec_nome.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.campo_custo = CampoCusto(barra, self.dados.taxa, self.moeda(22))
@@ -47,6 +49,8 @@ class RecompensasMixin:
 
         ordem = ctk.CTkFrame(aba, fg_color="transparent")
         ordem.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        ctk.CTkButton(ordem, text="+ Nova recompensa", width=160,
+                      command=self._alternar_form_recompensa).pack(side="left", padx=(0, 12))
         ctk.CTkLabel(ordem, text="Ordenar por:", text_color="gray").pack(side="left", padx=(4, 6))
         self.menu_ordem = ctk.CTkOptionMenu(
             ordem, values=list(ORDENACOES.values()), width=270, command=self._mudar_ordenacao
@@ -97,6 +101,19 @@ class RecompensasMixin:
                 pass
         return dialogo.resultado if dialogo.confirmado else None
 
+    def _alternar_form_recompensa(self):
+        if self.barra_nova_rec.winfo_manager():
+            self.barra_nova_rec.grid_remove()
+        else:
+            self.barra_nova_rec.grid()
+            self.ent_rec_nome.focus_set()
+
+    def _estilo_resgate(self, botao, pode, falta):
+        """Bloqueado fica cinza, para não parecer clicável."""
+        botao.configure(
+            fg_color=ctk.ThemeManager.theme["CTkButton"]["fg_color"] if pode else ("gray75", "gray28"),
+            image=self.moeda(14) if falta else None, compound="right")
+
     def _add_recompensa(self):
         nome = self.ent_rec_nome.get().strip()
         custo, preco = self.campo_custo.valores()
@@ -117,6 +134,7 @@ class RecompensasMixin:
         self._limpar_imagem_nova_rec()
         self.ent_rec_nome.delete(0, "end")
         self.campo_custo.limpar()
+        self.barra_nova_rec.grid_remove()
         self.atualizar()
 
     def _trocar_imagem(self, id_):
@@ -344,8 +362,8 @@ class RecompensasMixin:
                 widgets["botao"].configure(
                     text="Resgatado" if usado else "Resgatar" if pode else f"Faltam {r['custo'] - pontos}",
                     state="normal" if pode else "disabled",
-                    image=None if pode or usado else self.moeda(14, sobre_destaque=True), compound="right",
                 )
+                self._estilo_resgate(widgets["botao"], pode, not pode and not usado)
                 widgets["barra"].set(pct / 100)
                 if widgets.get("pct") is not None:
                     widgets["pct"].configure(text=f"{pct}%")
@@ -489,9 +507,9 @@ class RecompensasMixin:
             btn_resgatar = ctk.CTkButton(
                 cartao, text="Resgatado" if usado else "Resgatar" if pode else f"Faltam {r['custo'] - pontos}",
                 width=CARTAO_IMG[0], state="normal" if pode else "disabled",
-                image=None if pode or usado else self.moeda(14, sobre_destaque=True), compound="right",
                 command=lambda x=id_: self._resgatar(x),
             )
+            self._estilo_resgate(btn_resgatar, pode, not pode and not usado)
             btn_resgatar.pack(side="bottom", padx=8, pady=(8, 2))
             btn_poster = ctk.CTkButton(
                 cartao, text="+ foto", image=None, width=CARTAO_IMG[0], height=CARTAO_IMG[1],
@@ -507,9 +525,8 @@ class RecompensasMixin:
             if r.get("preco_reais"):
                 detalhes.append(fmt_reais(r["preco_reais"]))
             if r.get("repetivel"):
-                detalhes.append("repetível" + (f" · {r['resgates']}×" if r.get("resgates") else ""))
-                if self.dados.texto_limite_recompensa(r):
-                    detalhes.append(self.dados.texto_limite_recompensa(r))
+                detalhes.append(self.dados.texto_limite_recompensa(r)
+                                or "repetível" + (f" · {r['resgates']}×" if r.get("resgates") else ""))
             if detalhes:
                 ctk.CTkLabel(
                     cartao, text=" · ".join(detalhes), text_color="gray", font=ctk.CTkFont(family="Roboto", size=11),
@@ -632,9 +649,9 @@ class RecompensasMixin:
             btn_resgatar = ctk.CTkButton(
                 linha, text="Resgatado" if usado else "Resgatar" if pode else f"Faltam {r['custo'] - self.dados.pontos}",
                 width=120, state="normal" if pode else "disabled",
-                image=None if pode or usado else self.moeda(14, sobre_destaque=True), compound="right",
                 command=lambda i=id_: self._resgatar(i),
             )
+            self._estilo_resgate(btn_resgatar, pode, not pode and not usado)
             btn_resgatar.grid(row=0, column=4, rowspan=3, padx=6)
             e_meta = meta_id == id_
             ctk.CTkButton(

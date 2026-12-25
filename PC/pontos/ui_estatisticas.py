@@ -18,20 +18,21 @@ def fmt_num_curto(valor):
     return str(int(valor)) if float(valor).is_integer() else f"{valor:.1f}".replace(".", ",")
 
 
+ALTURA_GRAFICO = 320
+
+
 class EstatisticasMixin:
     def _montar_aba_estatisticas(self, aba):
         aba.grid_columnconfigure(0, weight=1)
-        aba.grid_rowconfigure(1, weight=1)
         self.frm_stats = aba
 
         self.frm_cards = ctk.CTkFrame(aba, fg_color="transparent")
         self.frm_cards.grid(row=0, column=0, sticky="ew")
-        self.frm_cards.grid_columnconfigure((0, 1, 2), weight=1)
+        self.frm_cards.bind("<Configure>", lambda e: self._arrumar_cartoes_stats(), add="+")
 
         caixa = ctk.CTkFrame(aba, fg_color=FUNDO_GRAFICO)
-        caixa.grid(row=1, column=0, sticky="nsew", pady=(10, 0))
+        caixa.grid(row=1, column=0, sticky="new", pady=(10, 0))
         caixa.grid_columnconfigure(0, weight=1)
-        caixa.grid_rowconfigure(1, weight=1)
         topo = ctk.CTkFrame(caixa, fg_color="transparent")
         topo.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 0))
         self.lbl_titulo_grafico = ctk.CTkLabel(topo, text="", font=ctk.CTkFont(family="Roboto", size=14, weight="bold"))
@@ -42,14 +43,15 @@ class EstatisticasMixin:
         seg.pack(side="right")
         ctk.CTkButton(topo, text="Resumo da semana", width=140, fg_color="transparent", border_width=1,
                       text_color=("gray10", "gray90"), command=self._janela_resumo_semana).pack(side="right", padx=(0, 8))
-        self.canvas = tk.Canvas(caixa, highlightthickness=0, bg=self._cor(FUNDO_GRAFICO))
+        self.canvas = tk.Canvas(caixa, highlightthickness=0, bg=self._cor(FUNDO_GRAFICO),
+                                height=int(ALTURA_GRAFICO * ctk.ScalingTracker.get_widget_scaling(aba)))
         self.canvas.grid(row=1, column=0, sticky="nsew", padx=10, pady=10)
         self.canvas.bind("<Configure>", lambda e: self._desenhar_grafico())
         self.canvas.bind("<Motion>", self._passou_no_calendario)
         self._celulas_constancia = []  # (x0, y0, x1, y1, texto) do quadro de constância desenhado
 
         # "Semanais": no lugar do gráfico, quantas vezes cada tarefa semanal foi feita nesta semana
-        self.frm_semanais = ctk.CTkScrollableFrame(caixa, fg_color="transparent")
+        self.frm_semanais = ctk.CTkScrollableFrame(caixa, fg_color="transparent", height=ALTURA_GRAFICO)
         self.frm_semanais.grid_columnconfigure(0, weight=1)
 
     def _montar_aba_historico(self, aba):
@@ -58,8 +60,11 @@ class EstatisticasMixin:
         self.btn_exportar_csv = ctk.CTkButton(topo, text="Exportar planilha (CSV)", width=180,
                                               command=self._exportar_csv)
         self.btn_exportar_csv.pack(side="right")
-        ctk.CTkLabel(topo, text="Todo o histórico de pontos, para abrir no Excel ou no Google Planilhas.",
-                     text_color="gray", anchor="w").pack(side="left")
+        self.filtro_hist = ctk.CTkSegmentedButton(topo, values=["Todos", "Ganhos", "Gastos"],
+                                                  command=lambda _v: self._render_historico())
+        self.filtro_hist.set("Todos")
+        self.filtro_hist.pack(side="left")
+        self._historico_dias = []
         self.lista_hist = ctk.CTkScrollableFrame(aba)
         self.lista_hist.pack(fill="both", expand=True)
         self.lista_hist.grid_columnconfigure(0, weight=1)
@@ -162,34 +167,45 @@ class EstatisticasMixin:
         info = self.dados.info_estatisticas()
         cartoes = [
             ("Saldo atual", str(info["saldo"]), True, f"≈ {fmt_reais(info['equivalente_reais'])}"),
-            ("Total de pontos ganhos", str(info["total_ganho"]), True, None),
-            ("Total de pontos gastos", str(info["total_gasto"]), True, None),
+            ("Pontos ganhos", str(info["total_ganho"]), True, None),
+            ("Pontos gastos", str(info["total_gasto"]), True, None),
             ("Tarefas concluídas", str(info["tarefas"]), False, None),
             ("Sequência atual", plural_dias(info["sequencia_atual"]), False,
-             f"Melhor sequência: {plural_dias(info['melhor_sequencia'])}"),
-            ("Recompensas resgatadas", str(info["resgates"]), False, None),
+             f"Melhor: {plural_dias(info['melhor_sequencia'])}"),
+            ("Resgates", str(info["resgates"]), False, None),
         ]
         produtivo = self.dados.horario_produtivo()
         if produtivo:  # 7º cartão: a hora em que você mais marca tarefas (últimos 60 dias)
             h = produtivo["hora"]
-            cartoes.append(("Horário mais produtivo", f"{h:02d}h–{(h + 1) % 24:02d}h", False,
-                            f"{round(produtivo['parte'] * 100)}% das tarefas dos últimos 60 dias"))
+            cartoes.append(("Mais produtivo", f"{h:02d}h–{(h + 1) % 24:02d}h", False,
+                            f"{round(produtivo['parte'] * 100)}% em 60 dias"))
         for i, (titulo, valor, com_moeda, sub) in enumerate(cartoes):
-            lin, col = divmod(i, 3)
             cartao = ctk.CTkFrame(self.frm_cards, corner_radius=10, fg_color=FUNDO_GRAFICO)
-            cartao.grid(row=lin, column=col, sticky="nsew", padx=4, pady=4)
             ctk.CTkLabel(cartao, text=titulo, text_color="gray", font=ctk.CTkFont(family="Roboto", size=12), anchor="w").pack(
-                fill="x", padx=14, pady=(10, 0)
+                fill="x", padx=10, pady=(10, 0)
             )
             ctk.CTkLabel(
                 cartao, text=valor, font=ctk.CTkFont(family="Roboto", size=22, weight="bold"), anchor="w",
                 image=self.moeda(20) if com_moeda else None, compound="right",
-            ).pack(anchor="w", padx=14)
+            ).pack(anchor="w", padx=10)
             ctk.CTkLabel(cartao, text=sub or " ", text_color="gray", font=ctk.CTkFont(family="Roboto", size=11), anchor="w").pack(
-                fill="x", padx=14, pady=(0, 10)
+                fill="x", padx=10, pady=(0, 10)
             )
+        self._arrumar_cartoes_stats()
         self._desenhar_grafico()
         self._render_frequencia_semanais()
+
+    def _arrumar_cartoes_stats(self):
+        """Todos os números numa linha só; em janelas estreitas, quatro por linha."""
+        cartoes = self.frm_cards.winfo_children()
+        if not cartoes:
+            return
+        largura = self.frm_cards.winfo_width() / ctk.ScalingTracker.get_widget_scaling(self.frm_cards)
+        cols = len(cartoes) if largura >= 900 else 4
+        for c in range(8):
+            self.frm_cards.grid_columnconfigure(c, weight=1 if c < cols else 0, uniform="stats" if c < cols else "")
+        for i, cartao in enumerate(cartoes):
+            cartao.grid(row=i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
 
     def _desenhar_grafico(self):
         if self.frm_stats is None or self._stats_modo == "Semanais":
@@ -244,7 +260,16 @@ class EstatisticasMixin:
     def _render_historico(self):
         """Atualiza as linhas visíveis sem destruir widgets que representam eventos existentes."""
         todos = self.dados.historico_exibicao()
-        itens = todos[:self._historico_limite]
+        filtro = self.filtro_hist.get()
+        filtrados = [h for h in todos if filtro == "Todos" or (h["pontos"] > 0) == (filtro == "Ganhos")]
+        itens = filtrados[:self._historico_limite]
+        for cabecalho in self._historico_dias:
+            cabecalho.destroy()
+        self._historico_dias = []
+        totais = {}
+        for h in filtrados:
+            dia = _quando(h)[0]
+            totais[dia] = totais.get(dia, 0) + h["pontos"]
         ids_existentes = {h.get("_ui_id") for h in todos if h.get("_ui_id")}
 
         # Remova somente registros que realmente saíram do histórico (ex.: após sincronização).
@@ -261,13 +286,21 @@ class EstatisticasMixin:
         self._historico_msg_vazio.grid_remove()
 
         ids_visiveis = set()
+        posicao, dia_atual = 0, None
         for indice, h in enumerate(itens):
             chave = h.get("_ui_id") or f"registro-sem-id:{indice}"
             ids_visiveis.add(chave)
-            try:
-                quando = datetime.fromisoformat(h["data"]).astimezone().strftime("%d/%m/%Y %H:%M")
-            except (ValueError, TypeError):
-                quando = str(h.get("data", ""))
+            dia, quando = _quando(h)
+            if dia != dia_atual:
+                dia_atual = dia
+                cabecalho = ctk.CTkFrame(self.lista_hist, fg_color="transparent")
+                negrito = ctk.CTkFont(family="Roboto", size=14, weight="bold")
+                ctk.CTkLabel(cabecalho, text=dia, font=negrito, anchor="w").pack(side="left")
+                ctk.CTkLabel(cabecalho, text=f"{totais[dia]:+d}", font=negrito, image=self.moeda(14),
+                             compound="right").pack(side="right")
+                cabecalho.grid(row=posicao, column=0, sticky="ew", pady=(10, 2))
+                self._historico_dias.append(cabecalho)
+                posicao += 1
             pontos = h["pontos"]
             sinal = "+" if pontos > 0 else ""
             cor = "#4caf50" if pontos > 0 else "#e57373"
@@ -276,7 +309,7 @@ class EstatisticasMixin:
             linha = self._historico_linhas.get(chave)
             if linha is None:
                 frame = ctk.CTkFrame(self.lista_hist, fg_color="transparent")
-                lbl_data = ctk.CTkLabel(frame, text="", text_color="gray", width=120, anchor="w")
+                lbl_data = ctk.CTkLabel(frame, text="", text_color="gray", width=70, anchor="w")
                 lbl_data.pack(side="left")
                 lbl_desc = ctk.CTkLabel(frame, text="", anchor="w")
                 lbl_desc.pack(side="left", fill="x", expand=True)
@@ -297,7 +330,8 @@ class EstatisticasMixin:
                 linha["pontos"].configure(text=f"{sinal}{pontos}", text_color=cor)
                 linha["assinatura"] = assinatura
             # Reatribuir a posição mantém a ordem por data sem recriar o widget.
-            linha["frame"].grid(row=indice, column=0, sticky="ew", pady=1)
+            linha["frame"].grid(row=posicao, column=0, sticky="ew", pady=1)
+            posicao += 1
 
         # Linhas que já foram abertas em páginas anteriores permanecem em cache, mas não
         # ficam visíveis caso o limite atual seja menor ou os dados tenham sido reordenados.
@@ -305,9 +339,9 @@ class EstatisticasMixin:
             if chave not in ids_visiveis:
                 linha["frame"].grid_remove()
 
-        if len(todos) > len(itens):
-            self._historico_contagem.configure(text=f"Mostrando {len(itens)} de {len(todos)} registros")
-            self._historico_rodape.grid(row=len(itens), column=0, sticky="ew")
+        if len(filtrados) > len(itens):
+            self._historico_contagem.configure(text=f"Mostrando {len(itens)} de {len(filtrados)} registros")
+            self._historico_rodape.grid(row=posicao, column=0, sticky="ew")
         else:
             self._historico_rodape.grid_remove()
 
@@ -391,6 +425,15 @@ class EstatisticasMixin:
         if getattr(self, "_ui_construida", False):
             self._avisar(f"Histórico exportado: {os.path.basename(caminho)}")
         return caminho
+
+def _quando(registro):
+    """(dia, hora) de um lançamento do histórico, no fuso deste aparelho."""
+    try:
+        data = datetime.fromisoformat(registro["data"]).astimezone()
+    except (ValueError, TypeError):
+        return str(registro.get("data", "")), ""
+    return data.strftime("%d/%m/%Y"), data.strftime("%H:%M")
+
 
 def _misturar(cor, fundo, fracao):
     """Mistura duas cores #rrggbb (fracao = quanto de `cor`)."""

@@ -54,9 +54,9 @@ ALTURA_BANNER = 84
 
 TAM_MINIATURA = (48, 64)
 
-CARTAO_IMG = (156, 208)
+CARTAO_IMG = (220, 293)
 
-CARTAO_L = 184
+CARTAO_L = 248
 
 FILTRO_IMAGENS = [("Imagens", "*.png *.jpg *.jpeg *.webp *.bmp *.gif"), ("Todos os arquivos", "*.*")]
 

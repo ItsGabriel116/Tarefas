@@ -2,6 +2,14 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.8.3 — telas mais enxutas
+
+- Conteúdo centralizado, com largura máxima, em todas as abas.
+- Tarefas em uma linha; sem a dica no fim; "Limpar concluídas" só aparece quando há concluídas.
+- Recompensas: cartões maiores, botão bloqueado em cinza, texto mais curto e formulário atrás de "+ Nova recompensa".
+- Estatísticas: números numa linha e gráfico com altura fixa.
+- Histórico: agrupado por dia, com total, e filtro Todos / Ganhos / Gastos.
+
 ## PC 2.8.2 — Configurações em sub-abas
 
 - Sub-abas Pontos, Aparência, Dados, Sincronização e Sistema; explicações no ícone ⓘ.

@@ -96,6 +96,9 @@ def _hoje_iso():
     return date.today().isoformat()
 
 
+LARGURA_CONTEUDO = 1100
+
+
 class AppCoreMixin:
     def __init__(self):
         super().__init__()
@@ -907,9 +910,23 @@ class AppCoreMixin:
         construtor = self._construtores_abas.get(nome)
         if construtor is None:
             return
-        construtor(self.abas.tab(nome))
+        construtor(self._area_centralizada(self.abas.tab(nome)))
         self._abas_montadas.add(nome)
         self._abas_sujas.add(nome)
+
+    def _area_centralizada(self, aba):
+        """Área do conteúdo da aba, com largura máxima: em telas largas fica no meio, sem linhas esticadas."""
+        area = ctk.CTkFrame(aba, fg_color="transparent")
+        area.pack(fill="both", expand=True)
+
+        def ajustar(evento):
+            escala = ctk.ScalingTracker.get_widget_scaling(aba)
+            margem = max(0, int((evento.width / escala - LARGURA_CONTEUDO) / 2))
+            if area.pack_info().get("padx") != margem:
+                area.pack_configure(padx=margem)
+
+        aba.bind("<Configure>", ajustar, add="+")
+        return area
 
     def _renderizar_aba(self, nome):
         if nome not in self._abas_sujas:

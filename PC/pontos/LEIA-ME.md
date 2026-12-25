@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 2.8.2
+# Lista de tarefas — PC 2.8.3
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
