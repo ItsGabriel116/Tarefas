@@ -400,19 +400,10 @@ class FumacaFletRealTests(unittest.TestCase):
             salvos.append(ao_salvar)
 
         t.dialogo = guardar
-        # hábito a evitar: o formulário cria; marcar tira pontos; desfazer devolve
+        # hábito a evitar antigo (o formulário não cria mais): marcar tira pontos; desfazer devolve
         t.aba, t.sub, t.tipo = 0, None, "outra"
-        t.render()
-        t.dialogo_tarefa()
-        t.campos["nome"].value = "Comer besteira"
-        t.campos["evitar"].value = True
-        t.campos["lembrete"].value = "25:00"
-        self.assertIs(salvos[-1](), False)  # hora inválida
-        t.campos["lembrete"].value = "21h"
-        salvos[-1]()
+        d.adicionar_tarefa("Comer besteira", "outra", "media", evitar=True)
         habito = next(x for x in d.d["tarefas"] if x["nome"] == "Comer besteira")
-        self.assertTrue(habito["evitar"])
-        self.assertEqual(habito["lembrete"], "21:00")
         t.render()
         t.alternar(habito["id"])
         self.assertLess(d.pontos, 0)
@@ -562,17 +553,9 @@ class FumacaFletRealTests(unittest.TestCase):
         t.dialogo = lambda titulo, conteudo, ao_salvar, texto_ok="Salvar": salvos.append((titulo, conteudo, ao_salvar))
         t.aba, t.sub, t.tipo = 0, None, "diaria"
         t.render()
-        # formulário com meta e unidade
-        t.dialogo_tarefa()
-        t.campos["nome"].value = "Beber água"
-        t.campos["tipo"].value = "diaria"
-        t.campos["meta"].value = "abc"
-        self.assertIs(salvos[-1][2](), False)
-        t.campos["meta"].value = "2000"
-        t.campos["unidade_qtd"].value = "ml"
-        salvos[-1][2]()
+        # tarefa antiga com meta (o formulário não cria mais, mas o registro continua funcionando)
+        d.adicionar_tarefa("Beber água", "diaria", "facil", quantidade={"meta": 2000, "unidade": "ml"})
         agua = next(x for x in d.d["tarefas"] if x["nome"] == "Beber água")
-        self.assertEqual(agua["quantidade"], {"meta": 2000.0, "unidade": "ml"})
         t.render()
         # "+" com quantidade
         t.dialogo_quantidade(agua["id"])

@@ -8,7 +8,7 @@ from PIL import Image, ImageEnhance, ImageOps, ImageTk
 from dados import (
     caixa_maxima, caixa_valida, custo_por_preco, DIAS_CURTOS, DIFICULDADES, fmt_data_br, fmt_num, hora_valida,
     FOTO_PROPORCAO, intervalo_valido, limite_semanal, limite_valido, parse_data_br, parse_reais,
-    PERIODOS_LIMITE, TIPOS, UNIDADES, fmt_quantidade, quantidade_valida,
+    PERIODOS_LIMITE, TIPOS, UNIDADES,
 )
 from datetime import date
 from ui_base import caminho_icone, chave_por_rotulo, TEXTO, TITULO
@@ -304,25 +304,6 @@ class DialogoTarefa(DialogoBase):
         if tarefa.get("lembrete"):
             self.ent_lembrete.insert(0, tarefa["lembrete"])
         self.ent_lembrete.pack(side="left")
-        self.var_evitar = ctk.BooleanVar(value=bool(tarefa.get("evitar")))
-        ctk.CTkCheckBox(extras, text="Hábito a evitar (marcar tira pontos)", variable=self.var_evitar,
-                        command=lambda: self._tipo_mudou(self.menu_tipo.get())).pack(side="left", padx=(18, 0))
-        qtd = quantidade_valida(tarefa.get("quantidade"))
-        linha_qtd = ctk.CTkFrame(c, fg_color="transparent")
-        linha_qtd.pack(fill="x", pady=(8, 0))
-        ctk.CTkLabel(linha_qtd, text="Quantidade: meta").pack(side="left", padx=(0, 6))
-        self.ent_meta = ctk.CTkEntry(linha_qtd, width=80, placeholder_text="2000")
-        if qtd:
-            self.ent_meta.insert(0, fmt_quantidade(qtd["meta"]))
-        self.ent_meta.pack(side="left")
-        ctk.CTkLabel(linha_qtd, text="unidade").pack(side="left", padx=(10, 6))
-        self.ent_unidade = ctk.CTkEntry(linha_qtd, width=80, placeholder_text="ml")
-        if qtd and qtd["unidade"]:
-            self.ent_unidade.insert(0, qtd["unidade"])
-        self.ent_unidade.pack(side="left")
-        ctk.CTkLabel(c, text="Opcional: você registra quanto fez (+500 ml, +5 páginas) e ela conclui ao chegar na meta "
-                             "(no dia, na semana ou no total, conforme o tipo). Não vale com “até N vezes”.",
-                     anchor="w", justify="left", wraplength=440, text_color="gray", font=ctk.CTkFont(size=11)).pack(fill="x")
         self.lbl_erro_extras = ctk.CTkLabel(c, text="", text_color=("#a33", "#e88"), anchor="w")
         self.lbl_erro_extras.pack(fill="x")
         ctk.CTkLabel(c, text="Subtarefas (opcional, uma por linha)", anchor="w").pack(fill="x", pady=(4, 0))
@@ -355,10 +336,8 @@ class DialogoTarefa(DialogoBase):
         self.finalizar(self.ent_nome)
 
     def _tipo_mudou(self, rotulo):
-        evitar = bool(getattr(self, "var_evitar", None) and self.var_evitar.get())
-        self.painel.ativar(rotulo == TIPOS["diaria"] and not evitar)
-        self.vezes_semana.ativar(rotulo == TIPOS["semanal"] and not evitar)
-        self.menu_tipo.configure(state="disabled" if evitar else "normal")
+        self.painel.ativar(rotulo == TIPOS["diaria"])
+        self.vezes_semana.ativar(rotulo == TIPOS["semanal"])
 
     def _ok(self):
         nome = self.ent_nome.get().strip()
@@ -368,18 +347,6 @@ class DialogoTarefa(DialogoBase):
         lembrete = hora_valida(texto_hora)
         if texto_hora and not lembrete:
             self.lbl_erro_extras.configure(text="Hora do lembrete inválida (use, por exemplo, 08:00 ou 21h30).")
-            return
-        texto_meta = self.ent_meta.get().strip()
-        quantidade = quantidade_valida({"meta": texto_meta, "unidade": self.ent_unidade.get()}) if texto_meta else None
-        if texto_meta and not quantidade:
-            self.lbl_erro_extras.configure(text="Meta da quantidade: um número maior que zero (ex.: 2000 ou 1,5).")
-            return
-        if self.var_evitar.get():
-            self.resultado = {"nome": nome, "tipo": "outra", "dificuldade": chave_por_rotulo(DIFICULDADES, self.menu_dif.get()),
-                              "dias": [], "intervalo": None, "limite": None, "subtarefas": [], "lembrete": lembrete,
-                              "evitar": True, "notas": self.txt_notas.get("1.0", "end"), "quantidade": None}
-            self.confirmado = True
-            self.destroy()
             return
         tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
         repeticao = {"dias": [], "intervalo": None, "limite": None}
@@ -400,7 +367,7 @@ class DialogoTarefa(DialogoBase):
             "lembrete": lembrete,
             "evitar": False,
             "notas": self.txt_notas.get("1.0", "end"),
-            "quantidade": quantidade,
+            "quantidade": None,
             **repeticao,
         }
         self.gatilho = (self.origens.get(self.menu_origem.get()), self.ent_vezes_gatilho.get())  # salvo à parte

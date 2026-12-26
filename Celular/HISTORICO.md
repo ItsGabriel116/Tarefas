@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.4.3 — formulário mais enxuto
+
+- Os formulários de tarefa não têm mais "Hábito a evitar" nem "Quantidade (meta)". Tarefas antigas com essas opções continuam como estão até serem editadas.
+
 ## 2.4.2 — tarefa complementar
 
 - **Tarefa complementar:** no formulário da tarefa, escolha "abrir depois de" outra tarefa e quantas vezes (ex.: trocar a toalha após 3 banhos). Ela não entra na sequência diária.

@@ -50,7 +50,6 @@ DENSIDADE = {  # medidas da linha da tarefa: normal e compacto (ligado em Config
 LADO_CAIXA, LADO_BOLINHA, ESPACO_ITENS, RECUO_LINHA = 24, 14, 8, 10
 RECUO_ETIQUETAS = RECUO_LINHA + LADO_CAIXA + ESPACO_ITENS + LADO_BOLINHA + ESPACO_ITENS
 ROTULOS_DIFICULDADE = {"facil": "Fácil", "media": "Média", "dificil": "Difícil"}
-ROTULO_EVITAR = "A evitar"  # no menu de tipo da criação rápida: hábito a evitar (tira pontos)
 COR_EVITAR = ("#b0313f", "#e0566a")
 
 
@@ -70,7 +69,7 @@ class TarefasMixin:
         self.ent_tarefa.bind("<<Paste>>", self._colar_varias)  # colar uma lista: uma tarefa por linha
         menu_neutro = dict(fg_color=NEUTRO_BOTAO, button_color=NEUTRO_HOVER, button_hover_color=("gray58", "gray42"),
                            text_color=TEXTO)
-        self.menu_tipo = ctk.CTkOptionMenu(barra, values=list(TIPOS.values()) + [ROTULO_EVITAR], width=100,
+        self.menu_tipo = ctk.CTkOptionMenu(barra, values=list(TIPOS.values()), width=100,
                                            command=self._tipo_nova_mudou, **menu_neutro)
         self.menu_tipo.pack(side="left", padx=3)
         self.menu_dif = ctk.CTkOptionMenu(barra, values=list(DIFICULDADES.values()), width=100, **menu_neutro)
@@ -442,12 +441,6 @@ class TarefasMixin:
         if not nome:
             return
         dif = chave_por_rotulo(DIFICULDADES, self.menu_dif.get())
-        if self.menu_tipo.get() == ROTULO_EVITAR:
-            self.dados.adicionar_tarefa(nome, "outra", dif, evitar=True)
-            self.ent_tarefa.delete(0, "end")
-            self.atualizar_tarefas()
-            self._avisar("Hábito a evitar criado (em Outras): marque cada vez que acontecer; tira os pontos.")
-            return
         tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
         self.dados.adicionar_tarefa(
             nome, tipo, dif, self._dias_nova if tipo == "diaria" else [],
@@ -472,11 +465,8 @@ class TarefasMixin:
         n = self.dados.linhas_de_tarefas(texto)
         if n < 2:
             return None
-        if self.menu_tipo.get() == ROTULO_EVITAR:
-            tipo, rotulo_tipo = "outra", "Outras"
-        else:
-            tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
-            rotulo_tipo = self.menu_tipo.get()
+        tipo = chave_por_rotulo(TIPOS, self.menu_tipo.get())
+        rotulo_tipo = self.menu_tipo.get()
         dif = chave_por_rotulo(DIFICULDADES, self.menu_dif.get())
         if not avisos.confirmar(TITULO, f"Criar {n} tarefas ({rotulo_tipo}, {self.menu_dif.get()}), uma por linha?\n"
                                         "Nomes que já existem são pulados."):
