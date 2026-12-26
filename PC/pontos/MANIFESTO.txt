@@ -17,6 +17,7 @@ dados_migracao.py
 dados_nucleo.py
 dados_persistencia.py
 dados_recompensas.py
+dados_saude.py
 dados_tarefas.py
 fontes/OFL-RobotoMono.txt
 fontes/OFL.txt
@@ -73,11 +74,13 @@ testes/test_pendencia.py
 testes/test_regras_tarefas.py
 testes/test_resgatar_todas.py
 testes/test_resgate.py
+testes/test_saude.py
 testes/test_subir_versao.py
 testes/test_sync_assinado.py
 testes/test_sync_wifi.py
 testes/test_tempo.py
 testes/test_ui_fumaca.py
+testes/test_ui_saude.py
 ui_avisos.py
 ui_base.py
 ui_config.py
@@ -85,6 +88,7 @@ ui_core.py
 ui_dialogos.py
 ui_estatisticas.py
 ui_recompensas.py
+ui_saude.py
 ui_tarefas.py
 versao.py
 wifi_sync.py

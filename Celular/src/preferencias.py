@@ -71,7 +71,7 @@ def lembrete_resgate(prefs, aguardando, agora=None, hora=HORA_LEMBRETE):
 
 
 NOMES_DAS_TELAS = {"tarefas": "Tarefas", "recompensas": "Recompensas", "mais": "Mais", "dados": "Dados",
-                   "config": "Configurações", "historico": "Histórico", "stats": "Estatísticas"}
+                   "config": "Configurações", "historico": "Histórico", "stats": "Estatísticas", "saude": "Saúde"}
 
 
 def resumo_desempenho(tempos):

@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 2.8.4
+# Lista de tarefas — PC 2.9.0
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -140,6 +140,7 @@ Os dados ficam no formato de eventos: cada conclusão, resgate, desfazer e bônu
 - `wifi_sync.py` — servidor de sincronização do PC (dados, fotos, resposta à busca do celular)
 - `partes_pc.py` — divide o executável em partes no Release, para a atualização baixar só o que mudou
 - `som.py` — sons ao marcar/resgatar
+- `ui_saude.py` e `dados_saude.py` — aba Saúde (água e academia)
 - `pacote.py` e `backups.py` — cópia dos dados em .zip (dados + fotos) e cópias de segurança
 - `bandeja.py` — ícone na bandeja e início com o Windows
 - `lembrete_pc.py` — lembrete diário (notificação do Windows)

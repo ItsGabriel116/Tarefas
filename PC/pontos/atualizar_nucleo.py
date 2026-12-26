@@ -19,7 +19,7 @@ import sys
 
 NUCLEO = (
     "regras.py", "dados.py", "dados_migracao.py", "dados_nucleo.py", "dados_tarefas.py", "dados_recompensas.py",
-    "dados_configuracao.py", "dados_estatisticas.py", "dados_imagens.py", "dados_backup.py", "backups.py",
+    "dados_configuracao.py", "dados_estatisticas.py", "dados_saude.py", "dados_imagens.py", "dados_backup.py", "backups.py",
     "sync.py", "sync_incremental.py", "sync_assinatura.py", "pacote.py",
 )
 ARQUIVO_HASH = "NUCLEO.sha256"
@@ -27,7 +27,7 @@ ARQUIVO_HASH = "NUCLEO.sha256"
 # Testes iguais nos dois projetos (testam o núcleo): também existem só em PC/pontos/testes.
 TESTES_COMPARTILHADOS = (
     "test_assinatura.py", "test_backup.py", "test_dados.py", "test_nucleo.py", "test_pendencia.py",
-    "test_regras_tarefas.py", "test_resgatar_todas.py", "test_resgate.py", "test_tempo.py",
+    "test_regras_tarefas.py", "test_resgatar_todas.py", "test_resgate.py", "test_saude.py", "test_tempo.py",
 )
 
 

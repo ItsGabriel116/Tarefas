@@ -35,7 +35,7 @@ TIPOS = {"diaria": "Recorrente", "semanal": "Semanal", "outra": "Outra"}
 DIFICULDADES = {"facil": "Fácil", "media": "Média", "dificil": "Difícil"}
 DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
 DIAS_CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
-ABAS = ["Tarefas", "Recompensas", "Estatísticas", "Histórico", "Configurações"]
+ABAS = ["Tarefas", "Recompensas", "Estatísticas", "Histórico", "Saúde", "Configurações"]
 MODOS = {"dark": "Escuro", "light": "Claro", "system": "Sistema"}
 CORES = {
     "Azul": "#1f6aa5",
@@ -92,7 +92,7 @@ VERSAO_DADOS = 2
 PROTOCOLO = 2
 MUITO_ANTIGO = "2000-01-01T00:00:00.000"  # marca de itens criados antes do modelo de sincronização
 # Configurações que sincronizam entre aparelhos (o resto - tema, abas, visão - é de cada aparelho)
-CONFIG_SINC = ("pontos", "inicio_semana", "sequencia", "taxa_ponto", "meta_recompensa")
+CONFIG_SINC = ("pontos", "inicio_semana", "sequencia", "taxa_ponto", "meta_recompensa", "agua_meta")
 # preferências de cada aparelho: não sincronizam (e uma cópia restaurada não as sobrescreve)
 CONFIG_LOCAL = ("tema", "ordem_abas", "abas_ocultas", "ordenacao_recompensas", "visao_recompensas",
                 "ordenacao_tarefas")
@@ -114,12 +114,14 @@ PADRAO = {
         "sequencia": {"ativa": True, "bonus_por_dia": 5, "teto_dias": 7},
         "taxa_ponto": TAXA_PADRAO,
         "meta_recompensa": None,
+        "agua_meta": 2000,
         "tema": {"modo": "dark", "cor": CORES["Azul"], "banner": None},
     },
     "config_mod": {},
     "tarefas": [],
     "recompensas": [],
-    "removidos": {"tarefas": {}, "recompensas": {}, "modelos": {}},
+    "removidos": {"tarefas": {}, "recompensas": {}, "modelos": {}, "treinos": {}},
+    "treinos": [],  # ficha de academia (sincroniza)
     "modelos": [],  # modelos de rotina: conjuntos de tarefas para criar de uma vez (sincronizam)
     "lixeira": [],  # tarefas e recompensas removidas, recuperáveis por DIAS_LIXEIRA dias (só deste aparelho)
     "eventos": [],
@@ -654,6 +656,10 @@ class _Analise:
             return ("r", e["recompensa"]) if e.get("unica") else None
         if tipo == "quebra":
             return ("q", e["dia"])
+        if tipo == "agua_pontos":
+            return ("g", e["dia"], e["passo"])
+        if tipo == "treino":
+            return ("t", e["dia"])
         if tipo == "reativar":
             return ("a", e["tarefa"], e["periodo"], e["rodada"])
         return None
@@ -683,6 +689,8 @@ class _Analise:
                 chave = ("r", e["recompensa"])
         elif tipo == "quebra":
             chave = ("q", e["dia"])
+        elif tipo in ("agua_pontos", "treino"):
+            chave = self.chave(e)
         elif tipo == "reativar":  # a mesma reativação feita nos dois aparelhos vale uma vez
             chave = ("a", e["tarefa"], e["periodo"], e["rodada"])
         if chave is not None:
@@ -862,6 +870,12 @@ def _acumular(acc, e, hoje_iso):
             b = acc["dias"][dia] = {"ganhos": 0, "tarefas": 0}
         b["ganhos"] += e["pontos"]
         b["tarefas"] += 1
+    elif tipo in ("agua_pontos", "treino"):
+        acc["total_ganho"] += e["pontos"]
+        b = acc["dias"].get(e["dia"])
+        if b is None:
+            b = acc["dias"][e["dia"]] = {"ganhos": 0, "tarefas": 0}
+        b["ganhos"] += e["pontos"]
     elif tipo == "bonus":
         acc["bonus"].append(e)
         acc["total_ganho"] += e["pontos"]
@@ -955,6 +969,9 @@ def _retirar(est, d, alvo, hoje_iso):
             acc["ultima_conclusao"].pop(alvo["tarefa"], None)
         else:
             acc["ultima_conclusao"][alvo["tarefa"]] = ultima
+    elif tipo in ("agua_pontos", "treino"):
+        acc["total_ganho"] -= alvo["pontos"]
+        _tirar_do_dia(acc, d, alvo["dia"], alvo["pontos"], 0)
     elif tipo == "bonus":
         _retirar_de_lista(acc["bonus"], alvo)
         acc["total_ganho"] -= alvo["pontos"]

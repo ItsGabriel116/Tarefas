@@ -148,7 +148,7 @@ class NucleoMixin:
             for indice, h in enumerate(self.d["historico"])
         ]
         for e in self.d["eventos"]:
-            if e.get("oculto") or (e["pontos"] == 0 and e["tipo"] in ("bonus", "desfazer")):
+            if e.get("oculto") or (e["pontos"] == 0 and e["tipo"] in ("bonus", "desfazer", "agua")):
                 continue
             dup = e["id"] in duplicados
             itens.append({
