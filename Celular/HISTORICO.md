@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.4.2 — tarefa complementar
+
+- **Tarefa complementar:** no formulário da tarefa, escolha "abrir depois de" outra tarefa e quantas vezes (ex.: trocar a toalha após 3 banhos). Ela não entra na sequência diária.
+
 ## 2.4.1 — barra mais enxuta
 
 - A barra de baixo ficou com Tarefas, Saúde e Mais; Recompensas e Estatísticas abrem por dentro de Mais.

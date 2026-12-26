@@ -19,7 +19,8 @@ from dados import ABAS, CONFIG_LOCAL, CONFIG_SINC, PADRAO, VERSAO_DADOS, herdar_
 
 CAMPOS = {
     "tarefas": ("nome", "tipo", "dificuldade", "dias", "intervalo", "limite", "criada_em", "subtarefas", "posicao",
-                "lembrete", "evitar", "notas", "fixada", "pausada_ate", "quantidade"),
+                "lembrete", "evitar", "notas", "fixada", "pausada_ate", "quantidade",
+                "gatilho"),
     "recompensas": ("nome", "custo", "imagem", "imagem_original", "recorte", "preco_reais", "repetivel", "posicao",
                     "criada_em", "limite"),
     "modelos": ("nome", "tarefas", "criada_em"),

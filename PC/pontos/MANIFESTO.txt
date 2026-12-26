@@ -57,6 +57,7 @@ testes/test_dados.py
 testes/test_eventos_separados.py
 testes/test_fontes.py
 testes/test_fundos.py
+testes/test_gatilho.py
 testes/test_gravacao_segundo_plano.py
 testes/test_higiene.py
 testes/test_higiene_ui.py
@@ -80,6 +81,7 @@ testes/test_sync_assinado.py
 testes/test_sync_wifi.py
 testes/test_tempo.py
 testes/test_ui_fumaca.py
+testes/test_ui_gatilho.py
 testes/test_ui_saude.py
 ui_avisos.py
 ui_base.py

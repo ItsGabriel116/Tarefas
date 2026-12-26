@@ -378,7 +378,7 @@ def resumo_limite(lim):
 def conta_na_sequencia(t):
     """Só as recorrentes de dias da semana (ou todos os dias) entram na sequência diária."""
     return (t["tipo"] == "diaria" and not t.get("intervalo") and not limite_valido(t.get("limite"))
-            and not t.get("evitar"))
+            and not t.get("evitar") and not t.get("gatilho"))
 
 
 def pausada_em(t, dia=None):
@@ -509,8 +509,37 @@ def resumo_intervalo(iv):
     return f"A cada {n} {unidade}"
 
 
+def gatilho_de(d, t):
+    """(tarefa que dispara, vezes) de uma complementar ("abre depois de N× outra"), ou None. Se a outra foi
+    excluída, vale como recorrente comum."""
+    g = t.get("gatilho")
+    if not g or t.get("tipo") != "diaria":
+        return None
+    origem = next((x for x in d["tarefas"] if x["id"] == g["tarefa"]), None)
+    return (origem, g["vezes"]) if origem else None
+
+
+def gatilho_feitas(d, t):
+    """Quantas vezes a tarefa de origem foi feita (marcada ou resgatada) desde a última vez desta."""
+    g = gatilho_de(d, t)
+    if not g:
+        return 0
+    origem, desde = g[0]["id"], t["gatilho"]["desde"]
+    cancelados = {e["ref"] for e in d["eventos"] if e["tipo"] == "desfazer"}
+    feitas = 1 if g[0].get("resgate_pendente") else 0
+    for e in d["eventos"]:
+        if e["tipo"] == "concluir" and e["ts"] > desde and e["id"] not in cancelados:
+            if e["tarefa"] == origem:
+                feitas += 1
+            elif e["tarefa"] == t["id"]:
+                feitas -= e.get("consumiu", 0)  # o que já tinha sido contado quando esta foi feita
+    return max(0, feitas)
+
+
 def resumo_recorrencia(t):
     """Texto da repetição de uma recorrente: 'A cada 3 meses' ou os dias da semana."""
+    if t.get("gatilho") and t.get("tipo") == "diaria":
+        return "Complementar"
     lim = limite_da_tarefa(t)
     if lim:
         return resumo_limite(lim)
@@ -822,7 +851,7 @@ def _selo_derivados(d, hoje=None, soma=None):
             "base": hashlib.sha256(base.encode()).hexdigest()[:16]}
 
 
-_CAMPOS_TAREFA_CALCULO = ("id", "tipo", "dificuldade", "dias", "intervalo", "limite", "evitar", "pausada_ate", "quantidade",
+_CAMPOS_TAREFA_CALCULO = ("id", "tipo", "dificuldade", "dias", "intervalo", "limite", "evitar", "pausada_ate", "quantidade", "gatilho",
                           "criada_em", "subtarefas", "resgate_pendente", "resgate_pendente_em", "arquivada")
 
 

@@ -765,7 +765,11 @@ class TarefasMixin:
         dialogo = DialogoTarefa(self, t)
         self.wait_window(dialogo)
         if dialogo.confirmado:
+            origem, vezes = getattr(dialogo, "gatilho", (None, 1))  # hábito a evitar não tem
             self.dados.editar_tarefa(id_, **dialogo.resultado)
+            ok, msg = self.dados.definir_gatilho(id_, origem, vezes)
+            if not ok:
+                avisos.aviso(TITULO, msg)
             self.atualizar_tarefas()
 
     def _remover_tarefa(self, id_):
@@ -924,7 +928,7 @@ class TarefasMixin:
             variante, self._compacto(), t["nome"], t["tipo"], t.get("dificuldade"), bool(t.get("concluida")), bool(t.get("resgate_pendente")),
             t.get("contagem", 0),
             self.dados.pontos_da_tarefa(t), limite_da_tarefa(t) is not None,
-            resumo_recorrencia(t) if recorrente else None,
+            resumo_recorrencia(t) if recorrente else None, self.dados.texto_gatilho(t),
             texto_proxima(t) if recorrente else None,
             texto_progresso(t) if recorrente else None,
             rodada_da_semana(self.dados.d, t), self.dados.pode_desfazer_reativacao(t["id"]),
@@ -2075,7 +2079,7 @@ class TarefasMixin:
             linha.pack(side="left")
         else:
             linha.pack(anchor="w", padx=recuo, pady=(0, dens["etiqueta_base"]))
-        self._etiqueta(linha, resumo_recorrencia(t)).pack(side="left")
+        self._etiqueta(linha, self.dados.texto_gatilho(t) or resumo_recorrencia(t)).pack(side="left")
         situacao = texto_proxima(t)
         if situacao:
             texto, atrasada = situacao

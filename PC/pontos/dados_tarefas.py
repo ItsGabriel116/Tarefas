@@ -4,7 +4,7 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 
 import copy
 
-from regras import (
+from regras import (gatilho_de, gatilho_feitas,
     ORDENS_TAREFAS, _NO_PERIODO, _POR, agora, bonus_da_sequencia_da_tarefa, chave_nome, conclusoes_por_tarefa,
     conta_na_sequencia, data_proxima, fim_do_dia, fmt_quantidade, numero_valido, pausada_em, quantidade_valida,
     texto_quantidade,
@@ -63,10 +63,56 @@ class TarefasMixin:
             return False  # pausada: fica em "Futuras" até a pausa acabar
         if tarefa["tipo"] == "diaria" and limite_valido(tarefa.get("limite")):
             return True  # com limite: pode ser feita em qualquer dia
+        g = gatilho_de(self.d, tarefa)
+        if g:  # complementar: aparece quando a outra chega às N vezes
+            return bool(tarefa.get("concluida") or tarefa.get("resgate_pendente")) or gatilho_feitas(self.d, tarefa) >= g[1]
         prox = data_proxima(tarefa)
         if prox is not None:  # por intervalo: aparece quando vence (e fica, atrasada, até ser feita) ou se foi feita hoje
             return bool(tarefa.get("concluida")) or date.today() >= prox
         return self._visivel_em(tarefa, date.today().weekday())
+
+    def texto_gatilho(self, t):
+        """"Após 3× Banho (2/3)" de uma complementar, ou None."""
+        g = gatilho_de(self.d, t)
+        if not g:
+            return None
+        return f"Após {g[1]}× {g[0]['nome']} ({min(gatilho_feitas(self.d, t), g[1])}/{g[1]})"
+
+    def definir_gatilho(self, id_, origem_id, vezes=1):
+        """Faz a tarefa abrir depois de `vezes` conclusões de outra (origem_id None desliga)."""
+        t = self._achar("tarefas", id_)
+        if not t:
+            return False, "Tarefa não encontrada."
+        atual = t.get("gatilho")
+        if not origem_id:
+            if atual:
+                t["gatilho"] = None
+                self._tocar(t)
+                reconstruir(self.d)
+                self.salvar()
+            return True, ""
+        origem = self._achar("tarefas", origem_id)
+        try:
+            vezes = int(vezes)
+        except (TypeError, ValueError):
+            vezes = 0
+        if not origem or origem is t or origem.get("gatilho") or origem.get("evitar"):
+            return False, "Escolha outra tarefa (que não seja complementar)."
+        if not 1 <= vezes <= 99:
+            return False, "Em \"vezes\", use um número de 1 a 99."
+        if atual and (atual["tarefa"], atual["vezes"]) == (origem_id, vezes):
+            return True, ""
+        desde = atual["desde"] if atual and atual["tarefa"] == origem_id else agora()
+        t.update(tipo="diaria", dias=[], intervalo=None, limite=None,
+                 gatilho={"tarefa": origem_id, "vezes": vezes, "desde": desde})
+        self._tocar(t)
+        reconstruir(self.d)
+        self.salvar()
+        return True, ""
+
+    def origens_de_gatilho(self, id_=None):
+        """Tarefas que podem disparar uma complementar."""
+        return [t for t in self.d["tarefas"] if t["id"] != id_ and not t.get("gatilho") and not t.get("evitar")]
 
     @staticmethod
     def _limite_para(tipo, limite):
@@ -433,7 +479,9 @@ class TarefasMixin:
                 continue
             feita = bool(t.get("concluida") or t.get("resgate_pendente"))
             if t["tipo"] == "diaria":
-                if limite_valido(t.get("limite")):
+                if gatilho_de(self.d, t):  # não dá para prever o dia: só hoje, se já abriu
+                    vale = dia == hoje and not feita and self.tarefa_visivel_hoje(t)
+                elif limite_valido(t.get("limite")):
                     vale = dia > hoje or not feita
                 else:
                     prox = data_proxima(t)
@@ -525,12 +573,15 @@ class TarefasMixin:
             t["resgate_pendente"] = False
             t.pop("resgate_pendente_em", None)
             t.pop("marcada_as", None)
+            t.pop("gatilho_marcado", None)
             self._tocar(t)
             self.salvar()
             return True, "Conclusão desmarcada."
         if not t["concluida"]:
             t["resgate_pendente"] = True
             t["resgate_pendente_em"] = date.today().isoformat()
+            if t.get("gatilho"):
+                t["gatilho_marcado"] = gatilho_feitas(self.d, t)
             t["marcada_as"] = agora()[11:16]  # só para mostrar "feita às" enquanto espera o resgate
             self._tocar(t)
             self.salvar()

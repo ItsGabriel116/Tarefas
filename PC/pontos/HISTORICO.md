@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.9.2 — tarefa complementar
+
+- **Tarefa complementar:** no formulário da tarefa, escolha "abrir depois de" outra tarefa e quantas vezes (ex.: trocar a toalha após 3 banhos). Ela não entra na sequência diária.
+
 ## PC 2.9.1 — excluir com confirmação
 
 - Excluir uma tarefa agora pergunta antes; a lixeira saiu.

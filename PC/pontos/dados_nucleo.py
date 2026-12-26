@@ -5,7 +5,7 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois)."""
 import copy
 from datetime import date, datetime, timedelta
 
-from regras import (
+from regras import (gatilho_feitas,
     agora, duplicados_atuais, inicio_da_semana, instante, reconstruir, uuid,
 )
 
@@ -32,6 +32,11 @@ class NucleoMixin:
             "tipo": tipo, "descricao": descricao, "pontos": pontos,
         }
         e.update(extra)
+        if tipo == "concluir":
+            t = next((x for x in self.d["tarefas"] if x["id"] == e.get("tarefa")), None)
+            if t and t.get("gatilho"):
+                marcado = t.pop("gatilho_marcado", None)
+                e["consumiu"] = gatilho_feitas(self.d, t) if marcado is None else marcado
         self.d["eventos"].append(e)
         return e
 

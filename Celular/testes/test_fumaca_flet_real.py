@@ -59,6 +59,21 @@ class FumacaFletRealTests(unittest.TestCase):
             t.render()
         t.sub = None
 
+    def test_tarefa_complementar_pelo_formulario(self):
+        t = self.tela
+        salvos = []
+        t.dialogo = lambda titulo, conteudo, ao_salvar, texto_ok="Salvar": salvos.append(ao_salvar)
+        t.dados.adicionar_tarefa("Banho", "diaria", "facil")
+        banho = t.dados.d["tarefas"][-1]["id"]
+        t.dialogo_tarefa()
+        t.campos["nome"].value, t.campos["origem"].value = "Trocar toalha", banho
+        t.campos["vezes_gatilho"].value = "3"
+        salvos[-1]()
+        toalha = t.dados.d["tarefas"][-1]
+        self.assertEqual(t.dados.texto_gatilho(toalha), "Após 3× Banho (0/3)")
+        t.aba, t.sub, t.tipo = 0, None, "diaria"
+        t.render()
+
     def test_aba_saude_agua_e_academia(self):
         t = self.tela
         t.aba, t.sub = 4, None
