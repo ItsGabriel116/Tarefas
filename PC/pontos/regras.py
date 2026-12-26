@@ -528,7 +528,7 @@ def gatilho_feitas(d, t):
     cancelados = {e["ref"] for e in d["eventos"] if e["tipo"] == "desfazer"}
     feitas = 1 if g[0].get("resgate_pendente") else 0
     for e in d["eventos"]:
-        if e["tipo"] == "concluir" and e["ts"] > desde and e["id"] not in cancelados:
+        if e["tipo"] == "concluir" and e["ts"] >= desde and e["id"] not in cancelados:
             if e["tarefa"] == origem:
                 feitas += 1
             elif e["tarefa"] == t["id"]:

@@ -15,7 +15,7 @@ from dados import (
     subtarefas_feitas, texto_proxima, texto_progresso,
 )
 from tela_base import (
-    CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, escala_texto, halloween_ativo, interruptor, moeda,
+    CYBER_AMARELO, CYBER_CIANO, CYBER_VERMELHO, bloco, cyberpunk_ativo, escala_texto, halloween_ativo, moeda,
     txt, vibrar,
 )
 
@@ -1104,17 +1104,6 @@ class TarefasTela:
         lembrete = ft.TextField(label="Lembrete às (opcional)", value=(t or {}).get("lembrete") or "", hint_text="08:00",
                                 key="campo_lembrete", dense=True, width=170, keyboard_type=ft.KeyboardType.DATETIME,
                                 helper="Notificação nesse horário nos dias da tarefa.")
-        evitar = ft.Switch(label="Hábito a evitar (marcar tira pontos)", value=bool((t or {}).get("evitar")),
-                           key="campo_evitar")
-        q0 = quantidade_valida((t or {}).get("quantidade"))
-        meta_qtd = ft.TextField(label="Meta (opcional)", value=fmt_quantidade(q0["meta"]) if q0 else "", hint_text="2000",
-                                keyboard_type=ft.KeyboardType.NUMBER, dense=True, expand=True, key="campo_meta")
-        unidade_qtd = ft.TextField(label="Unidade", value=(q0 or {}).get("unidade") or "", hint_text="ml", dense=True,
-                                   width=110, max_length=12, key="campo_unidade_qtd")
-        bloco_qtd = ft.Column([ft.Row([meta_qtd, unidade_qtd], spacing=8),
-                               txt("Com meta, você registra quanto fez (+500 ml, +5 páginas) e ela conclui ao chegar "
-                                   "nela (no dia, na semana ou no total). Não vale com “até N vezes”.", 11,
-                                   cor=ft.Colors.ON_SURFACE_VARIANT)], spacing=4)
         notas = ft.TextField(label="Anotações (opcional)", value=(t or {}).get("notas") or "", multiline=True,
                              min_lines=2, max_lines=6, max_length=2000, key="campo_notas",
                              helper="Detalhes, links, endereço… Aparecem em “Ver anotações” no menu ⋮.")
@@ -1186,21 +1175,14 @@ class TarefasTela:
         modo.on_select = modo_mudou
 
         def tipo_mudou(e):
-            habito = bool(evitar.value)
-            tipo.visible = not habito
-            bloco_dias.visible = tipo.value == "diaria" and not habito
-            bloco_semanal.visible = tipo.value == "semanal" and not habito
-            subtarefas.visible = not habito
-            bloco_qtd.visible = not habito
+            bloco_dias.visible = tipo.value == "diaria"
+            bloco_semanal.visible = tipo.value == "semanal"
             self.page.update()
 
         tipo.on_select = tipo_mudou
-        evitar.on_change = tipo_mudou
-        if evitar.value:  # editando um hábito: só nome, dificuldade e lembrete
-            tipo.visible = bloco_dias.visible = bloco_semanal.visible = subtarefas.visible = bloco_qtd.visible = False
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
         self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana, "subtarefas": subtarefas,
-                       "lembrete": lembrete, "evitar": evitar, "notas": notas, "meta": meta_qtd, "unidade_qtd": unidade_qtd,
+                       "lembrete": lembrete, "notas": notas,
                        "origem": origem, "vezes_gatilho": vezes_gatilho}
 
         def salvar():
@@ -1213,15 +1195,7 @@ class TarefasTela:
                 erro.value = "Hora do lembrete inválida (use, por exemplo, 08:00 ou 21h30)."
                 self.page.update()
                 return False
-            texto_meta = (meta_qtd.value or "").strip()
-            quantidade = quantidade_valida({"meta": texto_meta, "unidade": unidade_qtd.value}) if texto_meta else None
-            if texto_meta and not quantidade:
-                erro.value = "Meta: um número maior que zero (ex.: 2000 ou 1,5)."
-                self.page.update()
-                return False
-            if hora and not self.prefs.get("notificacoes"):
-                self.aviso("Para o lembrete tocar, ligue as notificações em Mais > Configurações.")
-            if not t and not evitar.value and self.dados.linhas_de_tarefas(nome.value) >= 2:
+            if not t and self.dados.linhas_de_tarefas(nome.value) >= 2:
                 # várias de uma vez: uma por linha, com o tipo, a dificuldade e os dias escolhidos
                 dias_v = sorted(dias_sel) if tipo.value == "diaria" and modo.value == "semana" else None
                 criadas, puladas = self.dados.adicionar_varias(nome.value, tipo.value, dif.value, dias_v)
@@ -1232,15 +1206,6 @@ class TarefasTela:
                 self.aviso(msg + ".")
                 return None
             nome.value = " ".join((nome.value or "").split())
-            if evitar.value:
-                if t:
-                    self.dados.editar_tarefa(id_, nome.value, "outra", dif.value, lembrete=hora, evitar=True,
-                                             notas=notas.value)
-                else:
-                    self.dados.adicionar_tarefa(nome.value.strip(), "outra", dif.value, lembrete=hora, evitar=True,
-                                                notas=notas.value)
-                    self.tipo = "outra"
-                return None
             dias = sorted(dias_sel) if tipo.value == "diaria" else []
             intervalo = None
             limite = None
@@ -1284,10 +1249,10 @@ class TarefasTela:
             itens = (subtarefas.value or "").splitlines()
             if t:
                 self.dados.editar_tarefa(id_, nome.value, tipo.value, dif.value, dias, intervalo, limite, subtarefas=itens,
-                                         lembrete=hora, evitar=False, notas=notas.value, quantidade=quantidade)
+                                         lembrete=hora, evitar=False, notas=notas.value, quantidade=None)
             else:
                 self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias, intervalo, limite,
-                                            subtarefas=itens, lembrete=hora, notas=notas.value, quantidade=quantidade)
+                                            subtarefas=itens, lembrete=hora, notas=notas.value)
                 self.tipo = tipo.value
             alvo = id_ if t else self.dados.d["tarefas"][-1]["id"]
             ok, msg = self.dados.definir_gatilho(alvo, origem.value or None, vezes_gatilho.value)
@@ -1297,5 +1262,5 @@ class TarefasTela:
                 self.tipo = "diaria"  # complementar é sempre recorrente
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
-                     ft.Column([nome, interruptor(evitar), tipo, dif, bloco_dias, bloco_semanal, bloco_qtd, origem, vezes_gatilho, lembrete, subtarefas, notas, erro],
+                     ft.Column([nome, tipo, dif, bloco_dias, bloco_semanal, origem, vezes_gatilho, lembrete, subtarefas, notas, erro],
                                tight=True, spacing=12, width=340), salvar)

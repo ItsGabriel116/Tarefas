@@ -173,17 +173,6 @@ class QuantidadeMesesDesfazerInterfaceTests(InterfaceFumacaTests):
         self.assertTrue(app.dados._achar("tarefas", t["id"])["resgate_pendente"])
         app.update_idletasks()
 
-    def test_dialogo_de_edicao_guarda_a_meta(self):
-        import ui_dialogos
-        self._criar_tarefas(1)
-        app = self._abrir()
-        t = app.dados.d["tarefas"][0]
-        dlg = ui_dialogos.DialogoTarefa(app, t)
-        dlg.ent_meta.insert(0, "20")
-        dlg.ent_unidade.insert(0, "páginas")
-        dlg._ok()
-        self.assertEqual(dlg.resultado["quantidade"], {"meta": 20.0, "unidade": "páginas"})
-
     def test_grafico_por_mes(self):
         app = self._abrir()
         app._selecionar_aba_navegacao("Estatísticas")

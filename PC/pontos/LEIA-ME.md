@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 2.9.2
+# Lista de tarefas — PC 2.9.3
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -94,8 +94,7 @@ Parando o mouse no ícone da bandeja, aparecem os pontos e o que falta hoje; o m
 ## Lembrete diário pelo Windows
 Em Configurações, "Lembrete diário (notificação do Windows)" e a hora. Uma vez por dia, a partir dessa hora, se ainda faltar alguma recorrente ou houver tarefa aguardando resgate, aparece uma notificação do Windows (com o ícone na bandeja) ou um aviso na janela.
 
-## Hábitos a evitar, lembretes das tarefas e limite nas recompensas
-- **Hábito a evitar** ("A evitar" no tipo da criação rápida): cada "Aconteceu" tira os pontos da dificuldade; o ↶ desfaz a última de hoje.
+## Lembretes das tarefas e limite nas recompensas
 - **Lembrete às** (Editar tarefa): notificação naquela hora, nos dias em que a tarefa está em aberto. Desliga em Configurações > "Lembretes das tarefas".
 - **Limite** (Editar recompensa, só repetíveis): até N vezes por dia, semana ou mês.
 
@@ -110,8 +109,7 @@ Em Configurações, "Lembrete diário (notificação do Windows)" e a hora. Uma 
 - **Resumo da semana:** em Estatísticas; abre sozinho uma vez por semana, a partir das 18h do último dia.
 - **Colar uma lista** no "Nova tarefa..." cria uma tarefa por linha.
 
-## Quantidade e desfazer
-- **Quantidade** (Editar tarefa): meta e unidade; o "+" da linha registra quanto você fez e ela conclui ao chegar na meta.
+## Desfazer
 - **Ctrl+Z** desfaz a última ação (até 20, enquanto o programa está aberto); também em "Mais ▾" na aba Tarefas.
 
 ## Atalhos de teclado

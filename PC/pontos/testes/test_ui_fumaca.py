@@ -534,12 +534,7 @@ class InterfaceFumacaTests(unittest.TestCase):
         self.assertIn("1x hoje", self._rotulos_da_linha(app._linhas_tarefas[evitar["id"]][1]))
         app._desfazer_deslize(evitar["id"])
         self.assertEqual(app.dados.pontos, 0)
-        # criação rápida como "A evitar"
-        app.ent_tarefa.insert(0, "Dormir tarde")
-        app.menu_tipo.set("A evitar")
-        app._add_tarefa()
-        self.assertTrue(next(t for t in app.dados.d["tarefas"] if t["nome"] == "Dormir tarde")["evitar"])
-        # lembrete e hábito no diálogo de edição
+        # lembrete no diálogo de edição
         alfa = next(t for t in app.dados.d["tarefas"] if t["nome"] == "Alfa")
         dialogo = DialogoTarefa(app, alfa)
         dialogo.ent_lembrete.insert(0, "25:00")
