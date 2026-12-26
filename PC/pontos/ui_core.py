@@ -940,6 +940,8 @@ class AppCoreMixin:
                 self._render_estatisticas()
             elif nome == "Histórico" and self.lista_hist is not None:
                 self._render_historico()
+            elif nome == "Saúde" and getattr(self, "frm_saude", None) is not None:
+                self._render_saude()
             # Configurações mantém os campos editáveis; não os destrói num refresh geral.
             self._abas_sujas.discard(nome)
         except Exception:
@@ -1174,6 +1176,7 @@ class AppCoreMixin:
             "Recompensas": self._montar_aba_recompensas,
             "Estatísticas": self._montar_aba_estatisticas,
             "Histórico": self._montar_aba_historico,
+            "Saúde": self._montar_aba_saude,
             "Configurações": self._montar_aba_config,
         }
         ocultas = self.dados.d["config"]["abas_ocultas"]

@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.9.0 — aba Saúde
+
+- **Nova aba Saúde:** água do dia (até 10 pontos) e academia (ficha com séries, repetições e peso ou tempo/distância; 30 pontos por treino concluído, um por dia). Sincroniza entre PC e celular: atualize os dois.
+
 ## PC 2.8.4 — semanais pausadas em "Futuras"
 
 - **Correção:** tarefas semanais (e "Outras") pausadas continuavam em "Em aberto" e não apareciam em "Futuras".

@@ -23,6 +23,7 @@ CAMPOS = {
     "recompensas": ("nome", "custo", "imagem", "imagem_original", "recorte", "preco_reais", "repetivel", "posicao",
                     "criada_em", "limite"),
     "modelos": ("nome", "tarefas", "criada_em"),
+    "treinos": ("nome", "dias", "exercicios"),
 }
 LISTAS = tuple(CAMPOS)  # listas sincronizadas; "modelos" pode faltar em dados de aparelhos com versão antiga
 
@@ -111,7 +112,7 @@ def mesclar(local, remoto, retornar_alteracao=False):
         for x in r[lista]:
             ts = tombas.get(x["id"])
             if ts is not None and instante(ts) >= instante(x["modificado_em"]):
-                if lista != "modelos" and any(y["id"] == x["id"] for y in local.get(lista, [])):
+                if lista in ("tarefas", "recompensas") and any(y["id"] == x["id"] for y in local.get(lista, [])):
                     # removido no outro aparelho: aqui também vai para a lixeira (dá para recuperar)
                     r.setdefault("lixeira", []).append({"lista": lista, "item": x, "removida_em": ts})
                 continue  # removido depois da última alteração

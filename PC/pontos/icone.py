@@ -126,6 +126,10 @@ def desenhar_icone_aba(nome, cor_hex, tamanho=64):
     elif nome == "Histórico":  # relógio
         d.ellipse((58, 58, 198, 198), outline=branco, width=w)
         d.line([(128, 90), (128, 130), (158, 150)], fill=branco, width=w, joint="curve")
+    elif nome == "Saúde":  # coração
+        d.ellipse((56, 66, 134, 144), fill=branco)
+        d.ellipse((122, 66, 200, 144), fill=branco)
+        d.polygon([(62, 124), (194, 124), (128, 200)], fill=branco)
     elif nome == "Configurações":  # controles deslizantes
         for y, x in ((84, 100), (128, 156), (172, 116)):
             d.line([(60, y), (196, y)], fill=branco, width=12)

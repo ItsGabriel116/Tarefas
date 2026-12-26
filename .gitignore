@@ -9,6 +9,7 @@ Celular/src/dados.py
 Celular/src/dados_migracao.py
 Celular/src/dados_nucleo.py
 Celular/src/dados_tarefas.py
+Celular/src/dados_saude.py
 Celular/src/dados_recompensas.py
 Celular/src/dados_configuracao.py
 Celular/src/dados_estatisticas.py
@@ -29,6 +30,7 @@ Celular/testes/test_pendencia.py
 Celular/testes/test_regras_tarefas.py
 Celular/testes/test_resgatar_todas.py
 Celular/testes/test_resgate.py
+Celular/testes/test_saude.py
 Celular/testes/test_tempo.py
 
 # prints automáticos tirados localmente (no GitHub ficam no artefato "prints")

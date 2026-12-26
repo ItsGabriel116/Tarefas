@@ -13,6 +13,7 @@ on:
       - "PC/pontos/dados_migracao.py"
       - "PC/pontos/dados_nucleo.py"
       - "PC/pontos/dados_tarefas.py"
+      - "PC/pontos/dados_saude.py"
       - "PC/pontos/dados_recompensas.py"
       - "PC/pontos/dados_configuracao.py"
       - "PC/pontos/dados_estatisticas.py"
@@ -31,6 +32,7 @@ on:
       - "PC/pontos/testes/test_regras_tarefas.py"
       - "PC/pontos/testes/test_resgatar_todas.py"
       - "PC/pontos/testes/test_resgate.py"
+      - "PC/pontos/testes/test_saude.py"
       - "PC/pontos/testes/test_tempo.py"
       - "PC/pontos/atualizar_nucleo.py"
     # tags: o filtro de pastas não vale para tags, então criar uma tag vX.Y.Z continua funcionando como antes
@@ -46,6 +48,7 @@ on:
       - "PC/pontos/dados_migracao.py"
       - "PC/pontos/dados_nucleo.py"
       - "PC/pontos/dados_tarefas.py"
+      - "PC/pontos/dados_saude.py"
       - "PC/pontos/dados_recompensas.py"
       - "PC/pontos/dados_configuracao.py"
       - "PC/pontos/dados_estatisticas.py"
@@ -64,6 +67,7 @@ on:
       - "PC/pontos/testes/test_regras_tarefas.py"
       - "PC/pontos/testes/test_resgatar_todas.py"
       - "PC/pontos/testes/test_resgate.py"
+      - "PC/pontos/testes/test_saude.py"
       - "PC/pontos/testes/test_tempo.py"
       - "PC/pontos/atualizar_nucleo.py"
   # Execução manual (aba Actions > Compilar Android > Run workflow). Serve também para TESTAR outra versão do Flet

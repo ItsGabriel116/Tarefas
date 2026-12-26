@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.4.0 — aba Saúde
+
+- **Nova aba Saúde:** água do dia (até 10 pontos) e academia (ficha com séries, repetições e peso ou tempo/distância; 30 pontos por treino concluído, um por dia). Sincroniza entre PC e celular: atualize os dois.
+
 ## 2.3.7 — limite das cópias de segurança
 
 - **Cópias de segurança:** a diária e a de antes de sincronizar agora dividem o limite: ficam as 5 mais recentes ao todo (as manuais são contadas à parte).

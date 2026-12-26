@@ -14,9 +14,11 @@ from dados_tarefas import TarefasMixin
 from dados_recompensas import RecompensasMixin
 from dados_configuracao import ConfiguracaoMixin
 from dados_estatisticas import EstatisticasMixin
+from dados_saude import SaudeMixin
 
 
 class Dados(
+    SaudeMixin,
     PersistenciaMixin, MigracaoMixin, NucleoMixin, ImagensMixin, TarefasMixin,
     RecompensasMixin, ConfiguracaoMixin, EstatisticasMixin, BackupMixin, DesfazerMixin,
 ):

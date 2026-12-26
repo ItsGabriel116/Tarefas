@@ -31,10 +31,15 @@ from tela_base import (
 from tela_dados import DadosTela
 from tela_mais import MaisTela
 from tela_recompensas import RecompensasTela
+from tela_saude import SaudeTela
 from tela_tarefas import TarefasTela
 
 
-class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
+# abas: índice interno (self.aba). Na barra de baixo a Saúde (4) aparece antes de "Mais" (3).
+ORDEM_NAV = (0, 1, 2, 4, 3)
+
+
+class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela, SaudeTela):
     def __init__(self, page: ft.Page, caminho: str):
         self.page = page
         self.caminho = caminho
@@ -98,6 +103,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
                 ft.NavigationBarDestination(icon=ft.Icons.CHECK_BOX_OUTLINED, selected_icon=ft.Icons.CHECK_BOX, label="Tarefas"),
                 ft.NavigationBarDestination(icon=ft.Icons.CARD_GIFTCARD_OUTLINED, selected_icon=ft.Icons.CARD_GIFTCARD, label="Recompensas"),
                 ft.NavigationBarDestination(icon=ft.Icons.INSIGHTS, label="Estatísticas"),
+                ft.NavigationBarDestination(icon=ft.Icons.FAVORITE_BORDER, selected_icon=ft.Icons.FAVORITE, label="Saúde"),
                 ft.NavigationBarDestination(icon=ft.Icons.MENU, label="Mais"),
             ],
         )
@@ -455,7 +461,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
 
     def _conteudo_aba_principal(self):
         """Cria a aba atual com reconhecimento horizontal leve e responsivo."""
-        corpo = [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais][self.aba]()
+        corpo = [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais, self.v_saude][self.aba]()
         atual = self.corpo.content
         if getattr(atual, "content", None) is corpo:
             return atual  # redesenho parcial: a lista que já está na tela foi só atualizada; o detector continua o mesmo
@@ -487,16 +493,16 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
             self.corpo.content = corpo
         else:
             self.corpo.content = self._conteudo_aba_principal()
-        self.nav.selected_index = self.aba
+        self.nav.selected_index = ORDEM_NAV.index(self.aba)
         self.page.floating_action_button = self.fab()
         montado = time.perf_counter()
         self.page.update()
         # quanto custou montar a tela (Python) e mandá-la ao aparelho (Flet): aparece em Dados e sincronização
-        nome = self.sub or ("tarefas", "recompensas", "stats", "mais")[min(self.aba, 3)]
+        nome = self.sub or ("tarefas", "recompensas", "stats", "mais", "saude")[self.aba]
         self.tempos_de_tela.append((nome, (montado - inicio) * 1000, (time.perf_counter() - montado) * 1000))
 
     def mudar_aba(self, e):
-        self.aba = int(e.control.selected_index)
+        self.aba = ORDEM_NAV[int(e.control.selected_index)]
         self.sub = None
         self.render()
 
@@ -524,14 +530,15 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
     def _conteudo_aba_sem_gesto(self, indice):
         if indice == 0:  # nas camadas do deslize a lista é sempre nova (um mesmo controle não pode estar em dois lugares)
             return self.v_tarefas(reutilizar=False)
-        return [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais][indice]()
+        return [self.v_tarefas, self.v_recompensas, self.v_stats, self.v_mais, self.v_saude][indice]()
 
     def _preparar_vizinha_gesto(self, direcao):
         if self._camada_vizinha_gesto is not None:
             return
-        indice = self._aba_gesto_inicio + (1 if direcao < 0 else -1)
-        if not 0 <= indice <= 3:
+        posicao = ORDEM_NAV.index(self._aba_gesto_inicio) + (1 if direcao < 0 else -1)
+        if not 0 <= posicao < len(ORDEM_NAV):
             return
+        indice = ORDEM_NAV[posicao]
         self._indice_vizinho_gesto = indice
         pagina = self._conteudo_aba_sem_gesto(indice)
         # Ao arrastar para a esquerda, a próxima tela entra pela direita; e vice-versa.
@@ -603,7 +610,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela):
         self._camada_atual_gesto.animate_offset = animacao
         self._camada_vizinha_gesto.animate_offset = animacao
         if trocar:
-            direcao_real = -1 if self._indice_vizinho_gesto > inicio else 1
+            direcao_real = -1 if ORDEM_NAV.index(self._indice_vizinho_gesto) > ORDEM_NAV.index(inicio) else 1
             self._camada_atual_gesto.offset = ft.Offset(-direcao_real, 0)
             self._camada_vizinha_gesto.offset = ft.Offset(0, 0)
             self.aba = self._indice_vizinho_gesto

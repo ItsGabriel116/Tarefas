@@ -59,6 +59,21 @@ class FumacaFletRealTests(unittest.TestCase):
             t.render()
         t.sub = None
 
+    def test_aba_saude_agua_e_academia(self):
+        t = self.tela
+        t.aba, t.sub = 4, None
+        t.render()
+        self.assertEqual(t.nav.selected_index, 3)  # antes de "Mais" na barra
+        t.dados.registrar_agua(500)
+        treino = t.dados.salvar_treino(None, "A", [0])
+        t.dados.salvar_exercicio(treino, None, {"nome": "Esteira", "tipo": "cardio", "tempo": "20"})
+        t.saude_parte = "academia"
+        t.render()
+        dados = t.dados.treinos()[0]
+        for abrir in (lambda: t.dialogo_treino(dados), lambda: t.dialogo_exercicio(treino, dados["exercicios"][0]),
+                      lambda: t.dialogo_evolucao(dados["exercicios"][0])):
+            abrir()
+
     def test_marcar_resgatar_e_redesenhar_a_lista_de_tarefas(self):
         t = self.tela
         t.tipo = "outra"
