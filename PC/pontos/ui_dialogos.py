@@ -335,6 +335,21 @@ class DialogoTarefa(DialogoBase):
         self.txt_notas = ctk.CTkTextbox(c, width=440, height=80, wrap="word")
         self.txt_notas.insert("1.0", tarefa.get("notas") or "")
         self.txt_notas.pack(pady=(2, 0))
+        ctk.CTkLabel(c, text="Complementar: abrir depois de concluir outra tarefa", anchor="w").pack(fill="x", pady=(10, 0))
+        linha_gatilho = ctk.CTkFrame(c, fg_color="transparent")
+        linha_gatilho.pack(anchor="w", pady=(2, 0))
+        self.origens = {"Nenhuma": None}
+        for o in pai.dados.origens_de_gatilho(tarefa["id"]):
+            self.origens[o["nome"] if o["nome"] not in self.origens else f"{o['nome']} ({o['id']})"] = o["id"]
+        gatilho = tarefa.get("gatilho") or {}
+        self.menu_origem = ctk.CTkOptionMenu(linha_gatilho, values=list(self.origens), width=240)
+        self.menu_origem.set(next((n for n, i in self.origens.items() if i == gatilho.get("tarefa")), "Nenhuma"))
+        self.menu_origem.pack(side="left")
+        ctk.CTkLabel(linha_gatilho, text="feita").pack(side="left", padx=8)
+        self.ent_vezes_gatilho = ctk.CTkEntry(linha_gatilho, width=50)
+        self.ent_vezes_gatilho.insert(0, str(gatilho.get("vezes", 1)))
+        self.ent_vezes_gatilho.pack(side="left")
+        ctk.CTkLabel(linha_gatilho, text="vez(es)").pack(side="left", padx=8)
         self._tipo_mudou(self.menu_tipo.get())
         self.botoes()
         self.finalizar(self.ent_nome)
@@ -388,6 +403,7 @@ class DialogoTarefa(DialogoBase):
             "quantidade": quantidade,
             **repeticao,
         }
+        self.gatilho = (self.origens.get(self.menu_origem.get()), self.ent_vezes_gatilho.get())  # salvo à parte
         self.confirmado = True
         self.destroy()
 

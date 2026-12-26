@@ -121,7 +121,7 @@ class TarefasTela:
 
     def _assinatura_linha(self, t, fora):
         """Tudo o que muda o desenho de um cartão de tarefa; igual à de antes = o cartão pode ser reaproveitado."""
-        return json.dumps([t, fora, self.dados.pontos_da_tarefa(t), halloween_ativo(), cyberpunk_ativo(),
+        return json.dumps([t, fora, self.dados.texto_gatilho(t), self.dados.pontos_da_tarefa(t), halloween_ativo(), cyberpunk_ativo(),
                            self._ordem_manual(), self.prefs.get("deslizar_cartoes", True), escala_texto(),
                            date.today().isoformat()],
                           sort_keys=True, default=str)
@@ -530,7 +530,7 @@ class TarefasTela:
         if pausada:
             detalhes.append((f"pausada até {t['pausada_ate'][8:10]}/{t['pausada_ate'][5:7]}", ft.Colors.ORANGE_400))
         if t["tipo"] == "diaria":
-            detalhes.append((resumo_recorrencia(t), cinza))
+            detalhes.append((self.dados.texto_gatilho(t) or resumo_recorrencia(t), cinza))
             situacao = texto_proxima(t)  # tarefas por intervalo: vence hoje / atrasada / próxima data
             if situacao:
                 detalhes.append((situacao[0], ft.Colors.ORANGE_400 if situacao[1] else cinza))
@@ -1118,6 +1118,14 @@ class TarefasTela:
         notas = ft.TextField(label="Anotações (opcional)", value=(t or {}).get("notas") or "", multiline=True,
                              min_lines=2, max_lines=6, max_length=2000, key="campo_notas",
                              helper="Detalhes, links, endereço… Aparecem em “Ver anotações” no menu ⋮.")
+        gatilho = (t or {}).get("gatilho") or {}
+        origens = self.dados.origens_de_gatilho(t["id"] if t else None)
+        origem = ft.Dropdown(label="Complementar: abrir depois de", key="campo_origem",
+                             value=gatilho.get("tarefa") if any(o["id"] == gatilho.get("tarefa") for o in origens) else "",
+                             options=[ft.DropdownOption(key="", text="Nenhuma")]
+                             + [ft.DropdownOption(key=o["id"], text=o["nome"]) for o in origens])
+        vezes_gatilho = ft.TextField(label="Feita quantas vezes", value=str(gatilho.get("vezes", 1)),
+                                     keyboard_type=ft.KeyboardType.NUMBER, key="campo_vezes_gatilho")
         chips = []
 
         def alternar_dia(e, i):
@@ -1192,7 +1200,8 @@ class TarefasTela:
             tipo.visible = bloco_dias.visible = bloco_semanal.visible = subtarefas.visible = bloco_qtd.visible = False
         erro = ft.Text("", color=ft.Colors.ERROR, size=12)
         self.campos = {"nome": nome, "tipo": tipo, "dif": dif, "dias": dias_sel, "chips": chips, "modo": modo, "cada": cada, "unidade": unidade, "inicio": inicio, "vezes": vezes, "por": por, "vezes_semana": vezes_semana, "subtarefas": subtarefas,
-                       "lembrete": lembrete, "evitar": evitar, "notas": notas, "meta": meta_qtd, "unidade_qtd": unidade_qtd}
+                       "lembrete": lembrete, "evitar": evitar, "notas": notas, "meta": meta_qtd, "unidade_qtd": unidade_qtd,
+                       "origem": origem, "vezes_gatilho": vezes_gatilho}
 
         def salvar():
             if not (nome.value or "").strip():
@@ -1280,7 +1289,13 @@ class TarefasTela:
                 self.dados.adicionar_tarefa(nome.value.strip(), tipo.value, dif.value, dias, intervalo, limite,
                                             subtarefas=itens, lembrete=hora, notas=notas.value, quantidade=quantidade)
                 self.tipo = tipo.value
+            alvo = id_ if t else self.dados.d["tarefas"][-1]["id"]
+            ok, msg = self.dados.definir_gatilho(alvo, origem.value or None, vezes_gatilho.value)
+            if not ok:
+                self.aviso(msg)
+            elif origem.value:
+                self.tipo = "diaria"  # complementar é sempre recorrente
 
         self.dialogo("Editar tarefa" if t else "Nova tarefa",
-                     ft.Column([nome, interruptor(evitar), tipo, dif, bloco_dias, bloco_semanal, bloco_qtd, lembrete, subtarefas, notas, erro],
+                     ft.Column([nome, interruptor(evitar), tipo, dif, bloco_dias, bloco_semanal, bloco_qtd, origem, vezes_gatilho, lembrete, subtarefas, notas, erro],
                                tight=True, spacing=12, width=340), salvar)
