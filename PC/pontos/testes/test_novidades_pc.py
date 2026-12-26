@@ -75,18 +75,6 @@ class NovidadesInterfaceTests(InterfaceFumacaTests):
         self.assertTrue(ok, msg)
         self.assertEqual(len(app.dados.d["tarefas"]), 2)
 
-    def test_lixeira_restaura_pela_janela(self):
-        self._criar_tarefas(1)
-        app = self._abrir()
-        t = app.dados.d["tarefas"][0]
-        app.dados.remover_tarefa(t["id"])
-        self.assertEqual(len(app.dados.lixeira()), 1)
-        janela = app._janela_lixeira()
-        janela._restaurar("tarefas", t["id"])
-        self.assertTrue(app.dados._achar("tarefas", t["id"]))
-        self.assertEqual(app.dados.lixeira(), [])
-        janela.destroy()
-
     def test_som_fica_guardado(self):
         app = self._abrir()
         app._selecionar_aba_navegacao("Configurações")

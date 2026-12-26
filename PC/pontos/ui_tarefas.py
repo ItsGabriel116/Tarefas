@@ -131,7 +131,7 @@ class TarefasMixin:
             ferramentas, text="Mais ▾", width=64, height=24, fg_color=NEUTRO_BOTAO, hover_color=NEUTRO_HOVER,
             text_color=TEXTO, command=self._menu_mais_tarefas)
         self.btn_mais_tarefas.pack(side="left", padx=(6, 0))
-        Dica(self.btn_mais_tarefas, "Modelos de rotina e lixeira")
+        Dica(self.btn_mais_tarefas, "Desfazer e modelos de rotina")
         self._atualizar_contadores_filtros()
 
         # Faixa fixa acima da lista: aparece só quando há tarefas marcadas aguardando resgate, com o ganho total.
@@ -165,13 +165,6 @@ class TarefasMixin:
             rodape, text="Limpar concluídas", width=140, fg_color="transparent", border_width=1,
             text_color=TEXTO, command=self._limpar_concluidas)
         self._mostrar_limpar_concluidas()
-        # Aviso de "tarefa removida" com o botão Desfazer (some sozinho depois de alguns segundos).
-        self.faixa_desfazer = ctk.CTkFrame(rodape, corner_radius=raio_ui(8), fg_color=("gray85", "gray25"))
-        self.lbl_desfazer = ctk.CTkLabel(self.faixa_desfazer, text="", anchor="w")
-        self.lbl_desfazer.pack(side="left", padx=(10, 8), pady=3)
-        ctk.CTkButton(self.faixa_desfazer, text="Desfazer", width=80, height=24,
-                      command=self._desfazer_remocao).pack(side="left", padx=(0, 6), pady=3)
-        self._job_desfazer = None
 
     def _compacto(self):
         """Modo compacto (preferência deste aparelho, guardada junto da configuração local)."""
@@ -233,17 +226,11 @@ class TarefasMixin:
         if self.dados.pode_desfazer():
             self._desfazer_acao()
             return "break"
-        if self._job_desfazer is not None:
-            self._desfazer_remocao()
-            return "break"
         return None
 
     def _desfazer_acao(self):
         """Ctrl+Z (ou "Mais ▾" > Desfazer): volta a última ação (marcar, resgatar, criar, editar, remover…)."""
         ok, msg = self.dados.desfazer_acao()
-        if self._job_desfazer is not None:
-            self.after_cancel(self._job_desfazer)
-            self._esconder_desfazer()
         self.atualizar()
         if ok:
             self._avisar(msg)
@@ -781,32 +768,11 @@ class TarefasMixin:
             self.dados.editar_tarefa(id_, **dialogo.resultado)
             self.atualizar_tarefas()
 
-    TEMPO_DESFAZER_MS = 8000
-
     def _remover_tarefa(self, id_):
-        """Remove na hora (sem pergunta) e oferece "Desfazer" por alguns segundos."""
         t = self.dados._achar("tarefas", id_)
-        if not t:
+        if not t or not avisos.confirmar(TITULO, f"Deseja realmente excluir a tarefa \"{t['nome']}\"?"):
             return
         self.dados.remover_tarefa(id_)
-        self.atualizar_tarefas()
-        self.lbl_desfazer.configure(text=f"“{t['nome']}” removida.")
-        self.faixa_desfazer.pack(side="left")
-        if self._job_desfazer is not None:
-            self.after_cancel(self._job_desfazer)
-        self._job_desfazer = self.after(self.TEMPO_DESFAZER_MS, self._esconder_desfazer)
-
-    def _esconder_desfazer(self):
-        self._job_desfazer = None
-        self.faixa_desfazer.pack_forget()
-
-    def _desfazer_remocao(self):
-        if self._job_desfazer is not None:
-            self.after_cancel(self._job_desfazer)
-        self._esconder_desfazer()
-        ok, msg = self.dados.restaurar_tarefa()
-        if not ok:
-            avisos.aviso(TITULO, msg)
         self.atualizar_tarefas()
 
     def _busca_mudou(self):
@@ -1855,7 +1821,7 @@ class TarefasMixin:
         self._janela_detalhes = janela
         return janela
 
-    # ---- "Mais ▾": modelos de rotina e lixeira ----
+    # ---- "Mais ▾": desfazer e modelos de rotina ----
 
     def _menu_mais_tarefas(self):
         menu = tk.Menu(self, tearoff=0)
@@ -1864,8 +1830,6 @@ class TarefasMixin:
                          command=self._desfazer_acao, state="normal" if rotulo else "disabled")
         menu.add_separator()
         menu.add_command(label="Modelos de rotina…", command=self._janela_modelos)
-        n = len(self.dados.lixeira())
-        menu.add_command(label=f"Lixeira ({n})…" if n else "Lixeira (vazia)…", command=self._janela_lixeira)
         b = self.btn_mais_tarefas
         try:
             menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
@@ -1940,58 +1904,6 @@ class TarefasMixin:
         janela.bind("<Escape>", lambda e: janela.destroy())
         self._janela_modelos_aberta = janela
         janela._salvar_modelo, janela._nome_modelo, janela._marcadas = salvar, nome, marcadas  # para os testes
-        return janela
-
-    def _janela_lixeira(self):
-        """Tarefas e recompensas removidas nos últimos 30 dias (deste aparelho e as que vieram removidas do outro)."""
-        janela = ctk.CTkToplevel(self)
-        janela.title("Lixeira")
-        janela.transient(self)
-        corpo = ctk.CTkFrame(janela, fg_color="transparent")
-        corpo.pack(padx=16, pady=14, fill="both", expand=True)
-        ctk.CTkLabel(corpo, text=f"Removidas nos últimos {self.dados.DIAS_LIXEIRA} dias. Ao restaurar, voltam também "
-                                 "no outro aparelho na próxima sincronização.",
-                     wraplength=440, justify="left", anchor="w", text_color=TEXTO_SUAVE).pack(fill="x", pady=(0, 8))
-        lista = ctk.CTkScrollableFrame(corpo, height=260, width=440)
-        lista.pack(fill="both", expand=True)
-
-        def redesenhar():
-            for w in lista.winfo_children():
-                w.destroy()
-            itens = self.dados.lixeira()
-            if not itens:
-                ctk.CTkLabel(lista, text="A lixeira está vazia.", text_color=TEXTO_SUAVE, anchor="w").pack(fill="x")
-            for e in itens:
-                linha = ctk.CTkFrame(lista, fg_color="transparent")
-                linha.pack(fill="x", pady=2)
-                tipo = "Tarefa" if e["lista"] == "tarefas" else "Recompensa"
-                quando = str(e.get("removida_em", ""))
-                data = f"{quando[8:10]}/{quando[5:7]}" if len(quando) >= 10 else ""
-                ctk.CTkLabel(linha, text=f"{tipo}: {e['item'].get('nome', '')}", anchor="w").pack(
-                    side="left", fill="x", expand=True)
-                ctk.CTkLabel(linha, text=f"removida em {data}", text_color=TEXTO_SUAVE).pack(side="left", padx=8)
-                ctk.CTkButton(linha, text="Restaurar", width=90,
-                              command=lambda x=e: restaurar(x["lista"], x["item"]["id"])).pack(side="right")
-
-        def restaurar(lista_, id_):
-            ok, msg = self.dados.restaurar_da_lixeira(lista_, id_)
-            self._avisar(msg)
-            self.atualizar()
-            redesenhar()
-
-        def esvaziar():
-            if avisos.confirmar(TITULO, "Apagar de vez tudo o que está na lixeira?", parent=janela):
-                self.dados.esvaziar_lixeira()
-                redesenhar()
-
-        redesenhar()
-        botoes = ctk.CTkFrame(janela, fg_color="transparent")
-        botoes.pack(fill="x", padx=16, pady=(0, 12))
-        ctk.CTkButton(botoes, text="Fechar", width=90, command=janela.destroy).pack(side="right")
-        ctk.CTkButton(botoes, text="Esvaziar lixeira", width=130, fg_color="transparent", border_width=1,
-                      text_color=TEXTO, command=esvaziar).pack(side="left")
-        janela.bind("<Escape>", lambda e: janela.destroy())
-        janela._restaurar = restaurar  # para os testes
         return janela
 
     def _ver_notas(self, id_):

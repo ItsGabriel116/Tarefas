@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 2.9.0
+# Lista de tarefas — PC 2.9.1
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
@@ -99,9 +99,9 @@ Em Configurações, "Lembrete diário (notificação do Windows)" e a hora. Uma 
 - **Lembrete às** (Editar tarefa): notificação naquela hora, nos dias em que a tarefa está em aberto. Desliga em Configurações > "Lembretes das tarefas".
 - **Limite** (Editar recompensa, só repetíveis): até N vezes por dia, semana ou mês.
 
-## Histórico de cada tarefa, modelos de rotina, lixeira e som
+## Histórico de cada tarefa, modelos de rotina e som
 - **ⓘ na linha da tarefa:** quantas vezes foi feita (no mês, em 30 dias, no total), a sequência dela e as últimas vezes com data e hora. A linha mostra "feita às HH:MM"; Estatísticas mostra o horário mais produtivo.
-- **Mais ▾ (aba Tarefas):** "Modelos de rotina" guarda um conjunto de tarefas para criar todas de uma vez; "Lixeira" guarda o que foi removido por 30 dias.
+- **Mais ▾ (aba Tarefas):** "Modelos de rotina" guarda um conjunto de tarefas para criar todas de uma vez. Excluir uma tarefa pede confirmação (o Ctrl+Z ainda desfaz).
 - **Configurações:** "Som ao marcar tarefas e ao resgatar".
 
 ## Fixar, pausar, bônus da tarefa, resumo da semana e criar várias

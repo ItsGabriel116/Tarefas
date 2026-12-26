@@ -6,7 +6,7 @@ from datetime import date
 
 import flet as ft
 
-VERSAO_APP = "2.4.0"
+VERSAO_APP = "2.4.1"
 TEMAS = {"dark": ft.ThemeMode.DARK, "light": ft.ThemeMode.LIGHT, "system": ft.ThemeMode.SYSTEM}
 
 # Tema sazonal exclusivo da interface móvel. Não altera a configuração persistida

@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 2.9.1 — excluir com confirmação
+
+- Excluir uma tarefa agora pergunta antes; a lixeira saiu.
+
 ## PC 2.9.0 — aba Saúde
 
 - **Nova aba Saúde:** água do dia (até 10 pontos) e academia (ficha com séries, repetições e peso ou tempo/distância; 30 pontos por treino concluído, um por dia). Sincroniza entre PC e celular: atualize os dois.
