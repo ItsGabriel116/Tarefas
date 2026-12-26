@@ -26,7 +26,7 @@ import wifi_cliente
 from dados import Dados
 from tela_base import (
     CYBER_AMARELO, CYBER_CANTO, CYBER_ESQUEMA, CYBER_FUNDO, HALLOWEEN_COR, HALLOWEEN_FUNDO, TEMAS, VERSAO_APP, caminho_dados,
-    definir_cyberpunk, definir_halloween_permitido, definir_tamanho_texto, halloween_ativo, tema_de_texto,
+    definir_cyberpunk, definir_halloween_permitido, definir_tamanho_texto, halloween_ativo, tema_de_texto, txt,
 )
 from tela_dados import DadosTela
 from tela_mais import MaisTela
@@ -35,8 +35,9 @@ from tela_saude import SaudeTela
 from tela_tarefas import TarefasTela
 
 
-# abas: índice interno (self.aba). Na barra de baixo a Saúde (4) aparece antes de "Mais" (3).
-ORDEM_NAV = (0, 1, 2, 4, 3)
+# abas: índice interno (self.aba). A barra de baixo tem Tarefas (0), Saúde (4) e Mais (3); Recompensas (1) e
+# Estatísticas (2) são abertas por dentro de "Mais".
+ORDEM_NAV = (0, 4, 3)
 
 
 class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela, SaudeTela):
@@ -101,8 +102,6 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela, SaudeTela):
             on_change=self.mudar_aba,
             destinations=[
                 ft.NavigationBarDestination(icon=ft.Icons.CHECK_BOX_OUTLINED, selected_icon=ft.Icons.CHECK_BOX, label="Tarefas"),
-                ft.NavigationBarDestination(icon=ft.Icons.CARD_GIFTCARD_OUTLINED, selected_icon=ft.Icons.CARD_GIFTCARD, label="Recompensas"),
-                ft.NavigationBarDestination(icon=ft.Icons.INSIGHTS, label="Estatísticas"),
                 ft.NavigationBarDestination(icon=ft.Icons.FAVORITE_BORDER, selected_icon=ft.Icons.FAVORITE, label="Saúde"),
                 ft.NavigationBarDestination(icon=ft.Icons.MENU, label="Mais"),
             ],
@@ -484,16 +483,21 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela, SaudeTela):
         inicio = time.perf_counter()
         self.dados.verificar_resets()
         self.aplicar_tema()
-        self.cabecalho_box.content = self.v_cabecalho()
+        cabecalho = self.v_cabecalho()
+        if not self.sub and self.aba not in ORDEM_NAV:  # aberta por "Mais": barra com o botão de voltar
+            cabecalho = ft.Column([cabecalho, ft.Row([
+                ft.IconButton(icon=ft.Icons.ARROW_BACK, tooltip="Voltar", key="voltar_mais",
+                              on_click=lambda e: self.ir_aba(3)),
+                txt("Recompensas" if self.aba == 1 else "Estatísticas", 18, True)], spacing=4)], spacing=0, tight=True)
+        self.cabecalho_box.content = cabecalho
         if self.sub:
             corpo = {"historico": self.v_historico, "config": self.v_config, "dados": self.v_dados,
-                     "atualizando": self.v_atualizando, "modelos": self.v_modelos,
-                     "lixeira": self.v_lixeira}[self.sub]()
+                     "atualizando": self.v_atualizando}[self.sub]()
             # Subtelas de Configurações/Histórico não participam da navegação por gestos.
             self.corpo.content = corpo
         else:
             self.corpo.content = self._conteudo_aba_principal()
-        self.nav.selected_index = ORDEM_NAV.index(self.aba)
+        self.nav.selected_index = ORDEM_NAV.index(self.aba if self.aba in ORDEM_NAV else 3)
         self.page.floating_action_button = self.fab()
         montado = time.perf_counter()
         self.page.update()
@@ -508,7 +512,7 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela, SaudeTela):
 
     def _iniciar_deslize(self, e):
         """Prepara as duas páginas para que o conteúdo acompanhe o dedo em tempo real."""
-        if self.sub or self._animacao_gesto_ativa or self._camadas_gesto:
+        if self.sub or self.aba not in ORDEM_NAV or self._animacao_gesto_ativa or self._camadas_gesto:
             return
         self._deslocamento_horizontal = 0.0
         self._aba_gesto_inicio = self.aba
@@ -637,6 +641,10 @@ class Tela(TarefasTela, RecompensasTela, MaisTela, DadosTela, SaudeTela):
         self._camada_vizinha_gesto = None
         self._indice_vizinho_gesto = None
         self._aba_gesto_inicio = None
+
+    def ir_aba(self, aba):
+        self.sub, self.aba = None, aba
+        self.render()
 
     def ir(self, sub):
         self.sub = sub

@@ -2,6 +2,11 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.4.1 — barra mais enxuta
+
+- A barra de baixo ficou com Tarefas, Saúde e Mais; Recompensas e Estatísticas abrem por dentro de Mais.
+- Excluir uma tarefa agora pergunta antes; a lixeira e os modelos de rotina saíram.
+
 ## 2.4.0 — aba Saúde
 
 - **Nova aba Saúde:** água do dia (até 10 pontos) e academia (ficha com séries, repetições e peso ou tempo/distância; 30 pontos por treino concluído, um por dia). Sincroniza entre PC e celular: atualize os dois.

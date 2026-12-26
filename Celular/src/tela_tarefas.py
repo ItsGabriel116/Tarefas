@@ -1080,19 +1080,12 @@ class TarefasTela:
         t = next((x for x in self.dados.d["tarefas"] if x["id"] == id_), None)
         if not t:
             return
-        # Remove na hora e oferece "Desfazer" por alguns segundos (em vez de perguntar antes).
-        self._esquecer_linha(id_)
-        self.dados.remover_tarefa(id_)
-        self.render()
 
-        def desfazer(e):
-            ok, msg = self.dados.restaurar_tarefa(id_)
-            if not ok:
-                self.aviso(msg)
-            self.render()
+        def excluir():
+            self._esquecer_linha(id_)
+            self.dados.remover_tarefa(id_)
 
-        self.page.show_dialog(ft.SnackBar(ft.Text(f"“{t['nome']}” removida."), duration=8000,
-                                          action=ft.SnackBarAction("Desfazer", on_click=desfazer)))
+        self.dialogo("Excluir tarefa", ft.Text(f"Deseja realmente excluir “{t['nome']}”?"), excluir, "Excluir")
 
     def dialogo_tarefa(self, id_=None):
         t = next((x for x in self.dados.d["tarefas"] if x["id"] == id_), None)

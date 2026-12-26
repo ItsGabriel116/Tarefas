@@ -293,16 +293,8 @@ class InterfaceFumacaTests(unittest.TestCase):
         app = self._abrir()
         app._mudar_filtro_tipo("Outras")
         id_ = next(iter(app._linhas_tarefas))
-        nome = app.dados._achar("tarefas", id_)["nome"]
-        app._remover_tarefa(id_)
-        self.assertEqual(self.avisos, [])  # nenhuma pergunta
-        self.assertNotIn(id_, app._linhas_tarefas)
-        self.assertEqual(app.faixa_desfazer.winfo_manager(), "pack")
-        self.assertIn(nome, app.lbl_desfazer.cget("text"))
-        app._desfazer_remocao()
-        self.assertIn(id_, app._linhas_tarefas)
-        self.assertEqual(app.faixa_desfazer.winfo_manager(), "")
-        self.assertNotIn(id_, app.dados.d["removidos"]["tarefas"])
+        app._remover_tarefa(id_)  # pergunta antes; nos testes a resposta é "sim" ou "não"
+        self.assertTrue(any("excluir a tarefa" in str(a) for a in self.avisos), self.avisos)
 
     def test_busca_filtra_e_ordem_por_pontos(self):
         import dados

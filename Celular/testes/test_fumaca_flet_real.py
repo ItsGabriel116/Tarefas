@@ -54,7 +54,7 @@ class FumacaFletRealTests(unittest.TestCase):
             t.aba, t.sub = aba, None
             t.render()
         t.aba = 3
-        for sub in ("historico", "config", "dados", "modelos", "lixeira"):
+        for sub in ("historico", "config", "dados"):
             t.sub = sub
             t.render()
         t.sub = None
@@ -63,7 +63,9 @@ class FumacaFletRealTests(unittest.TestCase):
         t = self.tela
         t.aba, t.sub = 4, None
         t.render()
-        self.assertEqual(t.nav.selected_index, 3)  # antes de "Mais" na barra
+        self.assertEqual(t.nav.selected_index, 1)  # entre Tarefas e Mais
+        t.ir_aba(2)
+        self.assertEqual(t.nav.selected_index, 2)
         t.dados.registrar_agua(500)
         treino = t.dados.salvar_treino(None, "A", [0])
         t.dados.salvar_exercicio(treino, None, {"nome": "Esteira", "tipo": "cardio", "tempo": "20"})
@@ -183,10 +185,11 @@ class FumacaFletRealTests(unittest.TestCase):
         self.assertEqual(t.dados.d["config"]["ordenacao_tarefas"], "pontos")
         id_ = t.dados.d["tarefas"][0]["id"]
         t.remover_tarefa(id_)
+        self.assertEqual(len(t.dados.d["tarefas"]), 3)  # só pergunta
+        janela = t.page.show_dialog.call_args[0][0]
+        janela.update = lambda: None
+        janela.actions[1].on_click(None)  # "Excluir"
         self.assertEqual(len(t.dados.d["tarefas"]), 2)
-        barra = t.page.show_dialog.call_args[0][0]
-        barra.action.on_click(None)  # toca em "Desfazer"
-        self.assertEqual(len(t.dados.d["tarefas"]), 3)
         self.assertIsNotNone(lista)
 
     def test_tema_cyberpunk(self):
@@ -319,6 +322,9 @@ class FumacaFletRealTests(unittest.TestCase):
         self.assertTrue(atual["concluida"] or atual.get("resgate_pendente"))
         evento.direction = ft.DismissDirection.END_TO_START
         asyncio.run(controle.on_confirm_dismiss(evento))
+        janela = t.page.show_dialog.call_args[0][0]  # pergunta antes de excluir
+        janela.update = lambda: None
+        janela.actions[1].on_click(None)
         self.assertIsNone(t.dados._achar("tarefas", tarefa["id"]))
         t._guardar_pref(deslizar_cartoes=False)
         t.dados.adicionar_tarefa("Lavar", "outra", "facil")
@@ -457,27 +463,6 @@ class FumacaFletRealTests(unittest.TestCase):
         # estatísticas com o horário mais produtivo
         t.aba, t.sub = 2, None
         t.render()
-        # modelos de rotina: novo modelo, aplicar depois de remover as tarefas
-        t.aba, t.sub = 3, "modelos"
-        t.render()
-        t.dialogo_modelo()
-        t.campos["nome_modelo"].value = "Manhã"
-        for c in t.campos["marcadas"].values():
-            c.value = True
-        salvos[-1][2]()
-        self.assertEqual([m["nome"] for m in d.modelos()], ["Manhã"])
-        t.render()
-        for x in list(d.d["tarefas"]):
-            d.remover_tarefa(x["id"])
-        t.aplicar_modelo(d.modelos()[0]["id"])
-        self.assertEqual(sorted(x["nome"] for x in d.d["tarefas"]), ["Alongar", "Beber água"])
-        # lixeira: as removidas aparecem e voltam
-        t.aba, t.sub = 3, "lixeira"
-        t.render()
-        self.assertEqual(len(d.lixeira()), 2)
-        primeiro = d.lixeira()[0]
-        t.restaurar_da_lixeira(primeiro["lista"], primeiro["item"]["id"])
-        self.assertEqual(len(d.lixeira()), 1)
         t.sub = None
         t.aba = 3
         t.render()
