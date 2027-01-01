@@ -1,0 +1,9 @@
+# Versões principais fixadas para evitar que uma atualização automática altere a build.
+customtkinter==5.2.2
+Pillow==12.3.0
+pystray==0.19.5
+# certificados para o "Buscar atualização" falar com o GitHub (alguns Windows não têm a raiz no sistema)
+certifi==2026.10.23
+pyinstaller==6.22.3
+# QR code para conectar o celular (Configurações > Mostrar QR code)
+qrcode==8.2
