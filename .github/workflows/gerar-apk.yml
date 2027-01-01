@@ -1,0 +1,582 @@
+name: Compilar Android
+
+on:
+  push:
+    branches: [main]
+    # só compila quando muda algo do app ou do próprio workflow (README e afins não geram build)
+    paths:
+      - "Celular/**"
+      - ".github/workflows/gerar-apk.yml"  # (o workflow do PC, testes-pc.yml, não gera APK)
+      # o núcleo compartilhado mora em PC/pontos e entra no APK: mudou um destes arquivos, o app muda
+      - "PC/pontos/regras.py"
+      - "PC/pontos/dados.py"
+      - "PC/pontos/dados_migracao.py"
+      - "PC/pontos/dados_nucleo.py"
+      - "PC/pontos/dados_tarefas.py"
+      - "PC/pontos/dados_saude.py"
+      - "PC/pontos/dados_recompensas.py"
+      - "PC/pontos/dados_configuracao.py"
+      - "PC/pontos/dados_estatisticas.py"
+      - "PC/pontos/dados_imagens.py"
+      - "PC/pontos/dados_backup.py"
+      - "PC/pontos/backups.py"
+      - "PC/pontos/sync.py"
+      - "PC/pontos/sync_incremental.py"
+      - "PC/pontos/sync_assinatura.py"
+      - "PC/pontos/pacote.py"
+      - "PC/pontos/testes/test_assinatura.py"
+      - "PC/pontos/testes/test_backup.py"
+      - "PC/pontos/testes/test_dados.py"
+      - "PC/pontos/testes/test_nucleo.py"
+      - "PC/pontos/testes/test_pendencia.py"
+      - "PC/pontos/testes/test_regras_tarefas.py"
+      - "PC/pontos/testes/test_resgatar_todas.py"
+      - "PC/pontos/testes/test_resgate.py"
+      - "PC/pontos/testes/test_saude.py"
+      - "PC/pontos/testes/test_tempo.py"
+      - "PC/pontos/atualizar_nucleo.py"
+    # tags: o filtro de pastas não vale para tags, então criar uma tag vX.Y.Z continua funcionando como antes
+    tags: ["v*"]
+  # Pedido de mudança (pull request): roda só os testes e a fumaça, para o erro aparecer ANTES de aceitar.
+  # O APK não é gerado nem publicado.
+  pull_request:
+    paths:
+      - "Celular/**"
+      - ".github/workflows/gerar-apk.yml"
+      - "PC/pontos/regras.py"
+      - "PC/pontos/dados.py"
+      - "PC/pontos/dados_migracao.py"
+      - "PC/pontos/dados_nucleo.py"
+      - "PC/pontos/dados_tarefas.py"
+      - "PC/pontos/dados_saude.py"
+      - "PC/pontos/dados_recompensas.py"
+      - "PC/pontos/dados_configuracao.py"
+      - "PC/pontos/dados_estatisticas.py"
+      - "PC/pontos/dados_imagens.py"
+      - "PC/pontos/dados_backup.py"
+      - "PC/pontos/backups.py"
+      - "PC/pontos/sync.py"
+      - "PC/pontos/sync_incremental.py"
+      - "PC/pontos/sync_assinatura.py"
+      - "PC/pontos/pacote.py"
+      - "PC/pontos/testes/test_assinatura.py"
+      - "PC/pontos/testes/test_backup.py"
+      - "PC/pontos/testes/test_dados.py"
+      - "PC/pontos/testes/test_nucleo.py"
+      - "PC/pontos/testes/test_pendencia.py"
+      - "PC/pontos/testes/test_regras_tarefas.py"
+      - "PC/pontos/testes/test_resgatar_todas.py"
+      - "PC/pontos/testes/test_resgate.py"
+      - "PC/pontos/testes/test_saude.py"
+      - "PC/pontos/testes/test_tempo.py"
+      - "PC/pontos/atualizar_nucleo.py"
+  # Execução manual (aba Actions > Compilar Android > Run workflow). Serve também para TESTAR outra versão do Flet
+  # sem publicar nada: escolha a versão, rode numa branch de teste ou ponha "publicar = nao".
+  workflow_dispatch:
+    inputs:
+      flet_versao:
+        description: "Versão do Flet (a usada nos Releases é a 1.0.4; veja as novas em pypi.org/project/flet)"
+        default: "1.0.4"
+        type: string
+      limpar:
+        description: "Remover arquivos desnecessários do APK (--cleanup-app --cleanup-packages)"
+        default: "sim"
+        type: choice
+        options: ["sim", "nao"]
+      opcoes_extras:
+        description: "TESTE: opções a mais para o 'flet build' (ex.: --split-per-abi). Com isto o build não é publicado"
+        default: ""
+        type: string
+      cache:
+        description: "TESTE: usar o cache do Flutter/Gradle ('nao' mede o build sem ele; não é publicado)"
+        default: "sim"
+        type: choice
+        options: ["sim", "nao"]
+      publicar:
+        description: "Publicar Release se a versão for nova (só vale na main e só com o Flet dos Releases)"
+        default: "sim"
+        type: choice
+        options: ["sim", "nao"]
+
+# Permissão mínima para tudo; só o job "apk" recebe escrita (para publicar o Release no último passo).
+permissions:
+  contents: read
+
+# Versões num lugar só. FLET_RELEASE: a versão do Flet dos Releases (ao trocar, mude também o "default" do input
+# flet_versao acima e o "flet==" do Celular/pyproject.toml). CACHE_V: suba para forçar um cache novo do Flutter/Gradle.
+env:
+  FLET_RELEASE: "1.0.4"
+  CACHE_V: "2"
+
+jobs:
+  # 1) Testes: falham em ~30 s, sem subir Java nem restaurar cache de 1 GB.
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # um envio novo cancela os testes antigos da mesma branch (tag nunca é cancelada)
+    concurrency:
+      group: testes-${{ github.head_ref || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_type == 'branch' }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publicar: ${{ steps.decidir.outputs.publicar }}
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Definir versão
+        id: version
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Use uma tag no formato v0.8.4."
+              exit 1
+            fi
+          else
+            VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Celular/pyproject.toml | head -n 1)"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Versão inválida: $VERSION"
+            exit 1
+          fi
+          sed -i -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" Celular/pyproject.toml
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # Um Release só é publicado a partir da main (ou de uma tag) e com o Flet dos Releases. Execução manual com outra
+      # versão do Flet, ou com "publicar = nao", só gera o APK de teste (artefato por 1 dia).
+      - name: Decidir se este build pode virar Release
+        id: decidir
+        env:
+          FLET_ESCOLHIDO: ${{ inputs.flet_versao || env.FLET_RELEASE }}
+          PUBLICAR: ${{ inputs.publicar || 'sim' }}
+          OPCOES_EXTRAS: ${{ inputs.opcoes_extras }}
+          USAR_CACHE: ${{ inputs.cache || 'sim' }}
+        run: |
+          set -euo pipefail
+          PODE=false
+          # builds de teste (opções extras ou sem cache) nunca viram Release
+          if [[ "$PUBLICAR" == "sim" && "$FLET_ESCOLHIDO" == "$FLET_RELEASE" && -z "$OPCOES_EXTRAS" && "$USAR_CACHE" == "sim" ]]; then
+            if [[ "${GITHUB_REF_TYPE}" == "tag" || "${GITHUB_REF_NAME}" == "main" ]]; then PODE=true; fi
+          fi
+          echo "publicar=$PODE" >> "$GITHUB_OUTPUT"
+          if [[ "$PODE" == "false" ]]; then
+            echo "Este build NÃO será publicado como Release (só artefato de teste)." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Configurar Python com cache de dependências
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          # o pip aqui só instala flet/flet-cli (versões fixas neste arquivo): usar o próprio workflow como chave
+          # evita perder o cache a cada subida de versão do pyproject.toml
+          cache-dependency-path: .github/workflows/gerar-apk.yml
+
+      # O núcleo existe uma vez só no repositório, em PC/pontos: aqui ele é copiado para Celular/src e conferido.
+      - name: Trazer o núcleo compartilhado
+        run: |
+          set -euo pipefail
+          python PC/pontos/atualizar_nucleo.py --levar Celular
+          cd Celular && python atualizar_nucleo.py --conferir
+
+      # Inclui o teste de higiene (test_higiene.py), que reprova imports sem uso.
+      - name: Conferir sintaxe e rodar os testes do núcleo
+        run: |
+          set -euo pipefail
+          python -m compileall -q Celular/src
+          cd Celular && PYTHONPATH=src python -m unittest discover -s testes -v
+
+  # 2) Fumaça com o Flet DE VERDADE: monta as telas com os controles reais do Flet escolhido (pega argumento que o
+  #    Flet não aceita mais, o que os testes com Flet de mentira não pegam). Só informa: se falhar, o build segue.
+  fumaca-flet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      # Versão do Flet deste build: a escolhida na execução manual ou, se nenhuma, a dos Releases (FLET_RELEASE).
+      # (Fica num passo porque o "env:" de um job não pode ler o "env:" do workflow.)
+      - name: Escolher a versão do Flet
+        env:
+          FLET_ENTRADA: ${{ inputs.flet_versao }}
+        run: echo "FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}" >> "$GITHUB_ENV"
+
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configurar Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: .github/workflows/gerar-apk.yml
+
+      - name: Trazer o núcleo compartilhado
+        run: python PC/pontos/atualizar_nucleo.py --levar Celular
+
+      - name: Instalar Flet e Pillow
+        run: pip install "flet==${FLET_VERSAO}" "Pillow>=10.0"
+
+      - name: Fumaça das telas com o Flet real
+        run: cd Celular && PYTHONPATH=src python -m unittest testes.test_fumaca_flet_real -v
+
+  # 2b) Prints das telas (só na execução manual): o app no modo web do Flet, com dados de exemplo, fotografado
+  #     num navegador sem janela no tamanho do S24 Ultra (padrão, Cyberpunk e claro). Ficam no artefato "prints".
+  #     Só informa: se falhar, nada é bloqueado.
+  prints:
+    # só na execução manual: em todo pedido de mudança eram ~3 min a mais (10% dos minutos do mês) para um artefato
+    # que só informa. Para ver os prints de um pedido de mudança, rode "Run workflow" na branch dele.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Escolher a versão do Flet
+        env:
+          FLET_ENTRADA: ${{ inputs.flet_versao }}
+        run: echo "FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}" >> "$GITHUB_ENV"
+
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configurar Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: .github/workflows/gerar-apk.yml
+
+      - name: Trazer o núcleo compartilhado
+        run: python PC/pontos/atualizar_nucleo.py --levar Celular
+
+      # FastAPI até a 0.140: as mais novas não aceitam mais um argumento que o servidor web do Flet 1.0.4 usa.
+      - name: Instalar Flet (web), Pillow e o navegador
+        run: |
+          set -euo pipefail
+          pip install "flet==${FLET_VERSAO}" "flet-web==${FLET_VERSAO}" "fastapi>=0.115.12,<0.141" "Pillow>=10.0" "playwright==1.63.0"
+          python -m playwright install --with-deps chromium
+
+      - name: Tirar os prints
+        run: cd Celular && python prints/tirar_prints.py "$RUNNER_TEMP/prints"
+
+      - name: Guardar os prints
+        continue-on-error: true  # a cota de armazenamento do GitHub é pequena: se acabar, só os prints deixam de ser guardados
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prints
+          path: ${{ runner.temp }}/prints/*.png
+          if-no-files-found: error
+          retention-days: 1
+
+  # 3) Build do APK (só começa se os testes passaram). Não tem permissão de escrita.
+  apk:
+    needs: testes
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write  # só para o último passo (publicar o Release); o checkout não guarda o token
+    # um envio novo cancela o build antigo da mesma branch (tag nunca é cancelada)
+    concurrency:
+      group: apk-${{ github.head_ref || github.ref_name }}
+      cancel-in-progress: ${{ github.ref_type == 'branch' }}
+    env:
+      VERSION: ${{ needs.testes.outputs.version }}
+      LIMPAR: ${{ inputs.limpar || 'sim' }}
+      OPCOES_EXTRAS: ${{ inputs.opcoes_extras }}
+    steps:
+      # Versão do Flet deste build: a escolhida na execução manual ou, se nenhuma, a dos Releases (FLET_RELEASE).
+      # (Fica num passo porque o "env:" de um job não pode ler o "env:" do workflow.)
+      - name: Escolher a versão do Flet
+        env:
+          FLET_ENTRADA: ${{ inputs.flet_versao }}
+        run: echo "FLET_VERSAO=${FLET_ENTRADA:-$FLET_RELEASE}" >> "$GITHUB_ENV"
+
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trazer o núcleo compartilhado
+        run: python3 PC/pontos/atualizar_nucleo.py --levar Celular
+
+      - name: Aplicar a versão
+        run: sed -i -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" Celular/pyproject.toml
+
+      # Só avisa (não reprova): a mesma versão pode ser recompilada de propósito, mas versão menor que a do último
+      # Release quase sempre é esquecimento de subir o "version" do pyproject.toml.
+      - name: Avisar se a versão não avançou
+        if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          # o Release "mais recente" é sempre o do APK (os do PC, pc-vX.Y.Z, são publicados sem essa marca)
+          ULTIMA="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          ULTIMA="${ULTIMA#v}"
+          if [[ -z "$ULTIMA" ]]; then
+            echo "Ainda não há Release publicado; esta será a primeira (v$VERSION)." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [[ "$VERSION" == "$ULTIMA" ]]; then
+            echo "::notice::A versão $VERSION já tem Release: o APK ficará só como artefato de teste."
+          elif [[ "$(printf '%s\n%s\n' "$ULTIMA" "$VERSION" | sort -V | tail -n 1)" == "$ULTIMA" ]]; then
+            echo "::warning::A versão $VERSION é MENOR que a do último Release ($ULTIMA). Suba o version do Celular/pyproject.toml."
+          else
+            echo "Versão nova: $ULTIMA -> $VERSION." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Configurar Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Ficam em cache entre os builds as dependências do Dart/pub e do Gradle (o Gradle fica aqui e não no setup-java:
+      # o projeto Android só existe depois do 'flet build'). A pasta do Flutter (2,3 GB) NÃO entra: baixá-la de novo é
+      # mais rápido do que restaurá-la do cache. Medido em 15/11/2026: com tudo no cache o job levou 502 s (131 s só
+      # para restaurar); sem a pasta do Flutter, 416 s (66 s para restaurar); sem cache nenhum, de 533 a 752 s.
+      # A chave só muda quando mudam as dependências, as configurações do Flet (a linha "version" fica de fora) ou a
+      # versão do Flet; acerto exato = nada é regravado. Para forçar um cache novo, suba o CACHE_V.
+      - name: Calcular a chave do cache
+        id: chave
+        run: |
+          set -euo pipefail
+          HASH="$(grep -v '^version = ' Celular/pyproject.toml | sha256sum | cut -c1-16)"
+          echo "valor=flet-${RUNNER_OS}-${FLET_VERSAO}-v${CACHE_V}-${HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Restaurar cache do Flet, Dart e Gradle
+        if: inputs.cache != 'nao'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/flet
+            ~/.flet
+            ~/.pub-cache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            Celular/build/flutter/.dart_tool
+          key: ${{ steps.chave.outputs.valor }}
+          restore-keys: |
+            flet-${{ runner.os }}-${{ env.FLET_VERSAO }}-v${{ env.CACHE_V }}-
+
+      - name: Aceitar licenças Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      # flet-android-notifications: aqui só para o comando que ajusta o projeto Android (o app recebe o plugin pelo
+      # pyproject.toml). Mesma versão do pyproject.
+      - name: Instalar Flet
+        run: pip install "flet==${FLET_VERSAO}" "flet-cli==${FLET_VERSAO}" "flet-android-notifications==0.12.0"
+
+      # Só na cópia do servidor: o pyproject do repositório continua com a versão dos Releases.
+      - name: Usar a versão do Flet escolhida no build
+        run: sed -i -E "s/\"flet==[^\"]+\"/\"flet==${FLET_VERSAO}\"/" Celular/pyproject.toml
+
+      - name: Configurar assinatura Android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" ]]; then
+            echo "::error::Configure os secrets de assinatura Android antes de compilar."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "FLET_ANDROID_SIGNING_KEY_STORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "FLET_ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "FLET_ANDROID_SIGNING_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+
+      # --cleanup-app / --cleanup-packages: o Flet remove arquivos desnecessários do app e das bibliotecas (APK menor).
+      # Para desligar, ponha LIMPAR: "nao" no env do job (ou escolha "nao" numa execução manual).
+      # --android-legacy-packaging: as bibliotecas nativas vão comprimidas no APK (medido: 29 MB contra 57,7 MB);
+      # o Android as descompacta uma vez, na instalação.
+      # Notificações: o primeiro "flet build" cria o projeto Android (build/flutter); o comando do plugin acrescenta
+      # nele os receptores do alarme e do reinício do celular, e o segundo "flet build" compila com eles.
+      - name: Gerar APK
+        run: |
+          set -euo pipefail
+          EXTRA=(--android-legacy-packaging)
+          if [[ "$LIMPAR" == "sim" ]]; then EXTRA+=(--cleanup-app --cleanup-packages); fi
+          if [[ -n "$OPCOES_EXTRAS" ]]; then read -r -a MAIS <<< "$OPCOES_EXTRAS"; EXTRA+=("${MAIS[@]}"); fi
+          echo "Flet $FLET_VERSAO; limpeza do APK: $LIMPAR; opções: ${EXTRA[*]}"
+          INICIO=$SECONDS
+          cd Celular
+          # a primeira passada falha no Gradle (o plugin pede "desugaring", que o comando abaixo liga): só precisa
+          # deixar o projeto Android pronto em build/flutter
+          if ! flet build apk --yes --no-rich-output -v "${EXTRA[@]}"; then
+            echo "Primeira passada sem o ajuste das notificações falhou (esperado); ajustando o projeto Android."
+          fi
+          if [[ ! -f build/flutter/android/app/build.gradle.kts ]]; then
+            echo "::error::O flet build não gerou o projeto Android (build/flutter)."
+            exit 1
+          fi
+          flet-android-notifications-patch --project-root build/flutter
+          # -B: sem __pycache__ em src/ (senão a segunda passada empacota o app de novo e quebra)
+          python -B icones/aplicar_android.py --project-root build/flutter  # ícones alternativos e o temático
+          python -B android/aplicar_extras.py --project-root build/flutter  # atalhos do ícone e widget
+          python -B android/enxugar_stdlib.py  # partes da biblioteca padrão que o app não usa ficam fora do APK
+          rm -f build/apk/*.apk
+          flet build apk --yes --no-rich-output -v "${EXTRA[@]}"
+          echo "Gerar o APK levou $((SECONDS - INICIO)) s." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Só informa: quanto pesa cada pasta guardada no cache (para decidir o que vale a pena guardar).
+      - name: Medir as pastas do cache
+        if: always()
+        run: |
+          {
+            echo "Pastas do cache:"
+            du -sh ~/.cache/flet ~/.flet ~/flutter ~/.pub-cache ~/.gradle/caches ~/.gradle/wrapper \
+              Celular/build/flutter/.dart_tool 2>/dev/null | sed 's/^/  /' || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Preparar APK
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          shopt -s nullglob
+          apks=(Celular/build/apk/*.apk)
+          if (( ${#apks[@]} != 1 )); then
+            echo "::error::Esperava exatamente um APK, encontrei ${#apks[@]}."
+            printf '%s\n' "${apks[@]}"
+            exit 1
+          fi
+          cp "${apks[0]}" "release/lista-de-tarefas-v$VERSION.apk"
+          # resumo SHA-256 do APK, publicado junto no Release (para quem quiser conferir o arquivo baixado)
+          (cd release && sha256sum "lista-de-tarefas-v$VERSION.apk" > "lista-de-tarefas-v$VERSION.apk.sha256")
+          ls -lh release/
+          TAMANHO="$(du -h "release/lista-de-tarefas-v$VERSION.apk" | cut -f1)"
+          echo "APK v$VERSION: $TAMANHO (Flet $FLET_VERSAO, limpeza: $LIMPAR)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # O núcleo é copiado para Celular/src antes do build. Aqui se confere, dentro do APK pronto, que os 15 arquivos
+      # entraram mesmo: sem eles o app nem abriria.
+      - name: Conferir que o núcleo entrou no APK
+        run: |
+          set -euo pipefail
+          python3 - release/*.apk <<'PY'
+          import io, sys, zipfile
+          sys.path.insert(0, "Celular")
+          from atualizar_nucleo import NUCLEO
+          apk = zipfile.ZipFile(sys.argv[1])
+          pacotes = [n for n in apk.namelist() if n.endswith("app.zip")]
+          if not pacotes:
+              sys.exit("::error::Não achei o app.zip dentro do APK.")
+          dentro = {n.rsplit("/", 1)[-1].rsplit(".", 1)[0] for n in zipfile.ZipFile(io.BytesIO(apk.read(pacotes[0]))).namelist()}
+          faltam = [n for n in NUCLEO if n[:-3] not in dentro]
+          if faltam:
+              sys.exit("::error::Arquivos do núcleo fora do APK: " + ", ".join(faltam))
+          print(f"Núcleo completo dentro do APK ({len(NUCLEO)} arquivos).")
+          # [tool.flet.cleanup] package_files do pyproject: só avisa se algo que devia sair continuou (não é erro)
+          sp = [n for n in apk.namelist() if n.endswith("sitepackages.zip")]
+          if sp:
+              nomes = zipfile.ZipFile(io.BytesIO(apk.read(sp[0]))).namelist()
+              ficou = sorted({n.split("/")[0] for n in nomes if n.startswith(("oauthlib/", "flet/testing/"))})
+              if ficou:
+                  print("::warning::A limpeza do pyproject não tirou: " + ", ".join(ficou))
+              else:
+                  print("Limpeza das bibliotecas sem uso: ok (oauthlib e flet/testing fora do APK).")
+          # android/enxugar_stdlib.py: o que saiu da biblioteca padrão (só avisa) e o essencial que tem de ficar (erro)
+          sl = [n for n in apk.namelist() if n.endswith("stdlib.zip")]
+          if sl:
+              sys.path.insert(0, "Celular/android")
+              from enxugar_stdlib import FORA, FORA_NATIVOS
+              topos = {n.split("/")[0].removesuffix(".pyc").removesuffix(".py")
+                       for n in zipfile.ZipFile(io.BytesIO(apk.read(sl[0]))).namelist()}
+              topos |= {n.split("/")[0].split(".")[0] for n in topos if ".cpython-" in n}  # marcas .soref dos nativos
+              essenciais = {"asyncio", "encodings", "json", "logging", "concurrent", "email", "http", "ssl", "decimal"}
+              if essenciais - topos:
+                  sys.exit("::error::Faltam módulos essenciais no stdlib.zip: " + ", ".join(sorted(essenciais - topos)))
+              ficou = sorted((set(FORA) | set(FORA_NATIVOS)) & topos)
+              if ficou:
+                  print("::warning::A biblioteca padrão não foi enxugada: " + ", ".join(ficou))
+              else:
+                  print(f"Biblioteca padrão enxuta: ok ({len(FORA)} módulos e {len(FORA_NATIVOS)} nativos fora,"
+                        " o essencial continua).")
+              # bibliotecas nativas que devem ter saído (SQLite, fontes do Pillow) e as do Pillow que têm de ficar
+              libs = {n.rsplit("/", 1)[-1] for n in apk.namelist() if n.startswith("lib/")}
+              sobrou = sorted(n for n in libs if any(p in n for p in ("sqlite", "freetype", "_imagingft")))
+              if sobrou:
+                  print("::warning::Bibliotecas nativas que deviam ter saído: " + ", ".join(sobrou))
+              if "libPIL-_imaging.so" not in libs:
+                  sys.exit("::error::O Pillow (libPIL-_imaging.so) sumiu do APK: as fotos deixariam de funcionar.")
+              print("Bibliotecas nativas: " + ("ok (SQLite e fontes do Pillow fora)" if not sobrou else "ver aviso"))
+          PY
+
+      # Sem os receptores no manifesto, os lembretes agendados nunca disparariam (e sumiriam ao reiniciar o celular).
+      - name: Conferir que as notificações e os ícones entraram no APK
+        run: |
+          set -euo pipefail
+          python3 - release/*.apk <<'PY'
+          import sys, zipfile
+          manifesto = zipfile.ZipFile(sys.argv[1]).read("AndroidManifest.xml")  # binário: os textos ficam em UTF-16
+          procurar = ["ScheduledNotificationReceiver", "ScheduledNotificationBootReceiver",
+                      "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED",
+                      "lista.icone.Padrao", "lista.icone.Cyberpunk", "lista.icone.Halloween",  # troca de ícone
+                      "android.app.shortcuts", "lista.widget.WidgetTarefas", "flutter_deeplinking_enabled",
+                      "listatarefas"]  # atalhos e widget
+          faltam = [p for p in procurar if p.encode("utf-16-le") not in manifesto and p.encode() not in manifesto]
+          if faltam:
+              sys.exit("::error::Faltam no manifesto do APK: " + ", ".join(faltam))
+          print("Notificações e ícones alternativos configurados no manifesto do APK.")
+          PY
+
+      # O APK vai direto para o Release, sem passar por artefato: artefatos contam na cota de armazenamento do
+      # GitHub (500 MB no plano gratuito) e, quando ela acaba, o build para antes de publicar.
+      # Sem publicar (execução manual de teste), o APK fica como artefato por 1 dia, se houver cota.
+      - name: Guardar APK como artefato de teste
+        if: needs.testes.outputs.publicar != 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lista-de-tarefas-v${{ needs.testes.outputs.version }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 1
+
+      # Ao enviar arquivos para a main com uma versão que ainda não tem Release (a "version" do
+      # Celular/pyproject.toml), o Release vX.Y.Z é criado sozinho, com o APK. Não precisa criar tag à mão.
+      # Este é o único passo que usa o token de escrita. O Release nasce como rascunho e só é publicado depois
+      # que o APK foi enviado inteiro: um build cancelado no meio deixa um rascunho, nunca um Release pela metade
+      # (o rascunho velho é apagado na próxima tentativa).
+      - name: Publicar Release automaticamente quando a versão for nova
+        if: needs.testes.outputs.publicar == 'true' && github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" > /dev/null 2>&1; then
+            echo "O Release $TAG já existe; nada a publicar." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            for ID in $(gh api "repos/$GH_REPO/releases" --paginate --jq ".[] | select(.draft and .tag_name==\"$TAG\") | .id"); do
+              gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+            done
+            gh release create "$TAG" release/* --draft \
+              --target "$GITHUB_SHA" \
+              --title "Lista de Tarefas $TAG" \
+              --generate-notes
+            gh release edit "$TAG" --draft=false --latest
+            echo "Release publicado: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Publicar Release estável quando a tag for criada
+        if: needs.testes.outputs.publicar == 'true' && github.ref_type == 'tag'
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Lista de Tarefas ${{ github.ref_name }}
+          generate_release_notes: true
+          make_latest: "true"
+          files: release/*
+          fail_on_unmatched_files: true
