@@ -1,0 +1,12 @@
+# Avisa (com um pedido de atualização) quando as actions do workflow ganham versão nova. Como elas estão fixadas por
+# hash, é o Dependabot que troca o hash e o comentário "# vN". Mexer só em .github/ não gera Release (a versão do app
+# não muda), então aceitar essas atualizações é seguro: o APK sai só como artefato de teste.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns: ["*"]
