@@ -1,0 +1,53 @@
+[project]
+name = "lista-de-tarefas"
+version = "2.5.4"
+description = "Lista de tarefas com pontos e recompensas"
+requires-python = ">=3.10"
+dependencies = [
+    "flet==1.0.4",
+    "Pillow>=10.0",
+    # lembrete diário por notificação (agendada no Android: chega com o app fechado). MIT.
+    # Ao trocar a versão, mude também o "flet-android-notifications==" do .github/workflows/gerar-apk.yml.
+    "flet-android-notifications==0.12.0",
+]
+
+[tool.flet]
+org = "com.listadetarefas"
+# nome que aparece embaixo do ícone (o identificador do app vem de "org" + [project].name e não muda)
+product = "Tarefas"
+company = "Lista de tarefas"
+copyright = ""
+# src/assets/icon.png (a moeda) é o ícone do app; esta cor fica atrás dele onde o Android precisa de fundo.
+icon_background = "#1b1b1f"
+
+[tool.flet.app]
+path = "src"
+
+# Pré-compila o app e as bibliotecas para .pyc: o Android não guarda bytecode de módulos dentro do zip, então sem
+# isso cada abertura do app recompila os .py. Confira no log do build; em versões novas do Flet já vem ligado.
+[tool.flet.compile]
+app = true
+packages = true
+
+# APK menor: partes de bibliotecas que o app nunca usa (o login OAuth do Flet, o backend "trio" do anyio, as
+# ferramentas de teste do Flet e o suporte a PDF do Pillow). O workflow confere, no APK pronto, que saíram.
+[tool.flet.cleanup]
+package_files = ["oauthlib/**", "anyio/_backends/_trio*", "flet/testing/**", "PIL/PdfParser*", "PIL/PdfImagePlugin*"]
+
+[tool.flet.android]
+# só a arquitetura dos celulares Samsung modernos (S24 Ultra): deixa o APK bem menor
+target_arch = ["arm64-v8a"]
+cleartext_traffic = true
+# pyjnius: acesso à API do Android pelo Python (troca do ícone do app; veja src/icone_app.py). Só no APK.
+dependencies = ["pyjnius"]
+
+# Notificações: pedir para notificar (Android 13+) e reagendar os lembretes quando o celular reinicia.
+[tool.flet.android.permission]
+"android.permission.POST_NOTIFICATIONS" = true
+"android.permission.RECEIVE_BOOT_COMPLETED" = true
+
+# Atalhos do ícone (segurar o ícone): abrem o app com listatarefas://atalho/<ação>, entregue ao app como rota.
+# Iguais a src/atalhos_app.py e android/aplicar_extras.py.
+[tool.flet.deep_linking]
+scheme = "listatarefas"
+host = "atalho"
