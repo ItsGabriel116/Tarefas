@@ -1,4 +1,4 @@
-# Lista de tarefas — PC 3.0.4
+# Lista de tarefas — PC 3.0.5
 
 Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas.
 
