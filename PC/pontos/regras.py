@@ -35,7 +35,9 @@ TIPOS = {"diaria": "Recorrente", "semanal": "Semanal", "outra": "Outra"}
 DIFICULDADES = {"facil": "Fácil", "media": "Média", "dificil": "Difícil"}
 DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
 DIAS_CURTOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
-ABAS = ["Tarefas", "Recompensas", "Estatísticas", "Histórico", "Saúde", "Configurações"]
+# a mesma ordem do celular: Tarefas, Saúde e depois o que fica em "Mais"
+ABAS = ["Tarefas", "Saúde", "Recompensas", "Estatísticas", "Histórico", "Configurações"]
+ABAS_ORDEM_ANTIGA = ["Tarefas", "Recompensas", "Estatísticas", "Histórico", "Saúde", "Configurações"]
 MODOS = {"dark": "Escuro", "light": "Claro", "system": "Sistema"}
 CORES = {
     "Azul": "#1f6aa5",

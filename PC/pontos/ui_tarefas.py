@@ -862,12 +862,27 @@ class TarefasMixin:
                 cache[rel] = None
         return cache[rel]
 
+    def _mostrar_convite_meta(self):
+        """Sem meta, o lado direito do topo convida a escolher uma (em vez de ficar vazio)."""
+        if self._com_banner or "Recompensas" in self.dados.d["config"]["abas_ocultas"]:
+            return
+        if self.convite_meta is None:
+            self.convite_meta = quadro_leve(self.topo)
+            ctk.CTkLabel(self.convite_meta, text="Nenhuma meta escolhida", text_color=("gray30", "gray72"),
+                         font=ctk.CTkFont(family="Roboto", size=12)).pack(side="left", padx=(0, 10))
+            ctk.CTkButton(self.convite_meta, text="Escolher meta", width=120, height=30,
+                          command=lambda: self._selecionar_aba_navegacao("Recompensas")).pack(side="left")
+        self.convite_meta.place(relx=1.0, x=-16, rely=0.5, anchor="e")
+
     def _render_meta(self):
         meta = self.dados.meta()
         if meta is None:
             if self.meta_box is not None:
                 self.meta_box.place_forget()
+            self._mostrar_convite_meta()
             return
+        if self.convite_meta is not None:
+            self.convite_meta.place_forget()
         self._garantir_meta()
         nome = meta["nome"] if len(meta["nome"]) <= 28 else meta["nome"][:27] + "…"
         self.lbl_meta_nome.configure(text=f"Meta: {nome}")

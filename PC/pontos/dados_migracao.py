@@ -4,7 +4,7 @@ ARQUIVO COMPARTILHADO entre o PC e o celular (idêntico nos dois).
 """
 
 from regras import (
-    ABAS, MUITO_ANTIGO, ORDENACOES, TAXA_PADRAO, chave_nome, copy, date, datetime, periodo_da_tarefa, timedelta,
+    ABAS, ABAS_ORDEM_ANTIGA, MUITO_ANTIGO, ORDENACOES, TAXA_PADRAO, chave_nome, copy, date, datetime, periodo_da_tarefa, timedelta,
 )
 
 
@@ -20,6 +20,11 @@ class MigracaoMixin:
         for nome in ABAS:
             if nome not in ordem:
                 ordem.insert(ordem.index("Configurações") if "Configurações" in ordem else len(ordem), nome)
+        # quem nunca mudou a ordem passa para a do celular (só uma vez: depois a escolha da pessoa vale)
+        if not cfg.get("ordem_abas_alinhada"):
+            if ordem == ABAS_ORDEM_ANTIGA:
+                ordem = list(ABAS)
+            cfg["ordem_abas_alinhada"] = True
         cfg["ordem_abas"] = ordem
         # Configurações nunca pode ficar oculta (senão não haveria como reexibir as outras)
         ocultas = []

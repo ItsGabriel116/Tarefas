@@ -1063,8 +1063,13 @@ class AppCoreMixin:
             self._lbl_banner.place(x=0, y=0, relwidth=1, relheight=1)
             self.topo.bind("<Configure>", self._ao_redimensionar_topo)
 
+        if not com_banner:  # sem imagem, a faixa inteira é o cartão (altura e largura toda)
+            self.topo.configure(corner_radius=raio_ui(14), fg_color=("gray85", "gray20"))
+        self.convite_meta = None
+
         # Cartão do topo (como no celular): pontos à esquerda e, depois de um risco, a sequência com o selo do dia.
-        chip = ctk.CTkFrame(self.topo, corner_radius=raio_ui(14), fg_color=("gray85", "gray20"))
+        chip = ctk.CTkFrame(self.topo, corner_radius=raio_ui(14),
+                            fg_color=("gray85", "gray20") if com_banner else "transparent")
         chip.place(x=10, rely=0.5, anchor="w")
         saldo = quadro_leve(chip)
         saldo.pack(side="left", padx=(16, 18), pady=8)

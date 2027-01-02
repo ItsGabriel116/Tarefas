@@ -26,7 +26,9 @@ class RecompensasTela:
             on_change=self.trocar_visao,
         )
         ordem = ft.Dropdown(value=cfg["ordenacao_recompensas"], expand=True, dense=True, text_size=13, key="ordenar",
-                            options=[ft.DropdownOption(key=k, text=v) for k, v in ORDENACOES.items()], on_select=self.trocar_ordem)
+                            # "Posições personalizadas" não cabe no seletor do celular: aqui é "Manual"
+                            options=[ft.DropdownOption(key=k, text="Manual" if k == "personalizada" else v)
+                                     for k, v in ORDENACOES.items()], on_select=self.trocar_ordem)
         itens = [ft.Container(ft.Row([ordem, visao], spacing=8), padding=ft.Padding.symmetric(horizontal=12, vertical=8))]
         if not personalizada:
             itens.append(ft.Container(txt("Para mover à mão, escolha “Posições personalizadas”.", 11, cor=ft.Colors.ON_SURFACE_VARIANT),
