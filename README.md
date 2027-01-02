@@ -1,40 +1,31 @@
 # Lista de tarefas
 
-Tarefas (recorrentes, semanais e outras) que dão pontos, trocáveis por recompensas. São dois programas que se sincronizam por Wi-Fi:
+Aplicativo pessoal de tarefas com sistema de pontos e recompensas. Organize tarefas recorrentes, semanais e avulsas, acumule pontos e troque-os por recompensas.
 
-| | Pasta | Versões | Histórico |
-|---|---|---|---|
-| **App do celular (Android)** | [`Celular`](Celular) | Releases `vX.Y.Z` (o APK) | [`Celular/HISTORICO.md`](Celular/HISTORICO.md) |
-| **Programa do PC (Windows)** | [`PC/pontos`](PC/pontos) | Releases `pc-vX.Y.Z` (o executável) | [`PC/pontos/HISTORICO.md`](PC/pontos/HISTORICO.md) |
+O projeto possui dois aplicativos que sincronizam dados por Wi-Fi:
 
-## Como atualizar
+| Aplicativo | Código | Releases |
+|---|---|---|
+| Android | [`Celular/`](Celular) | `vX.Y.Z` — APK |
+| Windows | [`PC/pontos/`](PC/pontos) | `pc-vX.Y.Z` — executável |
 
-- **Celular:** no app, Mais → Dados e sincronização → Buscar e baixar atualização. Ele procura o APK no Release mais recente.
-- **PC:** baixe `lista-de-tarefas-pc-vX.Y.Z-windows.zip` do Release `pc-vX.Y.Z`, feche o programa e extraia por cima da pasta do `Lista de tarefas.exe`. Os dados não estão no zip. Mais opções em [`PC/pontos/LEIA-ME.md`](PC/pontos/LEIA-ME.md).
+## Atualização
 
-A ordem não importa: se um lado estiver numa versão mais antiga, a sincronização continua funcionando no modo que os dois entendem.
+- **Android:** no app, acesse **Mais → Dados e sincronização → Buscar e baixar atualização**.
+- **Windows:** baixe `lista-de-tarefas-pc-vX.Y.Z-windows.zip` no Release `pc-vX.Y.Z`, feche o programa e extraia o conteúdo sobre a pasta atual do executável. Os dados pessoais não fazem parte do ZIP.
 
-## Numeração das versões
+A versão dos dois aplicativos não precisa ser idêntica para que a sincronização funcione, desde que ambos sejam compatíveis com os dados trocados.
 
-O último número vai de 0 a 9; ao chegar em 9, volta a 0 e sobe o anterior (`1.3.9` → `1.4.0`, nunca `1.3.10`). O `subir_versao.py` de cada projeto recusa números fora da regra.
+## Documentação
 
-## Como o repositório funciona
+- [Arquitetura do projeto](docs/ARQUITETURA.md)
+- [Desenvolvimento e testes](docs/DESENVOLVIMENTO.md)
+- [Versionamento e releases](docs/VERSIONAMENTO.md)
+- [Instruções para agentes de IA](AGENTS.md)
+- [Instruções do aplicativo Windows](PC/pontos/LEIA-ME.md)
+- [Histórico Android](Celular/HISTORICO.md)
+- [Histórico Windows](PC/pontos/HISTORICO.md)
 
-- **Uma mudança entra por pull request.** Os testes do celular e do PC rodam antes de aceitar.
-- **Ao aceitar na `main`:** o workflow `gerar-apk.yml` gera o APK e publica o Release `vX.Y.Z` quando a versão do celular é nova; o `testes-pc.yml` gera o executável e publica `pc-vX.Y.Z` quando a versão do PC é nova.
-- **O núcleo (regras, dados, sincronização) existe uma vez só**, em `PC/pontos`, junto com os testes que valem para os dois projetos. A pasta `Celular` recebe uma cópia antes de testar ou de gerar o APK.
+## Para agentes e contribuidores
 
-## Rodar os testes fora do GitHub
-
-```
-python PC/pontos/atualizar_nucleo.py --levar Celular
-cd Celular && PYTHONPATH=src python -m unittest discover -s testes
-cd PC/pontos && python -m unittest discover -s testes
-```
-
-## Subir a versão
-
-```
-cd Celular && python subir_versao.py 1.1.2      # pyproject.toml, tela_base.py e nova seção em HISTORICO.md
-cd PC/pontos && python subir_versao.py 1.4.1    # versao.py, título do LEIA-ME.md e nova seção em HISTORICO.md
-```
+Não é necessário ler o repositório inteiro para cada tarefa. Comece por [`AGENTS.md`](AGENTS.md) e consulte somente os arquivos relacionados à alteração solicitada.
