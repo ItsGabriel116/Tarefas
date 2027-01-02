@@ -1172,7 +1172,7 @@ class TarefasTela:
             helper="A última marcada conclui a tarefa.")
         lembrete = ft.TextField(label="Lembrete às (opcional)", value=(t or {}).get("lembrete") or "", hint_text="08:00",
                                 key="campo_lembrete", dense=True, width=170, keyboard_type=ft.KeyboardType.DATETIME,
-                                helper="Notificação nesse horário nos dias da tarefa.")
+                                helper="Nos dias da tarefa")
         notas = ft.TextField(label="Anotações (opcional)", value=(t or {}).get("notas") or "", multiline=True,
                              min_lines=2, max_lines=6, max_length=2000, key="campo_notas",
                              helper="Detalhes, links, endereço… Aparecem em “Ver anotações” no menu ⋮.")

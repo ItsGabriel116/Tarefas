@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. A visão geral do projeto está no [`README.md`](../README.md).
 
+## 2.5.5 — textos que não cabiam
+
+- A ajuda do lembrete e a ordem "Manual" das recompensas cabem na tela.
+
 ## 2.5.4 — telas internas e textos
 
 - Telas vazias com o próximo passo, aviso no lugar do gráfico vazio, "FALTA 1" no singular e textos que não cabiam ajustados.

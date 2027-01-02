@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 3.0.4 — topo e ordem das abas
+
+- O topo ocupa a faixa inteira (sem meta, convida a escolher uma) e as abas seguem a ordem do celular.
+
 ## PC 3.0.3 — mesmos nomes do celular
 
 - Categorias mostram "N abertas", "Em aberto" sem número e complementares dizem "Liberada após…", como no celular.
