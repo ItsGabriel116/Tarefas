@@ -2,6 +2,10 @@
 
 Da mais recente para a mais antiga. O que o programa é e como usar está no [`LEIA-ME.md`](LEIA-ME.md).
 
+## PC 3.0.5 — volta o topo anterior
+
+- O topo volta ao formato da 3.0.3: a suspeita é de que a mudança do topo derrubava o programa nos testes do Windows.
+
 ## PC 3.0.4 — topo e ordem das abas
 
 - O topo ocupa a faixa inteira (sem meta, convida a escolher uma) e as abas seguem a ordem do celular.
